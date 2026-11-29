@@ -117,6 +117,8 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere               # local che
 6. After everything checks out, uninstall `dsh-mini-remote`; its old data directory can then be deleted too.
 
 > Why a direct copy works: device credentials, settings structure, and authentication are unchanged. The AI only copies the listed items without converting their format, and the old directory remains available as a fallback until the migration is confirmed.
+>
+> **This section is for replacing the plugin on the same computer.** To move a whole DSH installation to another machine, use the soul export/apply flow instead; copying identity files here would make two machines compete for the same fixed address.
 
 ### Package contents and on-demand downloads
 
