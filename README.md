@@ -102,7 +102,12 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
    node scripts/migrate-legacy-data.mjs             # 真的搬
    ```
 
-   不想开终端，也可以让 DSH 里的 AI 执行同一个脚本。它会迁移 `devices.json`、`settings.json` 和 `token`，并汇报结果。
+   **更省事的办法：让 AI 替你搬。** 把下面这句原样发给 DSH 里的 AI（大多数人都是这么做的）：
+
+   > 帮我把旧插件 dsh-mini-remote 的数据迁到 dsh-everywhere。脚本在插件目录里（一般在 `~/.dsh/profiles/<档案>/node_modules/dsh-everywhere/scripts/migrate-legacy-data.mjs`），
+   > 先跑 `--dry-run` 给我看会做什么，再正式跑。搬完告诉我搬了哪几个文件、设备有几台。
+
+   它会先试运行、再真跑，最后把结果告你——你不用记文件名，也不用碰路径。
 
    同名文件覆盖前会备份到 `.bak-before-migrate-<时间>/`；`machine-id` 不搬，机器身份仍跟机器走。
 4. **重启 DSH**，让新插件读到这些配置。

@@ -21,6 +21,7 @@
     "SKILL-soul.md",
     "docs/guide",
     "docs/DSH-Everywhere.md",
+    "scripts/migrate-legacy-data.mjs",
     "scripts/soul-offline-rollback.mjs",
     "cordis.patch.yml",
     "README.md",
