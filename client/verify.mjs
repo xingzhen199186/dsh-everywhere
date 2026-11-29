@@ -1830,6 +1830,9 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
     tree7 = h.draw(Comp);
     h.runEffects();
     await tick();
+    // 移魂面板渲染时会 setTimeout(loadPrefs, 0)；不等这一拍，下面拿到的是首屏的「正在读取…」
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await tick();
     await expandSettingsGroup(tree7, 'external');
     await expandExternalSubs(() => tree7);
   };
@@ -3571,7 +3574,7 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
     assert.match(written[0], /帮我配置手机遥控/);
   });
 
-  await check('顶部链接与二维码常显，五个大类全部默认收起', () => {
+  await check('顶部链接与二维码常显，六个大类全部默认收起', () => {
     const mobile = groupOf('mobile');
     assert.ok(mobile, '顶部手机连接组要在');
     assert.match(textOf(mobile), /内网/);
@@ -3579,12 +3582,13 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
     assert.equal(byType(mobile, 'button').filter((b) => /^(展开|收起)$/.test(textOf(b))).length, 0,
       '顶部链接区不提供折叠按钮');
 
-    const keys = ['external', 'computers', 'agent', 'feishu', 'diagnostics'];
+    const keys = ['external', 'computers', 'agent', 'feishu', 'soul', 'diagnostics'];
     const children = {
       external: ['tunnel', 'serve', 'b-relay', 'self-relay', 'multi-relay', 'tailscale'],
       computers: ['remote', 'devices', 'remotes'],
       agent: ['agent', 'bAgent'],
       feishu: ['feishu'],
+      soul: ['soul'],
       diagnostics: ['selfcheck'],
     };
     for (const key of keys) {
@@ -3599,11 +3603,12 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
     assert.match(textOf(tree), /电脑与设备/);
     assert.match(textOf(tree), /A\/B 端协作/);
     assert.match(textOf(tree), /通知与集成/);
+    assert.match(textOf(tree), /移魂大法/);
     assert.match(textOf(tree), /诊断与高级/);
     const order = walk(tree)
       .map((n) => n && n.props && n.props.key)
       .filter((key) => typeof key === 'string' && key.startsWith('group-'));
-    assert.deepEqual(order, ['group-mobile', 'group-external', 'group-computers', 'group-agent', 'group-feishu', 'group-diagnostics'],
+    assert.deepEqual(order, ['group-mobile', 'group-external', 'group-computers', 'group-agent', 'group-feishu', 'group-soul', 'group-diagnostics'],
       '顶部链接区保持第一，大类顺序固定');
   });
 
