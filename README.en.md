@@ -55,41 +55,38 @@ This version has been re-checked against DSH `0.2.2-rc.3`. See [CHANGELOG.md](CH
 
 ### Installation
 
-Install from the **GitHub repository, the tgz attached to a Release, or a local directory**. `web` is the default DSH profile; replace it when using a custom profile.
+Four sources are supported: the npm package name, the GitHub repo, the tarball from a Release, or a local directory. `web` is the default DSH profile; substitute your own if you renamed it.
 
-#### Option 1: GitHub repository (recommended)
+**Marketplace (recommended):** in DSH open **Plugins → Add plugin**, enter **`dsh-everywhere`**, keep the default npm registry, then install and restart when prompted.
 
-Enter `github:xingzhen199186/dsh-everywhere` in **Plugins → Add Plugin**, or run:
+**Command line:**
 
 ```powershell
+dsh plugin --profile web add dsh-everywhere
+dsh plugin --profile web add C:\path\to\dsh-everywhere-0.1.0.tgz      # from a Release
 dsh plugin --profile web add github:xingzhen199186/dsh-everywhere
+dsh plugin --profile web add C:\path\to\dsh-everywhere               # local checkout
 ```
 
-#### Option 2: Release tgz
-
-Download `dsh-everywhere-0.1.0.tgz` from [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest), then select it in **Add Plugin** or run:
-
-```powershell
-dsh plugin --profile web add C:\path\to\dsh-everywhere-0.1.0.tgz
-```
-
-#### Option 3: Local directory
-
-For development, enter the absolute directory path in **Add Plugin**, or run:
-
-```powershell
-dsh plugin --profile web add C:\path\to\dsh-everywhere
-```
-
-> **Verify the source.** Plugins run with the current user's full privileges. Uninstall the previous version before upgrading; automatic updates are not supported.
+> **Install only from sources you trust.** The plugin runs with your full user permissions. Uninstall the old version before upgrading; automatic updates are not supported yet.
 
 ### Migrating from dsh-mini-remote
 
-1. Install `dsh-everywhere` using one of the sources above.
-2. Uninstall the old `dsh-mini-remote` in the DSH plugin page, then restart or reload DSH when prompted. Do not enable both plugins at once.
-3. Pair phones and computers again and check tunnel, Feishu, and relay settings.
+**Disable the old plugin, do not uninstall it** — keep it as a way back until the new one has proven itself.
 
-The plugin data directory changed from `$DSH_HOME/dsh-mini-remote` to `$DSH_HOME/dsh-everywhere`. **Old settings are not inherited automatically**, so pairing and configuration must be reviewed again. The Android app remains compatible because its application ID and signing identity are unchanged.
+1. Disable `dsh-mini-remote` in the plugin page (toggle it off; do not remove it).
+2. Install `dsh-everywhere` as above, but do not restart yet.
+3. Carry the existing configuration over:
+
+   ```powershell
+   node scripts/migrate-legacy-data.mjs --dry-run   # see what would happen
+   node scripts/migrate-legacy-data.mjs             # do it
+   ```
+
+   Or simply ask the AI inside DSH to run the script. It copies `devices.json`, `settings.json` and `token` from `$DSH_HOME/dsh-mini-remote` to `$DSH_HOME/dsh-everywhere`, backing up anything it would overwrite into `.bak-before-migrate-<timestamp>/`. `machine-id` is intentionally not copied.
+4. **Restart DSH** so the new plugin reads the migrated files.
+5. Open **Settings → Remote settings** and confirm the device list matches what the old plugin had; the phone should not need to pair again.
+6. Once satisfied, uninstall `dsh-mini-remote` and delete its data directory.
 
 ### Package contents and on-demand downloads
 
