@@ -58,41 +58,60 @@ DSH Everywhere 是一个运行在 [DeepSeek Harness（DSH）](https://github.com
 
 ### 安装
 
-支持 **GitHub 仓库、Release 里的 tgz、本地目录**三种来源。`web` 是 DSH 默认 Profile 名称；使用自定义配置档时替换为对应名称。
+支持 **npm 包名、GitHub 仓库、Release 里的 tgz、本地目录**四种来源。`web` 是 DSH 默认 Profile 名称；使用自定义配置档时替换为对应名称。
 
-#### 途径一：GitHub 仓库（推荐）
+#### 途径一：插件市场（推荐，点几下就行）
 
-在 DSH「插件 → 添加插件」中输入 `github:xingzhen199186/dsh-everywhere`，或在终端执行：
+1. 点 DSH 顶部导航栏的「插件」，再点右上角「**添加插件**」。
+2. 输入框里填包名 **`dsh-everywhere`**，安装源保持默认的「npm 官方源」。
+3. 点「安装」，按提示重启或重新加载 DSH。
+
+#### 途径二：命令行（npm 官方源）
 
 ```powershell
-dsh plugin --profile web add github:xingzhen199186/dsh-everywhere
+dsh plugin --profile web add dsh-everywhere
 ```
 
-#### 途径二：Release 里的 tgz
+#### 途径三：Release 里的 tgz
 
-从 [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest) 下载 `dsh-everywhere-0.1.0.tgz`，在「添加插件」中选择这个文件，或执行：
+从 [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest) 下载 `dsh-everywhere-0.1.0.tgz`，在「添加插件」里选这个文件，或执行：
 
 ```powershell
 dsh plugin --profile web add C:\path\to\dsh-everywhere-0.1.0.tgz
 ```
 
-#### 途径三：本地目录
-
-适合开发者调试。在「添加插件」中输入目录的绝对路径，或执行：
+#### 途径四：GitHub 仓库 / 本地目录
 
 ```powershell
-dsh plugin --profile web add C:\path\to\dsh-everywhere
+dsh plugin --profile web add github:xingzhen199186/dsh-everywhere
+dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 ```
 
-> **确认来源可信**：插件在本机以当前用户的完整权限运行。来源不明的插件可能损坏 DSH，或读取和泄露敏感数据。升级前先在插件页卸载旧版本；暂不支持自动更新。
+> **确认来源可信**：插件在本机以当前用户的完整权限运行。来源不明的插件可能损坏 DSH，或读取和泄露敏感数据。升级版本前，先在插件页卸载旧版本，再装新版本。
 
 ### 从旧插件 dsh-mini-remote 迁移
 
-1. 按上面任一方式安装 `dsh-everywhere`。
-2. 在 DSH 插件页卸载旧的 `dsh-mini-remote`，再按 DSH 提示重新启动或重新加载。**不要让新旧插件同时启用**，否则端口和路由可能冲突。
-3. 在「设置 → 遥控设置」重新配对手机和其他电脑，并检查隧道、飞书、自建中继等配置。
+**旧插件先停用，不要卸载**——它是回退用的后悔药，等新插件跑顺了再删。
 
-插件数据目录已从 `$DSH_HOME/dsh-mini-remote` 改为 `$DSH_HOME/dsh-everywhere`，**旧配置不会自动继承**，需要重新配对和核对设置。Android App 可以继续使用，但其应用标识和签名不变。
+1. 在 DSH 插件页把 `dsh-mini-remote` **停用**（开关关掉即可，不要点卸载）。
+2. 按上一节任一方式安装 `dsh-everywhere`，装完先别急着重启。
+3. 迁移已有配置（设备、设置、口令）。在插件目录里执行：
+
+   ```powershell
+   node scripts/migrate-legacy-data.mjs --dry-run   # 先看会做什么
+   node scripts/migrate-legacy-data.mjs             # 真的搬
+   ```
+
+   不想开终端也行：把下面这句交给 DSH 里的 AI——
+
+   > 在 dsh-everywhere 插件目录里运行 `node scripts/migrate-legacy-data.mjs`，把旧插件 dsh-mini-remote 的 devices.json、settings.json、token 迁移到新目录，搬完把结果告诉我。
+
+   脚本会先把新目录里原有的同名文件备份到 `.bak-before-migrate-<时间>/`，再覆盖；`machine-id` 不搬（机器身份跟机器走）。
+4. **重启 DSH**，让新插件读到这些配置。
+5. 在「设置 → 遥控设置」确认配对信息：设备台数应和旧插件一致，二维码、固定地址照旧可用，**手机不必重新扫码**。
+6. 确认无误后，再回插件页卸载 `dsh-mini-remote`；旧数据目录也可以删了。
+
+> 为什么能这样搬：新旧插件的设备凭据、设置结构、认证方式都没变，变的只是数据目录名。迁移脚本就是把三份文件换个位置，不转换格式。
 
 ### 包内内容与按需下载
 
