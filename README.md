@@ -3,7 +3,7 @@
 # DSH Everywhere
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="DSH Everywhere：在手机上按需查看指令、结论与执行过程" width="720" />
+  <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="DSH Everywhere：鲸鱼娘坐在核心电脑前，能力沿着水流延伸到手机、平板与另一台电脑" width="720" />
 </p>
 
 **用手机或另一台电脑，远程使用本机的 DeepSeek Harness。**
