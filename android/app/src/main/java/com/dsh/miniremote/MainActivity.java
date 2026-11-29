@@ -2246,6 +2246,83 @@ public final class MainActivity extends Activity {
     }
 
     /** Cookie 按 base URL 的主机隔离，所以每次换地址都必须重新写一次。 */
+    /**
+     * 拉一次最新的地址池并并入本地（2026-11-29）。
+     *
+     * 配对那一刻拿到的地址是**快照**：之后才配好的线路（自建中继、新开的隧道、换了域名）
+     * 它永远不会知道，于是"电脑明明通着、App 却三路全失败"。这里在每次选中线路时
+     * 顺手取一份最新地址池，只做**并集**（不删用户手动加的），有变化才落盘。
+     */
+    private void refreshAddressesFromServer(final String baseUrl) {
+        final PairingStore.Credentials snapshot = credentials;
+        if (snapshot == null || baseUrl == null) {
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Net.Response res = Net.get(baseUrl + "/mini/api/addresses", snapshot.deviceCredential());
+                    if (!res.isSuccess()) {
+                        return;
+                    }
+                    org.json.JSONArray list = new org.json.JSONObject(res.body)
+                            .optJSONArray("addresses");
+                    if (list == null) {
+                        return;
+                    }
+                    List<AddressPool.Entry> next = new ArrayList<AddressPool.Entry>(snapshot.addresses);
+                    for (int i = 0; i < list.length(); i++) {
+                        org.json.JSONObject one = list.optJSONObject(i);
+                        if (one == null) {
+                            continue;
+                        }
+                        String base = one.optString("url", "").trim();
+                        while (base.endsWith("/")) {
+                            base = base.substring(0, base.length() - 1);
+                        }
+                        if (base.isEmpty()) {
+                            continue;
+                        }
+                        boolean known = false;
+                        for (AddressPool.Entry entry : next) {
+                            if (entry.baseUrl.equalsIgnoreCase(base)) {
+                                known = true;
+                                break;
+                            }
+                        }
+                        if (known) {
+                            continue;
+                        }
+                        try {
+                            next.add(new AddressPool.Entry(base, one.optString("kind", "auto")));
+                        } catch (IllegalArgumentException badUrl) {
+                            // 服务端给的一条地址不合法：跳过它，别拖垮整次刷新。
+                        }
+                    }
+                    if (next.size() == snapshot.addresses.size()) {
+                        return;
+                    }
+                    final PairingStore.Credentials updated = new PairingStore.Credentials(
+                            snapshot.deviceId, snapshot.deviceSecret, next, snapshot.keyId, snapshot.keyFp);
+                    new PairingStore(MainActivity.this).save(updated);
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (destroyed) {
+                                return;
+                            }
+                            credentials = updated;
+                            addressPool = new AddressPool(updated.addresses);
+                        }
+                    });
+                } catch (Exception ignored) {
+                    // 地址池刷新是锦上添花：失败就沿用已有的池子，不打扰用户。
+                }
+            }
+        }).start();
+    }
+
     private void selectAddress(final String baseUrl) {
         // 同样的理由：内置线路在用的时候，别让探测结果把它顶掉。
         final String chosen = Connections.preferred(this);
@@ -2256,6 +2333,7 @@ public final class MainActivity extends Activity {
         if (baseUrl.equals(loadedBase)) {
             return;
         }
+        refreshAddressesFromServer(baseUrl);
         final int generation = ++loadGeneration;
         final CookieManager cookies = CookieManager.getInstance();
         StringBuilder cookie = new StringBuilder("dsh_mini_device=")
