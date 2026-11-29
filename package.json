@@ -28,7 +28,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\"",
+    "test": "node scripts/run-tests.mjs",
     "check:adb": "node scripts/adb-channel-check.mjs",
     "guard:keys": "node scripts/check-staged-keys.mjs --all",
     "prepare": "node scripts/install-git-hooks.mjs || exit 0",
