@@ -1327,8 +1327,8 @@ test('二维码用一次性 grant 换 token cookie，长期 token 不进 URL', a
   assert.equal(first.headers.get('location'), '/mini')
   assert.match(first.headers.get('set-cookie') || '', /dsh_mini_token=/)
   assert.match(first.headers.get('set-cookie') || '', /HttpOnly/)
-  assert.match(first.headers.get('set-cookie') || '', /Max-Age=2592000/,
-    'cookie 要能撑 30 天：10 分钟会让用户每十分钟回电脑重扫一次')
+  assert.match(first.headers.get('set-cookie') || '', /Max-Age=315360000/,
+    '配对一次就该长期有效；10 分钟会让用户每十分钟回电脑重扫一次')
 
   const second = await fetch(target, { redirect: 'manual' })
   assert.equal(second.status, 403, '同一个 grant 不能再用第二次')
