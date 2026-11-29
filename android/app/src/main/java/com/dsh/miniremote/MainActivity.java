@@ -52,6 +52,11 @@ public final class MainActivity extends Activity {
     private WebView webView;
     private String loadedBase;
     private boolean probing;
+    /** 探测失败后的自动重试计数（2026-11-29）：一次探不成就整屏报错，假报警太多。 */
+    private int probeRetries;
+    /** 自动重试两轮、每轮隔两秒：一次探不成就整屏报错，真机上的假报警太多。 */
+    private static final int PROBE_RETRY_LIMIT = 2;
+    private static final long PROBE_RETRY_DELAY_MS = 2000L;
     private boolean destroyed;
     private int loadGeneration;
     /** 系统分享进来的内容，等地址就绪后发出去（2026-11-06）。 */
@@ -1753,10 +1758,25 @@ public final class MainActivity extends Activity {
                             return;
                         }
                         if (result.current != null) {
+                            probeRetries = 0;
                             selectAddress(result.current.baseUrl);
+                        } else if (probeRetries < PROBE_RETRY_LIMIT) {
+                            // 三条线路里常有两条本来就不可达（出门在外时内网必然不通），
+                            // 探一次没成不代表真断——隔两秒再探，最多两轮。
+                            probeRetries++;
+                            mainHandler.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (!destroyed) {
+                                        probeAddresses();
+                                    }
+                                }
+                            }, PROBE_RETRY_DELAY_MS);
                         } else if (loadedBase == null) {
+                            probeRetries = 0;
                             showPageMessage("暂时连不上电脑",
-                                    "内网、Tailscale 和固定地址都探测失败。请检查电脑端服务与手机网络，再回到本应用重试。");
+                                    "内网、Tailscale 和固定地址都探测失败。请检查电脑端服务与手机网络，再点下面的「重新探测」。",
+                                    true);
                         } else {
                             Toast.makeText(MainActivity.this,
                                     "所有配对地址暂时都不可用，请稍后重试。", Toast.LENGTH_LONG).show();
@@ -2289,14 +2309,27 @@ public final class MainActivity extends Activity {
     }
 
     private void showPageMessage(String title, String detail) {
+        showPageMessage(title, detail, false);
+    }
+
+    /**
+     * @param retryable true 时多一枚「重新探测」按钮（2026-11-29）。
+     * 那一页原来是死路：三条线路都探失败就只能切走再切回来，用户没法在原地重试。
+     */
+    private void showPageMessage(String title, String detail, boolean retryable) {
         if (webView == null) {
             showFatalMessage(title + "。\n" + detail);
             return;
         }
+        String button = retryable
+                ? "<p style='margin-top:22px'><a href='dsh-retry://probe' "
+                + "style='display:inline-block;padding:12px 22px;border-radius:10px;"
+                + "background:#2f6bd8;color:#fff;text-decoration:none'>重新探测</a></p>"
+                : "";
         String html = "<!doctype html><html><head><meta charset='utf-8'>"
                 + "<meta name='viewport' content='width=device-width,initial-scale=1'></head>"
                 + "<body style='font-family:sans-serif;padding:32px;line-height:1.7'>"
-                + "<h2>" + title + "</h2><p>" + detail + "</p></body></html>";
+                + "<h2>" + title + "</h2><p>" + detail + "</p>" + button + "</body></html>";
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
     }
 
@@ -3410,6 +3443,14 @@ public final class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri target = request.getUrl();
+            // 错误页上的「重新探测」走伪协议，不外跳（2026-11-29）。
+            if (target != null && "dsh-retry".equals(target.getScheme())) {
+                if (!probing) {
+                    probeRetries = 0;
+                    probeAddresses();
+                }
+                return true;
+            }
             if (isPairedOrigin(target)) {
                 return false;
             }
