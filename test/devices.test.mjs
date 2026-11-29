@@ -55,6 +55,38 @@ test('名册满了先淘汰「最近没用过」的，不是「创建最早」�
   assert.ok(!ids.includes(String(6).repeat(32).slice(0, 32)), '该走的是从没用过的那台')
 })
 
+test('名册满了时，新设备挤掉的是「最近没用过」的那台（2026-11-29 真机）', () => {
+  // 真实经过：手机 11-16 配对、每天在用；当晚连开几个浏览器会话，每次登记一台，
+  // 每登记一次就把手机踢掉一次——App 反复 401。该走的是那些开完就不用的会话。
+  const file = fileFor('devices.json')
+  const now = Date.now()
+  const day = 24 * 60 * 60 * 1000
+  const record = (index, createdAt, lastSeen) => ({
+    id: String(index).repeat(32).slice(0, 32),
+    name: `设备${index}`,
+    kind: 'phone',
+    keyHash: `${index}`.repeat(64).slice(0, 64),
+    createdAt,
+    lastSeen,
+  })
+  writeFileSync(file, JSON.stringify({
+    version: 1,
+    devices: [
+      record(1, now - 20 * day, now - 2 * 60 * 1000), // 手机：两分钟前还在用
+      record(2, now - 10 * day, now - 9 * day),       // 开完就没再用过
+      record(3, now - 8 * day, now - 7 * day),
+      record(4, now - 6 * day, now - 5 * day),
+      record(5, now - 4 * day, now - 3 * day),
+    ],
+  }))
+  const devices = createDevices({ file })
+  devices.register({ name: '新会话' })
+  const ids = devices.list().map((device) => device.id)
+  assert.equal(ids.length, 5)
+  assert.ok(ids.includes(String(1).repeat(32).slice(0, 32)), '每天在用的手机不许被新会话挤掉')
+  assert.ok(!ids.includes(String(2).repeat(32).slice(0, 32)), '该走的是最久没用过的那台')
+})
+
 test('设备 30 天没有活动会被自动删除', () => {
   const file = fileFor('devices.json')
   const old = Date.now() - 31 * 24 * 60 * 60 * 1000
