@@ -9,7 +9,7 @@ function fileFor(name) {
   return join(mkdtempSync(join(tmpdir(), 'dsh-mini-devices-')), name)
 }
 
-test('设备名册最多 5 台，超过时淘汰创建最早的一台', () => {
+test('设备名册最多 5 台，超过时淘汰创建最早的一台（都没用过时按创建时间）', () => {
   const file = fileFor('devices.json')
   const devices = createDevices({ file })
   const ids = []
@@ -19,6 +19,40 @@ test('设备名册最多 5 台，超过时淘汰创建最早的一台', () => {
   const list = devices.list()
   assert.equal(list.length, 5)
   assert.equal(list.some((device) => device.id === ids[0]), false)
+})
+
+test('名册满了先淘汰「最近没用过」的，不是「创建最早」的（2026-11-29 真机）', () => {
+  // 那晚一次合并把 6 台塞进名册，按创建时间排，2026-11-16 配对、每天在用的手机
+  // 被 5 条当晚新建的浏览器记录挤掉，手机此后每次请求都是 401。
+  const file = fileFor('devices.json')
+  const now = Date.now()
+  const day = 24 * 60 * 60 * 1000
+  const record = (index, createdAt, lastSeen) => ({
+    id: String(index).repeat(32).slice(0, 32),
+    name: `设备${index}`,
+    kind: 'phone',
+    keyHash: `${index}`.repeat(64).slice(0, 64),
+    createdAt,
+    lastSeen,
+  })
+  writeFileSync(file, JSON.stringify({
+    version: 1,
+    devices: [
+      // 创建最早，但一小时前还在用
+      record(1, now - 30 * day, now - 60 * 60 * 1000),
+      record(2, now - 5 * day, now - 5 * 24 * 60 * 60 * 1000),
+      record(3, now - 4 * day, now - 4 * 24 * 60 * 60 * 1000),
+      record(4, now - 3 * day, now - 3 * 24 * 60 * 60 * 1000),
+      record(5, now - 2 * day, now - 2 * 24 * 60 * 60 * 1000),
+      // 创建得比 #2 更早、但一次都没用过：它才是该走的那个
+      record(6, now - 6 * day, 0),
+    ],
+  }))
+  const devices = createDevices({ file })
+  const ids = devices.list().map((device) => device.id)
+  assert.equal(ids.length, 5)
+  assert.ok(ids.includes(String(1).repeat(32).slice(0, 32)), '昨天还在用的老设备不许被新记录挤掉')
+  assert.ok(!ids.includes(String(6).repeat(32).slice(0, 32)), '该走的是从没用过的那台')
 })
 
 test('设备 30 天没有活动会被自动删除', () => {
