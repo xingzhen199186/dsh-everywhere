@@ -3,7 +3,7 @@
 # DSH Everywhere · dsh-everywhere
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="DSH Everywhere: view instructions, conclusions, and execution details on your phone when you need them" width="720" />
+  <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="DSH Everywhere: the whale-girl works at the host computer while the same session extends to a phone, a tablet and another computer" width="720" />
 </p>
 
 **Use DeepSeek Harness on this computer from your phone or another computer.**
