@@ -889,8 +889,32 @@ window.__ModuleLoader__.load({
       var setSelfOpen = selfOpenState[1];
 
       // 同源 GET，不带任何 token：这台电脑自己读得到，别人的电脑读不到。
+      //
+      // 二维码里的 grant 只活 30 分钟、用一次就作废（2026-11-29 由 5 分钟放宽）。
+      // 所以切回这个页面时要**换一批新码**：否则面板开着不动，码就在后台悄悄过期，
+      // 用户点了只得到一句"链接用过了"。
+      // 只换连接那一块（entries/token），不碰其它字段——用户可能正在填 B 端设置。
       useEffect(function () {
         var alive = true;
+        var refreshEntries = function () {
+          fetch(PAIRING_PATH)
+            .then(function (res) { return res.json(); })
+            .then(function (body) {
+              if (!alive || !body || typeof body !== 'object' || !body.ok) return;
+              setInfo(function (prev) {
+                if (!prev) return body;
+                return Object.assign({}, prev, { entries: body.entries, token: body.token, port: body.port });
+              });
+            })
+            .catch(function () { /* 换码失败就沿用旧码，下一轮再说 */ });
+        };
+        // 自验脚本里没有 document：这里按能力判断，别让一段增强逻辑把整块面板炸掉。
+        var hasDoc = typeof document !== 'undefined' && document
+          && typeof document.addEventListener === 'function';
+        var onVisible = function () {
+          if (document.visibilityState === 'visible') refreshEntries();
+        };
+        if (hasDoc) document.addEventListener('visibilitychange', onVisible);
         fetch(PAIRING_PATH)
           .then(function (res) {
             // 403 / 503 / 500 的响应体也是 JSON，里面写着原因，别按状态码丢掉。
@@ -918,7 +942,10 @@ window.__ModuleLoader__.load({
             if (!alive) return;
             setFailure('连不上这台电脑上的遥控服务：' + ((err && err.message) || String(err)));
           });
-        return function () { alive = false; };
+        return function () {
+          alive = false;
+          if (hasDoc) document.removeEventListener('visibilitychange', onVisible);
+        };
       }, []);
 
       // B 端名单自动刷新：B 刚配对完，用户不刷新页面也能看见它上线/掉线。
