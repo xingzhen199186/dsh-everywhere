@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs'
 const render = readFileSync(new URL('../lib/page-render.js', import.meta.url), 'utf8')
 const app = readFileSync(new URL('../lib/page-app.js', import.meta.url), 'utf8')
 const html = readFileSync(new URL('../lib/page.html', import.meta.url), 'utf8')
+const css = readFileSync(new URL('../lib/page.css', import.meta.url), 'utf8')
 
 test('每条消息都有复制和引用两个按钮', () => {
   assert.match(render, /data-copy="/)
@@ -47,6 +48,21 @@ test('图片预览里有「存到手机」，落到下载目录', () => {
   assert.match(app, /a\.download = '图片-/)
   // 不许画"存相册"却做不到。
   assert.doesNotMatch(app, /存相册/)
+})
+
+test('看图的按钮浮在图上，不参与排版（2026-11-29 真机：右侧一条黑边）', () => {
+  // 它们曾经是 <img> 的兄弟节点，被 flex 行排到了图片右边，看起来像一条竖着的黑条。
+  // 两枚按钮可以共用一条规则，所以这里按「选择器里含它」来匹配。
+  const rule = css.match(/#imgViewSave[^{]*\{[^}]*\}/)
+  assert.ok(rule, '要有 #imgViewSave 的样式')
+  assert.match(rule[0], /position:\s*absolute/, '两个按钮都要绝对定位，不能参与 flex 排版')
+  assert.match(css, /#imgViewSave\s*\{[^}]*bottom:/, '动作条落在底部，不占图片的位置')
+  assert.match(css, /#imgViewClose\s*\{[^}]*top:\s*12px/, '关闭仍在右上角')
+})
+
+test('顶栏标题不折行、状态字可以省略号截断（2026-11-29 真机）', () => {
+  assert.match(css, /\.brand\s*\{[^}]*white-space:\s*nowrap/, '标题不许折成两行')
+  assert.match(css, /\.status\s*\{[^}]*min-width:\s*0/, '状态字要能被压缩，否则挤掉标题')
 })
 
 test('做不到的两个动作不要画假按钮', () => {
