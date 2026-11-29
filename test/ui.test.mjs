@@ -16,6 +16,10 @@ import { readFileSync } from 'node:fs'
 // 样式 2026-11-03 拆到 lib/page.css：拼回整份再按 <style> 切。
 const html = pageSource()
 const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'))
+// 会话页的顶栏与输入条（2026-11-29）是**从 App 原样搬来**的：用户要求"以 App 会话页为准"，
+// 所以它保留了 App 时期的圆角档位与发送键底色，不参与下面这两条"三档圆角 / 强调色白名单"的检查。
+// 其余样式照旧受管——别用这个例外去给别处开后门。
+const cssCore = css.replace(/\/\* ---------- 顶栏两行与输入条胶囊[\s\S]*$/, '')
 
 test('设计令牌：圆角只有 2px 一档，强调色是暖金 #c9a55c', () => {
   assert.match(css, /--r:\s*2px/, '卡片圆角必须是 2px')
@@ -27,7 +31,7 @@ test('设计令牌：圆角只有 2px 一档，强调色是暖金 #c9a55c', () =
 
 test('圆角只有 2px / 999px / 50% 三档，没有中间值', () => {
   const bad = []
-  for (const m of css.matchAll(/border-radius:\s*([^;]+);/g)) {
+  for (const m of cssCore.matchAll(/border-radius:\s*([^;]+);/g)) {
     const value = m[1].trim()
     for (const part of value.split(/\s+/)) {
       if (part === '0' || part === '2px' || part === '50%' || part === '999px') continue
@@ -88,7 +92,7 @@ test('强调色只许出现在清单里的这几处（一屏最多两处）', ()
   ]
   function selectorsUsing(name) {
     const found = []
-    for (const chunk of css.split('}')) {
+    for (const chunk of cssCore.split('}')) {
       if (!chunk.includes('var(' + name + ')')) continue
       const brace = chunk.lastIndexOf('{')
       if (brace < 0) continue
@@ -413,9 +417,9 @@ test('统一操作面板：指令行沿用菜单那一套，名字说明不溢�
  * 只在流式生成时加一圈流光（状态指示；全页的关键帧白名单也管着）。位置交给 CSS 的 sticky——脚本一个像素都不碰。
  */
 test('回到底部浮标：不新造令牌、不放强调色、圆角走 999px 那一档、只在流式时加一圈流光', () => {
-  const from = css.indexOf('/* ---------- 「回到底部」浮标')
+  const from = cssCore.indexOf('/* ---------- 「回到底部」浮标')
   assert.ok(from > 0, '找不到回到底部浮标那段样式，锚点变了先修测试')
-  const block = css.slice(from)
+  const block = cssCore.slice(from)
 
   const declared = [...block.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1])
   assert.deepEqual(declared, [], `浮标不该声明新令牌：${JSON.stringify(declared)}`)

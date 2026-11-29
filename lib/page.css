@@ -1805,52 +1805,64 @@
   /* 关掉滚动锚定（2026-11-14，理由见上） */
   #main, #reply { overflow-anchor: none; }
 
-/* ---------- 顶栏两行与输入条胶囊（2026-11-29） ----------
-   这两块原先只存在于 App 里：App 往页面注入一段 CSS + JS，网页版没有，
-   于是同一个页面在浏览器里打开是另一副样子。现在搬进页面本身，
-   App 那边的注入会因为"已经有 #miniComposer / 已经没有 .brand"而自动跳过。 */
-.mini-brand-box { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; flex: 1 1 auto; }
-#status { display: none; }
-.mini-brand-title { font-weight: 600; font-size: 15px; letter-spacing: .3px; white-space: nowrap; }
-.mini-brand-session { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
-main { padding-bottom: 24px; overflow-anchor: none; }
-
-#miniComposer {
-  position: relative; display: flex; flex-wrap: wrap; align-items: center;
-  width: 100%; box-sizing: border-box;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2);
-  padding: 6px 8px; min-height: 46px;
+/* ---------- 顶栏两行与输入条胶囊（2026-11-29，原样取自 App 注入） ----------
+   用户要求"以 App 会话页为准"，所以这里不做任何再设计：数值、顺序、断点全部照抄
+   App 原先注入的那一段（当时只在 App 里生效）。App 那边的注入已删除，避免两套规则打架。 */
+#miniComposer{
+position:relative !important;
+display:flex !important;flex-wrap:wrap !important;align-items:center !important;
+width:100% !important;box-sizing:border-box !important;
+border:1px solid var(--line) !important;border-radius:18px !important;
+background:var(--panel-2) !important;
+padding:6px 8px !important;min-height:46px !important;
 }
-#miniComposer #input {
-  order: 1; flex: 1 1 100%; border: none; background: transparent; box-shadow: none;
-  padding: 6px 42px; min-height: 34px;
+#input{
+order:1 !important;flex:1 1 100% !important;
+border:none !important;background:transparent !important;box-shadow:none !important;
+padding:6px 42px !important;min-height:34px !important;
 }
-body:not(.mini-typing) #miniComposer #input {
-  padding-top: 0; padding-bottom: 0; min-height: 0; height: auto;
+body:not(.mini-typing) #input{
+padding-top:0 !important;padding-bottom:0 !important;
+min-height:0 !important;height:auto !important;}
+body.mini-typing #input{padding:6px 8px 18px 2px !important;}
+body.mini-typing footer{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 9px) !important;}
+#btnAttach{order:2 !important;}
+#btnSend{order:3 !important;margin-left:auto !important;}
+body:not(.mini-typing) #btnAttach,
+body:not(.mini-typing) #btnSend{
+position:absolute !important;top:50% !important;
+transform:translateY(-50%) !important;margin:0 !important;z-index:2 !important;
 }
-body.mini-typing #miniComposer #input { padding: 6px 8px 18px 2px; }
-body.mini-typing footer { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 9px); }
-#miniComposer #btnAttach { order: 2; }
-#miniComposer #btnSend { order: 3; margin-left: auto; }
-body:not(.mini-typing) #miniComposer #btnAttach,
-body:not(.mini-typing) #miniComposer #btnSend {
-  position: absolute; top: 50%; transform: translateY(-50%); margin: 0; z-index: 2;
+body:not(.mini-typing) #btnAttach{left:14px !important;}
+body:not(.mini-typing) #btnSend{right:14px !important;}
+#btnAttach,#btnSend{
+width:22px !important;height:22px !important;padding:0 !important;
+display:flex !important;align-items:center !important;justify-content:center !important;
+border-radius:10px !important;
 }
-body:not(.mini-typing) #miniComposer #btnAttach { left: 14px; }
-body:not(.mini-typing) #miniComposer #btnSend { right: 14px; }
-#miniComposer #btnAttach, #miniComposer #btnSend {
-  width: 22px; height: 22px; padding: 0; display: flex; align-items: center;
-  justify-content: center; border-radius: 999px;
+#btnAttach{background:transparent !important;border:none !important;}
+#btnAttach{width:25px !important;height:25px !important;}
+#btnSend{width:25px !important;height:25px !important;}
+#btnAttach svg{flex:0 0 auto !important;}
+body.mini-typing #btnAttach{margin:0 0 0 2px !important;}
+body.mini-typing #btnSend{margin-right:2px !important;}
+#btnAttach svg{width:25px !important;height:auto !important;}
+#btnSend{
+margin-left:auto !important;
+border:none !important;border-radius:6px !important;
+background:var(--act) !important;color:var(--on-act) !important;
+font-size:0 !important;line-height:1 !important;
 }
-body.mini-typing #btnAttach { margin: 0 0 0 2px; }
-body.mini-typing #btnSend { margin-right: 2px; }
-#miniComposer #btnAttach svg { width: 25px; height: auto; flex: 0 0 auto; }
-#miniComposer #btnSend {
-  width: 25px; height: 25px; border: none; border-radius: 999px;
-  font-size: 0; line-height: 1;
-}
-#miniComposer #btnSend svg { width: 20px; height: 20px; display: block; }
-#miniComposer #btnSend svg path {
-  stroke: currentColor; stroke-width: 2.6; stroke-linecap: round;
-  stroke-linejoin: round; fill: none;
-}
+#btnSend::after{content:none !important;}
+#btnSend svg{width:20px !important;height:20px !important;display:block !important;}
+#btnSend svg path{stroke:currentColor !important;stroke-width:2.6 !important;
+stroke-linecap:round !important;stroke-linejoin:round !important;fill:none !important;}
+.mini-brand-box{display:flex !important;flex-direction:column !important;
+line-height:1.2 !important;min-width:0 !important;flex:1 1 auto !important;}
+#status{display:none !important;}
+.mini-brand-title{font-weight:600 !important;font-size:15px !important;
+letter-spacing:.3px !important;white-space:nowrap !important;}
+.mini-brand-session{font-size:11px !important;color:var(--muted,#8a8a8a) !important;
+white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;
+max-width:46vw !important;}
+main{padding-bottom:24px !important;overflow-anchor:none !important;}
