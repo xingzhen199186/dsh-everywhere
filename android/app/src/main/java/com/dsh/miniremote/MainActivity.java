@@ -2128,7 +2128,8 @@ public final class MainActivity extends Activity {
         final CookieManager cookies = CookieManager.getInstance();
         StringBuilder cookie = new StringBuilder("dsh_mini_device=")
                 .append(credentials.deviceCredential())
-                .append("; Path=/mini; HttpOnly; SameSite=Lax");
+                // Path 必须是 `/`（2026-11-30 真机）：写成 `/mini` 时，页面自己能用，但镜像里的电脑端界面会去要 `/mini-remote/pairing`——那不在 `/mini` 底下，cookie 不带，服务端回 401，面板就显示成"这台电脑暂时没有手机能连上的地址"。
+                .append("; Path=/; HttpOnly; SameSite=Lax");
         if (baseUrl.toLowerCase(Locale.ROOT).startsWith("https:")) {
             cookie.append("; Secure");
         }
