@@ -1335,6 +1335,8 @@ test('二维码用一次性 grant 换 token cookie，长期 token 不进 URL', a
   const again = await second.text()
   assert.match(again, /href="\/mini"/, '失效页要给一条不用重新扫码的路：用口令登录')
   assert.match(again, /一次性/)
+  // 用过的码和过期的码要说清是哪种：2026-11-29 之前一律写"用过了"，让人无从判断。
+  assert.match(again, /已经用过了/, '同一枚码再点，要说"用过了"')
 })
 
 test('配对数据包含安全的 proxyCompat，且不自动改系统绕过列表', async (t) => {
