@@ -95,12 +95,13 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere               # local che
 2. Install `dsh-everywhere` using any method above, but do not restart yet.
 3. Migrate the existing devices, settings, and credentials. **Nothing to install, no command to remember** — paste this into the AI inside DSH:
 
-   > Migrate my old dsh-mini-remote data to dsh-everywhere:
-   > copy `devices.json`, `settings.json` and `token` from `~/.dsh/dsh-mini-remote/`
-   > (on Windows `%USERPROFILE%\.dsh\dsh-mini-remote\`) into `~/.dsh/dsh-everywhere/`.
-   > If the new directory already has files with the same names, back them up to
-   > `.bak-before-migrate-<date>/` before overwriting. Do not copy `machine-id`.
-   > When done, tell me which files were copied and how many devices `devices.json` contains.
+   > Migrate my old dsh-mini-remote configuration to dsh-everywhere. The old directory is `~/.dsh/dsh-mini-remote/` (Windows: `%USERPROFILE%\.dsh\dsh-mini-remote\`); the new one is `~/.dsh/dsh-everywhere/`.
+   >
+   > **Copy**: `settings.json` (every setting: connection modes, tunnels, Tailscale, self-hosted relay, Feishu), `devices.json` (paired phones), `token`, `remotes.json` (the other computers), `multi-relay.json`, `b-projects.json`, `agents.json`, `state.json` (A-side bound session and records), and the `projects/` directory.
+   >
+   > **Do not copy**: `machine-id`, `b-identity.json`, `relay-identity.json` (per-machine identity and leases), `session-meta.json`, `titles.json`, `subagents.json` (caches that rebuild themselves), `bin/`, `souls/`, or any log files.
+   >
+   > Back up same-named files in the new directory to `.bak-before-migrate-<date>/` before overwriting. When done, tell me what you copied and how many devices `devices.json` contains.
 
    The AI finds the paths, backs up what it overwrites, and reports back. That is how most people do it.
 
