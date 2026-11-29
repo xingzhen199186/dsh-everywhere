@@ -503,13 +503,18 @@ window.__ModuleLoader__.load({
           notifyRemote();
           return { ok: true };
         }
-        var text = (b && b.error) || ('换票失败：这台电脑上的服务返回了 HTTP ' + r.status + '。');
+        var text = (b && b.error)
+          || ('「' + (name || '那台电脑') + '」回了一个 HTTP ' + r.status + '，也没说原因。'
+            + '看看那边 DSH 的控制台有没有报错，再点「再试一次」。');
         remoteProblems[id] = { text: text, revoked: text.indexOf(REMOTE_REVOKED_MARK) >= 0 };
         notifyRemote();
         return { ok: false, error: text, revoked: remoteProblems[id].revoked };
       }).catch(function (err) {
         if (spent) return { ok: false, error: REMOTE_TIMEOUT_TEXT, revoked: false };
-        return fail('连不上这台电脑上的遥控服务：' + ((err && err.message) || String(err)));
+        return fail('这台机器到「' + (name || '那台电脑') + '」的网络不通，没拿到回应。\n'
+          + '常见原因：两台不在同一个网络、那台电脑关了或没开 DSH、地址或端口变了。\n'
+          + '先确认那台电脑开着 DSH，再点下面的「再试一次」。'
+          + (err && err.message ? '\n（技术细节：' + err.message + '）' : ''));
       });
     }
 
@@ -5950,7 +5955,9 @@ window.__ModuleLoader__.load({
      * 说清是哪一台、为什么没成（宿主那句话原样转述）、下一步点哪儿。
      */
     function remoteProblemPanel(id, name, problem) {
+      // 第一行永远是"哪一台"：连着几台电脑时，只说"连不上"用户不知道该去看哪一台。
       return h('div', { style: styles.panelMsg },
+        h('div', { style: styles.title }, '连不上「' + (name || '那台电脑') + '」'),
         problem.revoked ? h('div', null, REMOTE_REVOKED_ROW + '。') : null,
         h('div', { style: Object.assign({}, styles.muted, styles.say) }, problem.text),
         h('div', { style: { marginTop: 18 } },
