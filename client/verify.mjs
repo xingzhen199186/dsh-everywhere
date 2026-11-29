@@ -2862,8 +2862,10 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
     buttonIn(rowOf(st.tree, FAR.id), '重连').props.onClick();
     await settle();
     const text = textOf(rowOf(st.tree, FAR.id));
-    assert.match(text, /连不上这台电脑上的遥控服务/);
-    assert.doesNotMatch(text, /正在向那台电脑换一张通行证|取票中/);
+    // 说清"哪一台"+"这是网络到不了"，而不是丢一句"换票失败"
+    assert.match(text, /这台机器到「书房那台」的网络不通/);
+    assert.match(text, /两台不在同一个网络|那台电脑关了/);
+    assert.doesNotMatch(text, /换票失败|正在向那台电脑换一张通行证|取票中/);
     st.harness.unmount();
   });
 
