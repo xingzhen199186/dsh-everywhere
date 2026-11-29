@@ -95,7 +95,9 @@
     -webkit-backdrop-filter: blur(14px) saturate(1.1);
     backdrop-filter: blur(14px) saturate(1.1);
   }
-  .brand { font-weight: 600; letter-spacing: .3px; }
+  /* 顶栏三件事必须挤在一行里：标题不许折行，状态字可以省略号截断。
+     2026-11-29 真机：窄屏上标题被挤成两行「DSH / Everywhere」，状态只剩「已…」。 */
+  .brand { font-weight: 600; letter-spacing: .3px; white-space: nowrap; flex: 0 0 auto; }
   .dot {
     width: 8px; height: 8px; border-radius: 50%;
     background: var(--muted); flex: 0 0 auto;
@@ -108,8 +110,10 @@
   .dot.ok { background: var(--ok); }
   .dot.run { background: var(--run); }
   .dot.err { background: var(--err); }
-  .status { color: var(--muted); font-size: 13px; flex: 1 1 auto;
+  .status { color: var(--muted); font-size: 13px; flex: 0 1 auto; min-width: 0;
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 极窄屏（小屏手机竖持）优先保住标题与两枚按钮，状态字让位。 */
+  @media (max-width: 360px) { .status { display: none; } }
   .icon-btn {
     flex: 0 0 auto; width: 36px; height: 36px; border-radius: var(--r);
     border: 1px solid var(--line); background: var(--panel-2); color: var(--fg);
@@ -1628,7 +1632,11 @@
   #imgView[hidden] { display: none; }
   #imgView img { max-width: 100%; max-height: 100%; object-fit: contain; }
   #imgView.zoom img { max-width: none; max-height: none; transform: scale(2); }
-  #imgViewClose { position: absolute; top: 12px; right: 12px; min-width: 44px; min-height: 44px; border: 1px solid rgba(255, 255, 255, .5); border-radius: var(--r); background: rgba(0, 0, 0, .5); color: #fff; font: inherit; }
+  /* 两枚按钮必须**浮在图上**，不能参与 flex 布局。
+     2026-11-29 真机：它们原本是 img 的兄弟节点，于是把图挤到左边、自己落成右侧一条黑边。 */
+  #imgViewSave, #imgViewClose { position: absolute; min-height: 44px; padding: 0 16px; border: 1px solid rgba(255, 255, 255, .5); border-radius: var(--r); background: rgba(0, 0, 0, .55); color: #fff; font: inherit; }
+  #imgViewSave { left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px); transform: translateX(-50%); }
+  #imgViewClose { top: 12px; right: 12px; min-width: 44px; }
 /* ---------- 「回到底部」浮标 ----------
    用户要「圈里一个简约的往下箭头」，参考电脑端那颗：矢量 svg（字形/emoji 换机型会变豆腐块），
    圆角走 999px 档。
