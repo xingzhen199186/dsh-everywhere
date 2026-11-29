@@ -1,6 +1,6 @@
 <div align="center">
 
-# DSH Everywhere · dsh-everywhere
+# DSH Everywhere
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="DSH Everywhere：在手机上按需查看指令、结论与执行过程" width="720" />
