@@ -97,11 +97,13 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 2. 按上一节任一方式安装 `dsh-everywhere`，装完先不要重启。
 3. 迁移已有配置（设备、设置、口令）。**不用装任何东西，也不用记命令**——把下面这段原样发给 DSH 里的 AI：
 
-   > 帮我把旧插件 dsh-mini-remote 的数据迁到 dsh-everywhere：
-   > 把 `~/.dsh/dsh-mini-remote/`（Windows 是 `%USERPROFILE%\.dsh\dsh-mini-remote\`）里的
-   > `devices.json`、`settings.json`、`token` 复制到 `~/.dsh/dsh-everywhere/`；
-   > 如果新目录里已有同名文件，先备份到 `.bak-before-migrate-<日期>/` 再覆盖；
-   > `machine-id` 不要复制。做完告诉我复制了哪几个文件、`devices.json` 里有几台设备。
+   > 帮我把旧插件 dsh-mini-remote 的配置迁到 dsh-everywhere。旧目录是 `~/.dsh/dsh-mini-remote/`（Windows：`%USERPROFILE%\.dsh\dsh-mini-remote\`），新目录是 `~/.dsh/dsh-everywhere/`。
+   >
+   > **要复制**：`settings.json`（连接方式、隧道、Tailscale、自建中继、飞书等全部设置）、`devices.json`（已配对手机）、`token`（口令）、`remotes.json`（另一台电脑的名册）、`multi-relay.json`（多用户中继）、`b-projects.json`（B 端项目门牌）、`agents.json`（B 端登记摘要）、`state.json`（A 端绑定会话与记录），以及 `projects/` 目录。
+   >
+   > **不要复制**：`machine-id`、`b-identity.json`、`relay-identity.json`（本机身份与租约，搬了会打架），`session-meta.json`、`titles.json`、`subagents.json`（缓存，会自己重建），`bin/`、`souls/` 与日志文件。
+   >
+   > 新目录里已有同名文件的，先备份到 `.bak-before-migrate-<日期>/` 再覆盖。做完告诉我复制了哪些、`devices.json` 里有几台设备。
 
    AI 会自己找路径、自己备份，然后把结果告你。**大多数人都是这么做的**，比开终端省事。
 
