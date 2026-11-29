@@ -95,25 +95,28 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere               # local che
 2. Install `dsh-everywhere` using any method above, but do not restart yet.
 3. Migrate the existing devices, settings, and credentials. **Nothing to install, no command to remember** — paste this into the AI inside DSH:
 
-   > Migrate my old dsh-mini-remote configuration to dsh-everywhere. The old directory is `~/.dsh/dsh-mini-remote/` (Windows: `%USERPROFILE%\.dsh\dsh-mini-remote\`); the new one is `~/.dsh/dsh-everywhere/`.
+   > Migrate my old dsh-mini-remote configuration to dsh-everywhere. Check the `DSH_HOME` environment variable first: use it as the root when set, otherwise use `~/.dsh` (Windows: `%USERPROFILE%\.dsh`). The old directory is `dsh-mini-remote/` below that root, and the new one is `dsh-everywhere/`.
    >
-   > **Copy** (settings + identity + state; anything missing will be lost):
+   > **Copy only the following files and directories** (settings + identity + state; anything missing will be lost):
    > · settings: `settings.json` (connection modes, tunnels, Tailscale, self-hosted relay, Feishu) and `token`
-   > · rosters: `devices.json` (paired phones), `remotes.json` (other computers), `b-projects.json`, `agents.json`
-   > · identity: `relay-identity.json` (addresses stay the same only if this travels), `multi-relay.json`, `b-identity.json`, `machine-id`
-   > · state: `state.json` and the `projects/` directory
+   > · rosters: `devices.json` (paired phones and other computers), `remotes.json` (computers I connect to), `b-projects.json` (B project records), `agents.json` (B registration summaries)
+   > · identity: `relay-identity.json` (addresses stay the same only if this travels), `multi-relay.json` (self-hosted multi-user lease), `b-identity.json` (B identity), `machine-id`
+   > · state: `state.json` (bound sessions and records) and the `projects/` directory
+   > · migration-panel preferences: `souls/prefs.json`
    >
-   > **Do not copy**: `session-meta.json`, `titles.json`, `subagents.json` (caches), `settings.event-types.json` (legacy), `bin/` (frpc is downloaded on demand), `souls/` (migration snapshots) and log files.
+   > **Do not copy**: `session-meta.json`, `titles.json`, `subagents.json` (caches), `settings.event-types.json` (legacy), `bin/` and `self-update/` (downloaded components and packages), `multi-relay/` (generated runtime configuration), anything else in `souls/` (migration packs and snapshots), or log files.
    >
-   > Back up same-named files in the new directory to `.bak-before-migrate-<date>/` before overwriting. When done, tell me what you copied and how many devices `devices.json` contains.
+   > Back up same-named files or directories into `.bak-before-migrate-<date>/` inside the new directory before overwriting. List anything absent from the old directory instead of creating empty files; a failed copy must not be reported as complete.
+   >
+   > These files contain credentials. You may read JSON locally to count devices, but do not write full files, tokens, secrets, or other field values into chat, logs, commits, or new documents. When done, report copied, skipped, and failed items and the number of devices in `devices.json`.
 
-   The AI finds the paths, backs up what it overwrites, and reports back. That is how most people do it.
+   The AI copies only the listed items, backs up before overwriting, and reports the result.
 
 4. **Restart DSH** so the new plugin reads the migrated files.
 5. Open **Settings → Remote settings** and check the device count against the old plugin. The QR codes and fixed addresses should still work, so **no new phone scan is needed**.
 6. After everything checks out, uninstall `dsh-mini-remote`; its old data directory can then be deleted too.
 
-> Why a direct copy works: device credentials, settings structure, and authentication are unchanged. The script only moves three files without converting their format.
+> Why a direct copy works: device credentials, settings structure, and authentication are unchanged. The AI only copies the listed items without converting their format, and the old directory remains available as a fallback until the migration is confirmed.
 
 ### Package contents and on-demand downloads
 
