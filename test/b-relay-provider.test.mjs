@@ -283,6 +283,16 @@ test('没有激活码时也交给服务端判断，本地不再直接拒绝', as
   assert.equal(client.lastClaim.activationCode, '')
 })
 
+test('激活码没通过校验时，界面拿到的是能照着做的人话', async () => {
+  const identity = loadOrCreateBRelayIdentity(mkdtempSync(join(tmpdir(), 'b-relay-badcode-')), null)
+  const client = activeClient({ ok: false, code: 'invalid_request', retryable: false })
+  const provider = new BRelayProvider({ client, identity, startProcess: processImpl().startProcess })
+  const snapshot = await provider.start({ activationCode: 'pasted-wrong', originPort: 3090 })
+  assert.equal(snapshot.state, 'error')
+  assert.match(snapshot.lastError, /激活码没通过校验/)
+  assert.match(snapshot.lastError, /30 分钟|用过/)
+})
+
 test('手动重连只重启 cloudflared，不重新 claim', async () => {
   const identity = loadOrCreateBRelayIdentity(mkdtempSync(join(tmpdir(), 'b-relay-reconnect-')), null)
   const client = activeClient()
