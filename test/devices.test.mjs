@@ -87,6 +87,40 @@ test('名册满了时，新设备挤掉的是「最近没用过」的那台（20
   assert.ok(!ids.includes(String(2).repeat(32).slice(0, 32)), '该走的是最久没用过的那台')
 })
 
+test('名册满了先请浏览器记录让位，不碰在用的手机（2026-11-29 真机）', () => {
+  // 每打开一次手机页就登记一台 browser 设备；它们在名册里的地位该比真终端低。
+  const file = fileFor('devices.json')
+  const now = Date.now()
+  const day = 24 * 60 * 60 * 1000
+  const record = (index, origin, createdAt, lastSeen) => ({
+    id: String(index).repeat(32).slice(0, 32),
+    name: `设备${index}`,
+    kind: 'phone',
+    origin,
+    keyHash: `${index}`.repeat(64).slice(0, 64),
+    createdAt,
+    lastSeen,
+  })
+  writeFileSync(file, JSON.stringify({
+    version: 1,
+    devices: [
+      record(1, '', now - 20 * day, now - 60 * 1000), // 手机，一分钟前还在用
+      record(2, 'web', now - 5 * day, now - 4 * day),
+      record(3, 'web', now - 4 * day, now - 3 * day),
+      record(4, 'web', now - 3 * day, now - 60 * 1000), // 浏览器，刚才还在用
+      record(5, 'web', now - 2 * day, now - 2 * day),
+    ],
+  }))
+  const devices = createDevices({ file })
+  const fresh = devices.register({ name: '安卓客户端', kind: 'android-app' })
+  const ids = devices.list().map((device) => device.id)
+  assert.ok(ids.includes(String(1).repeat(32).slice(0, 32)), '真手机必须留下')
+  assert.ok(ids.includes(fresh.id), '新设备要登记成功')
+  // 走的是浏览器（最久没用的那台 = #2），即便 #4 刚刚还在用。
+  assert.ok(!ids.includes(String(2).repeat(32).slice(0, 32)), '让位的是最久没用的浏览器记录')
+  assert.ok(ids.includes(String(4).repeat(32).slice(0, 32)), '刚用过的浏览器记录不急着踢')
+})
+
 test('设备 30 天没有活动会被自动删除', () => {
   const file = fileFor('devices.json')
   const old = Date.now() - 31 * 24 * 60 * 60 * 1000
