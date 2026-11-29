@@ -60,7 +60,7 @@ function fakeCtx({ bundles = [], namespaces = {} } = {}) {
   return { ctx: { get: (name) => services[name] }, state, services }
 }
 
-async function makePack(root, { bundles, namespaces, homePatch = '[]\n', profilePatch = '[]\n', agents = '# 规则\n' } = {}) {
+async function makePack(root, { bundles, namespaces, homePatch = '[]\n', profilePatch = '[]\n', agents = '# 规则\n', nodeVersion = process.version } = {}) {
   await writeJsonFile(root, 'profile/bundles.json', { profile: 'web', order: [], bundles })
   await writeJsonFile(root, 'profile/dependencies.json', {})
   await writeJsonFile(root, 'settings/namespaces.json', { namespaces })
@@ -70,7 +70,9 @@ async function makePack(root, { bundles, namespaces, homePatch = '[]\n', profile
   return finalizePack(root, {
     kind: 'soul-export',
     createdAt: new Date().toISOString(),
-    source: { home: root, profile: 'web', dshVersion: '0.2.2-rc.3', nodeVersion: 'v24' },
+    // Node 大版本要与运行测试的 Node 一致：移魂的版本门禁拿它和本机比，
+    // 写死 v24 会让 node 22 那条 CI 腿把每一份包都判成"环境不一致"（2026-11-29）。
+    source: { home: root, profile: 'web', dshVersion: '0.2.2-rc.3', nodeVersion },
     includes: { structure: true, config: true },
     counts: {},
   })
