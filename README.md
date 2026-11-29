@@ -3,10 +3,10 @@
 # DSH Everywhere · dsh-everywhere
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="极简遥控器：在手机上按需查看指令、结论与执行过程" width="720" />
+  <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="DSH Everywhere：在手机上按需查看指令、结论与执行过程" width="720" />
 </p>
 
-**随时随地用 DeepSeek Harness 改变世界。**
+**用手机或另一台电脑，远程使用本机的 DeepSeek Harness。**
 
 [![GitHub Release](https://img.shields.io/github/v/release/xingzhen199186/dsh-everywhere)](https://github.com/xingzhen199186/dsh-everywhere/releases/latest)
 [![Node.js](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-brightgreen)](https://nodejs.org/)
@@ -33,16 +33,16 @@
 
 ## 这是什么
 
+> [!IMPORTANT]
 > **前身说明**：本项目原名 `dsh-mini-remote`。旧包 0.3.0 于 2026-11-18 被 npm 发布扫描误判为恶意包，账号被暂停。
 > 本包是重建版本：详情见 [CHANGELOG 附录](CHANGELOG.md) 与本仓库提交历史。
 
-DSH Everywhere 是一个运行在 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/DeepSeek-Harness) 里的插件。手机 App 与电脑插件现在使用同一个名字，主要解决三件事：
+DSH Everywhere 是一个运行在 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/DeepSeek-Harness) 里的插件，让你用手机或另一台电脑使用本机的 DSH。手机 App 与电脑插件使用同一个名字。
 
-- **手机遥控**：在手机浏览器里切换「单帧」、「聊天」和「完整」模式查看会话、发送指令、回答问题或处理审批，不必把整个桌面界面挤进小屏。
-- **远程窗口**：在另一台电脑的 DSH 桌面端直接打开这台电脑的完整界面。
-- **A/B 跨机协作**：用A端电脑上的DSH在B端电脑上工作。A 端保留会话和模型，通过 `b_*` 工具读写 B 端文件、执行命令；B 端本地决定授权范围。
-
-连接方式可以从内网、Tailscale 一路扩展到固定地址和自建中继。不熟悉网络配置时，可以让插件内置的 AI 向导带着走。
+- **手机遥控**：用「单帧」、「聊天」或「完整」模式查看会话、发送指令、回答问题和处理审批。
+- **远程窗口**：在另一台电脑打开本机的完整 DSH 界面。
+- **A/B 跨机协作**：A 端保留会话和模型，通过 `b_*` 工具读写 B 端文件、执行命令；B 端决定授权范围。
+- **多路连接**：支持内网、Tailscale、公网隧道、固定地址和自建中继，也可以让内置 AI 向导帮忙选择。
 
 ---
 
@@ -58,7 +58,7 @@ DSH Everywhere 是一个运行在 [DeepSeek Harness（DSH）](https://github.com
 
 ### 安装
 
-支持 **npm 包名、GitHub 仓库、Release 里的 tgz、本地目录**四种来源。`web` 是 DSH 默认 Profile 名称；使用自定义配置档时替换为对应名称。
+可以从插件市场、npm 命令行、Release 的 tgz、GitHub 仓库或本地目录安装。下面的 `web` 是默认 Profile 名，使用其他配置档时替换成你的名字。
 
 #### 途径一：插件市场（推荐，点几下就行）
 
@@ -87,14 +87,14 @@ dsh plugin --profile web add github:xingzhen199186/dsh-everywhere
 dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 ```
 
-> **确认来源可信**：插件在本机以当前用户的完整权限运行。来源不明的插件可能损坏 DSH，或读取和泄露敏感数据。升级版本前，先在插件页卸载旧版本，再装新版本。
+> 插件以当前用户的完整权限运行，**只安装可信来源的包**。升级前先在插件页卸载旧版本；暂不支持自动更新。
 
 ### 从旧插件 dsh-mini-remote 迁移
 
-**旧插件先停用，不要卸载**——它是回退用的后悔药，等新插件跑顺了再删。
+**先停用旧插件，不要卸载**，等新插件确认可用后再删。按下面六步做：
 
 1. 在 DSH 插件页把 `dsh-mini-remote` **停用**（开关关掉即可，不要点卸载）。
-2. 按上一节任一方式安装 `dsh-everywhere`，装完先别急着重启。
+2. 按上一节任一方式安装 `dsh-everywhere`，装完先不要重启。
 3. 迁移已有配置（设备、设置、口令）。在插件目录里执行：
 
    ```powershell
@@ -102,16 +102,14 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
    node scripts/migrate-legacy-data.mjs             # 真的搬
    ```
 
-   不想开终端也行：把下面这句交给 DSH 里的 AI——
+   不想开终端，也可以让 DSH 里的 AI 执行同一个脚本。它会迁移 `devices.json`、`settings.json` 和 `token`，并汇报结果。
 
-   > 在 dsh-everywhere 插件目录里运行 `node scripts/migrate-legacy-data.mjs`，把旧插件 dsh-mini-remote 的 devices.json、settings.json、token 迁移到新目录，搬完把结果告诉我。
-
-   脚本会先把新目录里原有的同名文件备份到 `.bak-before-migrate-<时间>/`，再覆盖；`machine-id` 不搬（机器身份跟机器走）。
+   同名文件覆盖前会备份到 `.bak-before-migrate-<时间>/`；`machine-id` 不搬，机器身份仍跟机器走。
 4. **重启 DSH**，让新插件读到这些配置。
 5. 在「设置 → 遥控设置」确认配对信息：设备台数应和旧插件一致，二维码、固定地址照旧可用，**手机不必重新扫码**。
 6. 确认无误后，再回插件页卸载 `dsh-mini-remote`；旧数据目录也可以删了。
 
-> 为什么能这样搬：新旧插件的设备凭据、设置结构、认证方式都没变，变的只是数据目录名。迁移脚本就是把三份文件换个位置，不转换格式。
+> 为什么可以直接搬：设备凭据、设置结构和认证方式都没变，脚本只是移动三份文件，不转换格式。
 
 ### 包内内容与按需下载
 
@@ -152,7 +150,7 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 
 ### 对话界面（单帧 / 聊天 / 完整）
 
-移动端页面使用原生 JavaScript 开发，无前端构建负担，支持深海墨蓝（深色）与冰蓝宝蓝（浅色）两套高对比度主题。同一场对话有三种看法：单帧整屏只留最新一条结论，聊天把历史一条条排成气泡，完整再把每一轮的执行轨迹插回对话原位：
+页面使用原生 JavaScript，无前端构建步骤，提供深色和浅色两套主题。单帧只看最新结论，聊天按气泡查看历史，完整模式再展开每轮执行轨迹：
 
 <div align="center">
   <img width="290" alt="聊天（深色）：一来一回排成气泡，一屏看得到多条历史" src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/screen-chat-dark.png" />
@@ -170,7 +168,7 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 
 ### 执行动画状态
 
-任务运行中动态展示拟人化跑动状态、耗时计时器与排队刻度尺，消除不可知等待：
+任务运行时显示跑动动画、耗时和排队情况，不用猜测任务是否还在进行：
 
 <div align="center">
   <img width="290" alt="执行中（深色）：鲸鱼娘正在跑、已计时 14 秒、队列刻度上排着一条" src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/running-dark-phone.jpg" />
@@ -189,28 +187,29 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 
 ## DSH Everywhere 手机 App
 
-如果你不想每次都开浏览器，或者需要**锁屏也能收到审批、把别的 App 里的内容直接分享给 DSH、让电脑直接操作手机屏幕**，可以安装配套的 Android 应用 **DSH Everywhere**。
+如果不想每次打开浏览器，或者需要**锁屏审批、系统分享、电脑操作手机屏幕**，可以安装 Android 应用 **DSH Everywhere**。App 与插件使用同一个名字，连接、会话和权限与网页版共用；模型和文件仍留在电脑。
 
-手机 App 与插件现在统一叫 **DSH Everywhere**，不是两套产品：连接、会话和权限与网页版共用同一套，模型与文件仍然留在电脑。**应用标识沿用 `com.dsh.miniremote`，这是历史原因**；签名别名与 APK 文件名规则也不变。
+**版本与兼容性**
 
-插件与 App 的版本名都从 **0.1.0** 起算，Android `versionCode` 从 **1** 起算。**已装过旧开发包的用户需要先卸载再安装**，否则系统会认为新包版本更低并拒绝安装；卸载会清除 App 本地设置，需要重新配对。
+- **应用标识沿用 `com.dsh.miniremote`，这是历史原因**；签名别名和 APK 命名规则也不变。
+- 插件与 App 的版本名均为 **0.1.0**，Android `versionCode` 为 **18**。旧开发包已到 17，因此现有安装可以覆盖更新。
 
-> **使用 App 前，请先在电脑上安装并启动 `dsh-everywhere` 插件 0.3.0 或以上版本。** 更早的插件没有 App 需要的配对、地址池和更新接口。
+> **使用 App 前，请先在电脑上安装并启动 `dsh-everywhere` 插件 0.1.0 或以上版本。** 更早的插件没有 App 需要的配对、地址池和更新接口。
 
 | 安装包 | 说明 |
 | :--- | :--- |
 | `DSH-Everywhere-0.1.0.apk` | 配对、会话、通知、快捷审批、系统分享、内置 Tailscale，以及可选的屏幕操作。无障碍权限只在你主动开启「屏幕操作」时才需要 |
 
 - **下载**：[GitHub Releases 最新版](https://github.com/xingzhen199186/dsh-everywhere/releases/latest)
-- **要求**：Android 9 及以上、arm64 手机；电脑端已安装并运行本插件
-- **DSH 的运行环境始终在电脑上，不在手机上。** 手机浏览器和 DSH Everywhere 只是遥控入口：模型、会话引擎和会话文件都在电脑，手机端不能单独运行 DSH；电脑关机或断网时，手机端无法继续使用。
+- **要求**：Android 9 及以上、arm64 手机；电脑端已安装并运行本插件。
+- **DSH 始终在电脑上运行，不在手机上。** 手机 App 和浏览器只是入口；电脑关机或断网后，手机不能单独继续使用。
 - **完整说明**：[DSH Everywhere 手机应用](docs/DSH-Everywhere.md)
 
-如果想在手机上用 Python、Node、git、ssh、ffmpeg 这类完整工具，可以另装官方 Termux 配合 App；Termux 不是前置必需，不装也能用 App。无论装不装 Termux，App 都要求电脑端插件 0.3.0+。详见 [Termux 板块](docs/DSH-Everywhere.md#termux)。
+需要 Python、Node、git、ssh、ffmpeg 等完整工具时，可以另装官方 Termux；不装也不影响 App 的基本使用。详见 [Termux 板块](docs/DSH-Everywhere.md#termux)。
 
-App 执行手机命令有两条路：**无线调试**（轻量，推荐）和 **Termux**（可选，完整 Linux 环境）。两条都可用时，优先走无线调试自连通道，Termux 作为兜底和完整环境。详见 [手机命令：无线调试与 Termux](docs/DSH-Everywhere.md#手机命令无线调试与-termux)。
+手机命令有两条路：优先使用**无线调试**，Termux 作为可选的完整 Linux 环境和兜底。详见 [手机命令：无线调试与 Termux](docs/DSH-Everywhere.md#手机命令无线调试与-termux)。
 
-**不用 App 也可以直接用手机浏览器。** 在电脑端打开「设置 → 遥控设置」，让手机扫描页面上的二维码（或手动打开配对链接）即可；iOS、平板和临时借用别人的手机都走这条网页路。详细步骤见 [10-手机连接与密码](docs/guide/10-手机连接与密码.md)。
+**不用 App 也能直接用手机浏览器。** 在电脑端打开「设置 → 遥控设置」，用手机扫码或打开配对链接即可；iOS、平板和临时借用的手机都走这条路。详见 [10-手机连接与密码](docs/guide/10-手机连接与密码.md)。
 
 ---
 
@@ -227,7 +226,9 @@ App 执行手机命令有两条路：**无线调试**（轻量，推荐）和 **
 
 向导优先读取随插件版本发布的 `docs/guide/`，只有本地文档不可用时才以 GitHub 仓库兜底。
 
-**安全边界**：不读取或复述密码、token、frp token 和设备凭据；不自动重启 DSH；不删除设备、不撤销租户、不删除服务器资源；不修改 Cloudflare、防火墙、DNS 或域名解析。高风险操作只提供步骤，由用户自己确认。
+**安全边界**：向导不读取或复述密码、token、frp token 和设备凭据，也不自动重启 DSH。
+
+它不删除设备、不撤销租户、不删除服务器资源，不修改 Cloudflare、防火墙、DNS 或域名解析。高风险操作只提供步骤，由你确认后执行。
 
 ---
 
