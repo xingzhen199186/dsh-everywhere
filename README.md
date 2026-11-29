@@ -97,25 +97,28 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 2. 按上一节任一方式安装 `dsh-everywhere`，装完先不要重启。
 3. 迁移已有配置（设备、设置、口令）。**不用装任何东西，也不用记命令**——把下面这段原样发给 DSH 里的 AI：
 
-   > 帮我把旧插件 dsh-mini-remote 的配置迁到 dsh-everywhere。旧目录是 `~/.dsh/dsh-mini-remote/`（Windows：`%USERPROFILE%\.dsh\dsh-mini-remote\`），新目录是 `~/.dsh/dsh-everywhere/`。
+   > 帮我把旧插件 dsh-mini-remote 的配置迁到 dsh-everywhere。先看环境变量 `DSH_HOME`：设过就以它为根目录，没设才用 `~/.dsh`（Windows：`%USERPROFILE%\.dsh`）。旧目录是它下面的 `dsh-mini-remote/`，新目录是 `dsh-everywhere/`。
    >
-   > **要复制**（配置 + 身份 + 状态，缺一样都会丢东西）：
+   > **只复制下面列出的文件和目录**（配置 + 身份 + 状态，缺一样都会丢东西）：
    > · 设置：`settings.json`（连接方式、隧道、Tailscale、自建中继、飞书…全部设置）、`token`
-   > · 名册：`devices.json`（已配对手机）、`remotes.json`（另一台电脑）、`b-projects.json`（B 端项目门牌）、`agents.json`（B 端登记摘要）
+   > · 名册：`devices.json`（已配对手机和其他电脑）、`remotes.json`（我能连接的另一台电脑）、`b-projects.json`（B 端项目门牌）、`agents.json`（B 端登记摘要）
    > · 身份：`relay-identity.json`（共享固定地址的身份，搬了地址才不变）、`multi-relay.json`（自建多用户中继租约）、`b-identity.json`（B 端身份）、`machine-id`
    > · 状态：`state.json`（绑定的会话与记录），以及 `projects/` 目录
+   > · 移魂面板偏好：`souls/prefs.json`
    >
-   > **不用复制**：`session-meta.json`、`titles.json`、`subagents.json`（缓存，会自己重建）、`settings.event-types.json`（旧版遗留）、`bin/`（frpc，会按需下载）、`souls/`（移魂包快照）与日志文件。
+   > **不用复制**：`session-meta.json`、`titles.json`、`subagents.json`（缓存，会自己重建）、`settings.event-types.json`（旧版遗留）、`bin/` 和 `self-update/`（下载组件与安装包）、`multi-relay/`（运行中生成的配置）、`souls/` 里的其他内容（移魂包与快照）以及日志文件。
    >
-   > 新目录里已有同名文件的，先备份到 `.bak-before-migrate-<日期>/` 再覆盖。做完告诉我复制了哪些、`devices.json` 里有几台设备。
+   > 新目录里已有同名文件或目录的，先备份到新目录下的 `.bak-before-migrate-<日期>/` 再覆盖。旧目录不存在的项目要如实列出，不要创建空文件；复制失败不能算作完成。
+   >
+   > 这些文件含有凭据。可以在本地读取 JSON 来核对数量，但不要把文件全文、token、secret 或其他字段值写进聊天、日志、提交或新文档。做完告诉我复制、跳过和失败的项目，以及 `devices.json` 里有几台设备。
 
-   AI 会自己找路径、自己备份，然后把结果告你。**大多数人都是这么做的**，比开终端省事。
+   AI 只复制清单里的内容，先备份再写入，并在完成后报告结果。
 
 4. **重启 DSH**，让新插件读到这些配置。
 5. 在「设置 → 遥控设置」确认配对信息：设备台数应和旧插件一致，二维码、固定地址照旧可用，**手机不必重新扫码**。
 6. 确认无误后，再回插件页卸载 `dsh-mini-remote`；旧数据目录也可以删了。
 
-> 为什么可以直接搬：设备凭据、设置结构和认证方式都没变，脚本只是移动三份文件，不转换格式。
+> 为什么可以直接复制：设备凭据、设置结构和认证方式都没变，AI 只复制清单里的内容，不转换格式；旧目录会保留到确认迁移完成。
 
 ### 包内内容与按需下载
 
