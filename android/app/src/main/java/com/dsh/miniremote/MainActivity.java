@@ -1735,12 +1735,14 @@ public final class MainActivity extends Activity {
                     });
                     return;
                 }
+                final int[] lastStatus = {0};
                 final AddressPool.ProbeResult result = addressPool.probe(new AddressPool.Prober() {
                     @Override
                     public boolean probe(String baseUrl) {
                         try {
                             Net.Response response = Net.get(
                                     baseUrl + "/mini/api/version", deviceCredential);
+                            lastStatus[0] = response.status;
                             return response.isSuccess();
                         } catch (IOException e) {
                             return false;
@@ -1774,9 +1776,19 @@ public final class MainActivity extends Activity {
                             }, PROBE_RETRY_DELAY_MS);
                         } else if (loadedBase == null) {
                             probeRetries = 0;
-                            showPageMessage("暂时连不上电脑",
-                                    "内网、Tailscale 和固定地址都探测失败。请检查电脑端服务与手机网络，再点下面的「重新探测」。",
-                                    true);
+                            // 401 说明"路通了、但凭据不认"——这跟网络不通是两回事，
+                            // 让人去查网络只会白跑（2026-11-29 真机：三路全 401，却一句话都没说清）。
+                            if (lastStatus[0] == 401 || lastStatus[0] == 403) {
+                                showPageMessage("这台手机的配对已失效",
+                                        "电脑回应「凭据不认」（HTTP " + lastStatus[0] + "）。"
+                                                + "多半是插件改名/搬过配置，旧凭据没跟过来。"
+                                                + "请回电脑上刷新二维码，再在 App 的「连接 → 重新配对」里扫一次。",
+                                        true);
+                            } else {
+                                showPageMessage("暂时连不上电脑",
+                                        "内网、Tailscale 和固定地址都探测失败。请检查电脑端服务与手机网络，再点下面的「重新探测」。",
+                                        true);
+                            }
                         } else {
                             Toast.makeText(MainActivity.this,
                                     "所有配对地址暂时都不可用，请稍后重试。", Toast.LENGTH_LONG).show();
