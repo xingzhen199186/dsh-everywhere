@@ -3,10 +3,10 @@
 # DSH Everywhere · dsh-everywhere
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="Minimal Remote: view instructions, conclusions, and execution details on your phone when you need them" width="720" />
+  <img src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/promo.webp" alt="DSH Everywhere: view instructions, conclusions, and execution details on your phone when you need them" width="720" />
 </p>
 
-**Use DeepSeek Harness anywhere, and change the world.**
+**Use DeepSeek Harness on this computer from your phone or another computer.**
 
 [![GitHub Release](https://img.shields.io/github/v/release/xingzhen199186/dsh-everywhere)](https://github.com/xingzhen199186/dsh-everywhere/releases/latest)
 [![Node.js](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-brightgreen)](https://nodejs.org/)
@@ -33,13 +33,16 @@
 
 ## What It Is
 
-DSH Everywhere is a plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/DeepSeek-Harness). The phone app and computer plugin share one name and solve three problems:
+> [!IMPORTANT]
+> **Background:** this project was formerly named `dsh-mini-remote`. npm's release scan flagged the old 0.3.0 package as malicious by mistake on 2026-11-18, and the account was suspended.
+> This is the rebuilt package. See the [CHANGELOG appendix](CHANGELOG.md) and this repository's commit history.
 
-- **Phone control**: switch between Single frame, Chat, and Full modes in a phone browser to view sessions, send instructions, answer questions, or handle approvals, without squeezing the entire desktop interface onto a small screen.
-- **Remote Window**: open this computer's complete DSH interface inside another computer's DSH desktop.
-- **A/B cross-computer work**: Work on computer B using the DSH on computer A. A keeps the session and model and uses `b_*` tools to read or write files and run commands on B; B decides locally what is allowed.
+DSH Everywhere is a plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/DeepSeek-Harness). It lets you use the DSH on this computer from your phone or another computer. The phone app and the plugin share the same name.
 
-Connection routes range from LAN and Tailscale to fixed addresses and self-hosted relays. If network setup is unfamiliar, the built-in AI guide can walk you through it.
+- **Phone control**: use Single frame, Chat, or Full mode to view sessions, send instructions, answer questions, and handle approvals.
+- **Remote Window**: open this computer's complete DSH interface on another computer.
+- **A/B cross-computer work**: A keeps the session and model and uses `b_*` tools to read or write files and run commands on B; B decides what is allowed.
+- **Several connection routes**: choose LAN, Tailscale, a public tunnel, a fixed address, or a self-hosted relay, with help from the built-in AI guide when needed.
 
 ---
 
@@ -55,38 +58,54 @@ This version has been re-checked against DSH `0.2.2-rc.3`. See [CHANGELOG.md](CH
 
 ### Installation
 
-Four sources are supported: the npm package name, the GitHub repo, the tarball from a Release, or a local directory. `web` is the default DSH profile; substitute your own if you renamed it.
+Install from the marketplace, the npm command line, a Release tarball, the GitHub repository, or a local directory. `web` is the default DSH profile; substitute your own profile name if needed.
 
-**Marketplace (recommended):** in DSH open **Plugins → Add plugin**, enter **`dsh-everywhere`**, keep the default npm registry, then install and restart when prompted.
+#### Marketplace (recommended)
 
-**Command line:**
+In DSH, open **Plugins → Add plugin**, enter **`dsh-everywhere`**, and keep the default npm registry. Click **Install**, then restart or reload DSH when prompted.
+
+#### Command line (npm)
 
 ```powershell
 dsh plugin --profile web add dsh-everywhere
-dsh plugin --profile web add C:\path\to\dsh-everywhere-0.1.0.tgz      # from a Release
+```
+
+#### Release tarball
+
+Download `dsh-everywhere-0.1.0.tgz` from [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest), select it in **Add plugin**, or run:
+
+```powershell
+dsh plugin --profile web add C:\path\to\dsh-everywhere-0.1.0.tgz
+```
+
+#### GitHub repository or local directory
+
+```powershell
 dsh plugin --profile web add github:xingzhen199186/dsh-everywhere
 dsh plugin --profile web add C:\path\to\dsh-everywhere               # local checkout
 ```
 
-> **Install only from sources you trust.** The plugin runs with your full user permissions. Uninstall the old version before upgrading; automatic updates are not supported yet.
+> The plugin runs with your full user permissions, so **install only from sources you trust**. Uninstall the old version before upgrading; automatic updates are not supported yet.
 
 ### Migrating from dsh-mini-remote
 
-**Disable the old plugin, do not uninstall it** — keep it as a way back until the new one has proven itself.
+**Disable the old plugin first, but do not uninstall it** until the new one is working. Follow these six steps:
 
-1. Disable `dsh-mini-remote` in the plugin page (toggle it off; do not remove it).
-2. Install `dsh-everywhere` as above, but do not restart yet.
-3. Carry the existing configuration over:
+1. In the DSH plugin page, disable `dsh-mini-remote` by turning it off; do not remove it.
+2. Install `dsh-everywhere` using any method above, but do not restart yet.
+3. From the plugin directory, migrate the existing devices, settings, and credentials:
 
    ```powershell
    node scripts/migrate-legacy-data.mjs --dry-run   # see what would happen
    node scripts/migrate-legacy-data.mjs             # do it
    ```
 
-   Or simply ask the AI inside DSH to run the script. It copies `devices.json`, `settings.json` and `token` from `$DSH_HOME/dsh-mini-remote` to `$DSH_HOME/dsh-everywhere`, backing up anything it would overwrite into `.bak-before-migrate-<timestamp>/`. `machine-id` is intentionally not copied.
+   You can also ask the AI inside DSH to run the same script. It copies `devices.json`, `settings.json`, and `token`, then reports the result. Existing files are backed up to `.bak-before-migrate-<timestamp>/` before being overwritten. `machine-id` is not copied because it belongs to the machine.
 4. **Restart DSH** so the new plugin reads the migrated files.
-5. Open **Settings → Remote settings** and confirm the device list matches what the old plugin had; the phone should not need to pair again.
-6. Once satisfied, uninstall `dsh-mini-remote` and delete its data directory.
+5. Open **Settings → Remote settings** and check the device count against the old plugin. The QR codes and fixed addresses should still work, so **no new phone scan is needed**.
+6. After everything checks out, uninstall `dsh-mini-remote`; its old data directory can then be deleted too.
+
+> Why a direct copy works: device credentials, settings structure, and authentication are unchanged. The script only moves three files without converting their format.
 
 ### Package contents and on-demand downloads
 
@@ -127,7 +146,7 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere               # local che
 
 ### Conversation views (Single frame / Chat / Full)
 
-The phone page is built with vanilla JavaScript and has no front-end build step. It provides two high-contrast themes: deep ocean blue (dark) and ice blue with royal blue (light). One conversation can be read three ways: Single frame leaves only the latest conclusion on screen, Chat arranges history as bubbles, and Full puts each turn's execution trail back in place:
+The page uses vanilla JavaScript with no front-end build step and offers dark and light themes. Single frame shows only the latest conclusion, Chat displays history as bubbles, and Full expands each turn's execution trail:
 
 <div align="center">
   <img width="290" alt="Chat (dark): turns arranged as back-and-forth bubbles, with several visible at once" src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/screen-chat-dark.png" />
@@ -145,7 +164,7 @@ Use the settings button in the upper-right corner to switch presentation mode, t
 
 ### Execution status
 
-During a task, the page shows the animated running state, an elapsed timer, and the queue scale without inventing progress that is not known:
+During a task, the page shows a running animation, elapsed time, and queue status without inventing progress:
 
 <div align="center">
   <img width="290" alt="Running (dark): the whale mascot running, 14 seconds elapsed, one instruction on the queue scale" src="https://raw.githubusercontent.com/xingzhen199186/dsh-everywhere/main/docs/running-dark-phone.jpg" />
@@ -164,28 +183,29 @@ Open this computer's complete DSH interface directly inside another computer's D
 
 ## DSH Everywhere App
 
-If you would rather not open a browser every time, or you need **approvals on the lock screen, system sharing from other apps into DSH, or the computer to operate the phone screen directly**, install the Android companion app **DSH Everywhere**.
+If you would rather not open a browser each time, or need **lock-screen approvals, system sharing, or computer-controlled phone screen operation**, install the Android app **DSH Everywhere**. The app and plugin share one name and use the same connections, sessions, and permissions as the web page; models and files stay on the computer.
 
-The Android app and the plugin now share the name **DSH Everywhere**. They are not separate products: connections, sessions, and permissions are shared with the web page, while the model and files stay on the computer. **The application ID remains `com.dsh.miniremote` for historical compatibility**; the signing alias and APK naming rules are unchanged.
+**Versions and compatibility**
 
-Both the plugin and the Android app start at version **0.1.0**. Android `versionCode` starts at **18**, because development builds on test devices already reached 17 — a lower number would be rejected as a downgrade. Existing installs can be updated in place.
+- **The application ID remains `com.dsh.miniremote` for historical compatibility**; the signing alias and APK naming rules are unchanged.
+- Both the plugin and the app use version **0.1.0**, with Android `versionCode` **18**. Older development builds reached 17, so existing installs can update in place.
 
-> **Before using the app, install and start `dsh-everywhere` 0.3.0 or newer on the computer.** Earlier plugin versions do not provide the pairing, address-pool, and update interfaces the app needs.
+> **Before using the app, install and start `dsh-everywhere` 0.1.0 or newer on the computer.** Earlier plugin versions do not provide the pairing, address-pool, and update interfaces the app needs.
 
 | Package | What it includes |
 | :--- | :--- |
 | `DSH-Everywhere-0.1.0.apk` | **One complete build**: pairing, sessions, notifications, quick approvals, system sharing, embedded Tailscale, and optional screen operation. The accessibility permission is needed only when you enable screen operation |
 
 - **Download**: [latest GitHub Release](https://github.com/xingzhen199186/dsh-everywhere/releases/latest)
-- **Requirements**: Android 9 or newer, arm64 phone; the plugin installed and running on the computer
-- **DSH always runs on the computer, not on the phone.** The browser page and DSH Everywhere are remote entry points only: the model, session engine, and session files stay on the computer. The phone cannot run DSH on its own, and cannot continue when the computer is off or offline.
+- **Requirements**: Android 9 or newer, arm64 phone; the plugin installed and running on the computer.
+- **DSH always runs on the computer, not on the phone.** The app and browser are only entry points; the phone cannot continue on its own when the computer is off or offline.
 - **Full guide (Chinese)**: [DSH Everywhere](docs/DSH-Everywhere.md)
 
-If you want full tools like Python, Node, git, ssh, or ffmpeg on the phone, you can install the official Termux app alongside DSH Everywhere; Termux is not required—the app works without it. The app still requires plugin 0.3.0+. See the [Termux section](docs/DSH-Everywhere.md#termux) in the full guide.
+For full tools such as Python, Node, git, ssh, or ffmpeg, install the official Termux app alongside DSH Everywhere. It is optional and not required for basic app use. See the [Termux section](docs/DSH-Everywhere.md#termux).
 
-The app can run phone commands two ways: **wireless debugging** (lightweight, recommended) or **Termux** (optional, full Linux environment). When both are available, wireless debugging is preferred and Termux serves as the fallback and full environment. See [Phone commands: wireless debugging and Termux](docs/DSH-Everywhere.md#手机命令无线调试与-termux) in the full guide.
+Phone commands prefer **wireless debugging**, with **Termux** as an optional full Linux environment and fallback. See [Phone commands: wireless debugging and Termux](docs/DSH-Everywhere.md#手机命令无线调试与-termux).
 
-**You can also use the phone browser without the app.** Open **Settings → Remote Settings** on the computer, then scan the QR code (or open the pairing link manually) on the phone; iOS, tablets, and borrowed phones use this web route. See [10-Phone Connection and Passphrase](docs/guide/10-手机连接与密码.md) for the full steps.
+**You can use the phone browser without the app.** Open **Settings → Remote Settings** on the computer and scan the QR code or open the pairing link; this works for iOS, tablets, and borrowed phones. See [10-Phone Connection and Passphrase](docs/guide/10-手机连接与密码.md).
 
 ---
 
@@ -202,7 +222,9 @@ It covers phone connection and passphrases, every connection route, computers an
 
 The guide prefers the version-matched local `docs/guide/`; it falls back to the GitHub repository only when local documentation is unavailable.
 
-**Safety boundaries:** it does not read or repeat passphrases, tokens, frp tokens, or device credentials; it does not restart DSH; it does not delete devices, revoke tenants, or delete server resources; and it does not modify Cloudflare, firewalls, DNS, or domain records. High-risk actions are described as steps for you to confirm.
+**Safety boundaries:** the guide does not read or repeat passphrases, tokens, frp tokens, or device credentials, and it does not restart DSH.
+
+It does not delete devices, revoke tenants, delete server resources, or modify Cloudflare, firewalls, DNS, or domain records. High-risk actions are presented as steps for you to confirm yourself.
 
 ---
 
