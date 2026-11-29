@@ -83,7 +83,10 @@
           "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     overscroll-behavior: none;
   }
-  body { display: flex; flex-direction: column; }
+  /* 高度跟**可见视口**走（2026-11-30）：浏览器里键盘弹起时布局视口不变（键盘是浮层），
+     页面高度若不缩，输入条就停在原位、和键盘之间空出一大块。App 的 WebView 会自己缩，
+     所以这个毛病只在浏览器里看得见。--vvh 由 page-app.js 按 visualViewport 实时写入。 */
+  body { display: flex; flex-direction: column; height: var(--vvh, 100%); }
 
   /* ---------- 顶栏 ---------- */
   /* 顶栏和底栏是两块**悬浮毛玻璃**：内容从它们底下淡出，界面像浮着，
