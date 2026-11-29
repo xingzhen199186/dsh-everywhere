@@ -1330,13 +1330,38 @@ test('二维码用一次性 grant 换 token cookie，长期 token 不进 URL', a
   assert.match(first.headers.get('set-cookie') || '', /Max-Age=315360000/,
     '配对一次就该长期有效；10 分钟会让用户每十分钟回电脑重扫一次')
 
+  // 同一枚码**可以再兑一次**（2026-11-29 真机）：刷新、后退、换台设备再开都算正常操作，
+  // 一次就作废会让用户看到"我明明复制的是新的，却说用过了"。
   const second = await fetch(target, { redirect: 'manual' })
-  assert.equal(second.status, 403, '同一个 grant 不能再用第二次')
-  const again = await second.text()
-  assert.match(again, /href="\/mini"/, '失效页要给一条不用重新扫码的路：用口令登录')
-  assert.match(again, /一次性/)
-  // 用过的码和过期的码要说清是哪种：2026-11-29 之前一律写"用过了"，让人无从判断。
-  assert.match(again, /已经用过了/, '同一枚码再点，要说"用过了"')
+  assert.equal(second.status, 302, '同一枚码在有效期内可以再兑')
+  assert.equal(second.headers.get('location'), '/mini')
+
+  // 兑满 5 次之后才拒绝，并且说清是"用过了"而不是含糊其辞。
+  let last = null
+  for (let i = 0; i < 5; i += 1) last = await fetch(target, { redirect: 'manual' })
+  assert.equal(last.status, 403, '兑满次数上限要拒绝')
+  const body = await last.text()
+  assert.match(body, /href="\/mini"/, '失效页要给一条不用重新扫码的路：用口令登录')
+  assert.match(body, /已经用过了/)
+})
+
+test('已配对的设备再打开配对链接直接放行，不消耗那张票（2026-11-29 真机）', async (t) => {
+  const p = await bootPlugin({ config: { bindAddress: 'auto' } })
+  t.after(p.stop)
+  const res = fakeRes()
+  await p.routes.get('/mini-remote/pairing').handler(fakeReq('127.0.0.1'), res)
+  const payload = JSON.parse(res.out.body)
+  const target = new URL(payload.entries[0].url)
+
+  // 先正常兑一次，拿到那枚令牌 cookie
+  const first = await fetch(target, { redirect: 'manual' })
+  assert.equal(first.status, 302)
+  const cookie = String(first.headers.get('set-cookie') || '').split(';')[0]
+
+  // 带着这枚 cookie 再打开同一条链接：浏览器刷新/后退就是这个动作。
+  const again = await fetch(target, { redirect: 'manual', headers: { cookie } })
+  assert.equal(again.status, 302, '已配对的设备不该看到"这枚码用过了"')
+  assert.equal(again.headers.get('location'), '/mini')
 })
 
 test('配对数据包含安全的 proxyCompat，且不自动改系统绕过列表', async (t) => {
