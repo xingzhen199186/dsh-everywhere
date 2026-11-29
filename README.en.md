@@ -97,9 +97,13 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere               # local che
 
    > Migrate my old dsh-mini-remote configuration to dsh-everywhere. The old directory is `~/.dsh/dsh-mini-remote/` (Windows: `%USERPROFILE%\.dsh\dsh-mini-remote\`); the new one is `~/.dsh/dsh-everywhere/`.
    >
-   > **Copy**: `settings.json` (every setting: connection modes, tunnels, Tailscale, self-hosted relay, Feishu), `devices.json` (paired phones), `token`, `remotes.json` (the other computers), `multi-relay.json`, `b-projects.json`, `agents.json`, `state.json` (A-side bound session and records), and the `projects/` directory.
+   > **Copy** (settings + identity + state; anything missing will be lost):
+   > · settings: `settings.json` (connection modes, tunnels, Tailscale, self-hosted relay, Feishu) and `token`
+   > · rosters: `devices.json` (paired phones), `remotes.json` (other computers), `b-projects.json`, `agents.json`
+   > · identity: `relay-identity.json` (addresses stay the same only if this travels), `multi-relay.json`, `b-identity.json`, `machine-id`
+   > · state: `state.json` and the `projects/` directory
    >
-   > **Do not copy**: `machine-id`, `b-identity.json`, `relay-identity.json` (per-machine identity and leases), `session-meta.json`, `titles.json`, `subagents.json` (caches that rebuild themselves), `bin/`, `souls/`, or any log files.
+   > **Do not copy**: `session-meta.json`, `titles.json`, `subagents.json` (caches), `settings.event-types.json` (legacy), `bin/` (frpc is downloaded on demand), `souls/` (migration snapshots) and log files.
    >
    > Back up same-named files in the new directory to `.bak-before-migrate-<date>/` before overwriting. When done, tell me what you copied and how many devices `devices.json` contains.
 
