@@ -99,9 +99,13 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 
    > 帮我把旧插件 dsh-mini-remote 的配置迁到 dsh-everywhere。旧目录是 `~/.dsh/dsh-mini-remote/`（Windows：`%USERPROFILE%\.dsh\dsh-mini-remote\`），新目录是 `~/.dsh/dsh-everywhere/`。
    >
-   > **要复制**：`settings.json`（连接方式、隧道、Tailscale、自建中继、飞书等全部设置）、`devices.json`（已配对手机）、`token`（口令）、`remotes.json`（另一台电脑的名册）、`multi-relay.json`（多用户中继）、`b-projects.json`（B 端项目门牌）、`agents.json`（B 端登记摘要）、`state.json`（A 端绑定会话与记录），以及 `projects/` 目录。
+   > **要复制**（配置 + 身份 + 状态，缺一样都会丢东西）：
+   > · 设置：`settings.json`（连接方式、隧道、Tailscale、自建中继、飞书…全部设置）、`token`
+   > · 名册：`devices.json`（已配对手机）、`remotes.json`（另一台电脑）、`b-projects.json`（B 端项目门牌）、`agents.json`（B 端登记摘要）
+   > · 身份：`relay-identity.json`（共享固定地址的身份，搬了地址才不变）、`multi-relay.json`（自建多用户中继租约）、`b-identity.json`（B 端身份）、`machine-id`
+   > · 状态：`state.json`（绑定的会话与记录），以及 `projects/` 目录
    >
-   > **不要复制**：`machine-id`、`b-identity.json`、`relay-identity.json`（本机身份与租约，搬了会打架），`session-meta.json`、`titles.json`、`subagents.json`（缓存，会自己重建），`bin/`、`souls/` 与日志文件。
+   > **不用复制**：`session-meta.json`、`titles.json`、`subagents.json`（缓存，会自己重建）、`settings.event-types.json`（旧版遗留）、`bin/`（frpc，会按需下载）、`souls/`（移魂包快照）与日志文件。
    >
    > 新目录里已有同名文件的，先备份到 `.bak-before-migrate-<日期>/` 再覆盖。做完告诉我复制了哪些、`devices.json` 里有几台设备。
 
