@@ -95,21 +95,16 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 
 1. 在 DSH 插件页把 `dsh-mini-remote` **停用**（开关关掉即可，不要点卸载）。
 2. 按上一节任一方式安装 `dsh-everywhere`，装完先不要重启。
-3. 迁移已有配置（设备、设置、口令）。在插件目录里执行：
+3. 迁移已有配置（设备、设置、口令）。**不用装任何东西，也不用记命令**——把下面这段原样发给 DSH 里的 AI：
 
-   ```powershell
-   node scripts/migrate-legacy-data.mjs --dry-run   # 先看会做什么
-   node scripts/migrate-legacy-data.mjs             # 真的搬
-   ```
+   > 帮我把旧插件 dsh-mini-remote 的数据迁到 dsh-everywhere：
+   > 把 `~/.dsh/dsh-mini-remote/`（Windows 是 `%USERPROFILE%\.dsh\dsh-mini-remote\`）里的
+   > `devices.json`、`settings.json`、`token` 复制到 `~/.dsh/dsh-everywhere/`；
+   > 如果新目录里已有同名文件，先备份到 `.bak-before-migrate-<日期>/` 再覆盖；
+   > `machine-id` 不要复制。做完告诉我复制了哪几个文件、`devices.json` 里有几台设备。
 
-   **更省事的办法：让 AI 替你搬。** 把下面这句原样发给 DSH 里的 AI（大多数人都是这么做的）：
+   AI 会自己找路径、自己备份，然后把结果告你。**大多数人都是这么做的**，比开终端省事。
 
-   > 帮我把旧插件 dsh-mini-remote 的数据迁到 dsh-everywhere。脚本在插件目录里（一般在 `~/.dsh/profiles/<档案>/node_modules/dsh-everywhere/scripts/migrate-legacy-data.mjs`），
-   > 先跑 `--dry-run` 给我看会做什么，再正式跑。搬完告诉我搬了哪几个文件、设备有几台。
-
-   它会先试运行、再真跑，最后把结果告你——你不用记文件名，也不用碰路径。
-
-   同名文件覆盖前会备份到 `.bak-before-migrate-<时间>/`；`machine-id` 不搬，机器身份仍跟机器走。
 4. **重启 DSH**，让新插件读到这些配置。
 5. 在「设置 → 遥控设置」确认配对信息：设备台数应和旧插件一致，二维码、固定地址照旧可用，**手机不必重新扫码**。
 6. 确认无误后，再回插件页卸载 `dsh-mini-remote`；旧数据目录也可以删了。

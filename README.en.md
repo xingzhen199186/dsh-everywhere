@@ -93,21 +93,17 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere               # local che
 
 1. In the DSH plugin page, disable `dsh-mini-remote` by turning it off; do not remove it.
 2. Install `dsh-everywhere` using any method above, but do not restart yet.
-3. From the plugin directory, migrate the existing devices, settings, and credentials:
+3. Migrate the existing devices, settings, and credentials. **Nothing to install, no command to remember** — paste this into the AI inside DSH:
 
-   ```powershell
-   node scripts/migrate-legacy-data.mjs --dry-run   # see what would happen
-   node scripts/migrate-legacy-data.mjs             # do it
-   ```
+   > Migrate my old dsh-mini-remote data to dsh-everywhere:
+   > copy `devices.json`, `settings.json` and `token` from `~/.dsh/dsh-mini-remote/`
+   > (on Windows `%USERPROFILE%\.dsh\dsh-mini-remote\`) into `~/.dsh/dsh-everywhere/`.
+   > If the new directory already has files with the same names, back them up to
+   > `.bak-before-migrate-<date>/` before overwriting. Do not copy `machine-id`.
+   > When done, tell me which files were copied and how many devices `devices.json` contains.
 
-   **Easier: let the AI do it.** Paste this into the AI inside DSH (this is how most people do it):
+   The AI finds the paths, backs up what it overwrites, and reports back. That is how most people do it.
 
-   > Migrate the old dsh-mini-remote data to dsh-everywhere. The script lives in the plugin directory,
-   > usually `~/.dsh/profiles/<profile>/node_modules/dsh-everywhere/scripts/migrate-legacy-data.mjs`.
-   > Run it once with `--dry-run` and show me what it would do, then run it for real. Afterwards tell me
-   > which files were copied and how many devices the new directory has.
-
-   The script copies `devices.json`, `settings.json`, and `token`, then reports the result. Existing files are backed up to `.bak-before-migrate-<timestamp>/` before being overwritten. `machine-id` is not copied because it belongs to the machine.
 4. **Restart DSH** so the new plugin reads the migrated files.
 5. Open **Settings → Remote settings** and check the device count against the old plugin. The QR codes and fixed addresses should still work, so **no new phone scan is needed**.
 6. After everything checks out, uninstall `dsh-mini-remote`; its old data directory can then be deleted too.
