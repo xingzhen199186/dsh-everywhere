@@ -1828,9 +1828,18 @@ body:not(.mini-typing) #input{
 padding-top:0 !important;padding-bottom:0 !important;
 min-height:0 !important;height:auto !important;}
 body.mini-typing #input{padding:6px 8px 18px 2px !important;}
-/* 键盘弹起时不再加安全区（2026-11-30 真机）：页面高度已经缩到键盘之上，
-   安全区那一段是被键盘顶掉的区域，再加一次就会在输入条下面留一大截空白。 */
+/* 键盘弹起时**不再切成两行**（2026-11-30 真机）：原来输入文字时把鲸鱼和发送
+   排到第二行，输入条长到 87px；在键盘占掉半屏的小视口上，这就是底部那一大片空白。
+   现在两种状态同一套排法：文字一行，两个图标浮在框内两侧。 */
 body.mini-typing footer{padding:0 12px 6px !important;align-items:flex-end !important;}
+body.mini-typing #input{padding:6px 42px !important;min-height:34px !important;}
+body.mini-typing #btnAttach,
+body.mini-typing #btnSend{
+  position:absolute !important;top:50% !important;transform:translateY(-50%) !important;
+  margin:0 !important;z-index:2 !important;
+}
+body.mini-typing #btnAttach{left:14px !important;}
+body.mini-typing #btnSend{right:14px !important;}
 #btnAttach{order:2 !important;}
 #btnSend{order:3 !important;margin-left:auto !important;}
 body:not(.mini-typing) #btnAttach,
