@@ -1830,7 +1830,7 @@ min-height:0 !important;height:auto !important;}
 body.mini-typing #input{padding:6px 8px 18px 2px !important;}
 /* 键盘弹起时不再加安全区（2026-11-30 真机）：页面高度已经缩到键盘之上，
    安全区那一段是被键盘顶掉的区域，再加一次就会在输入条下面留一大截空白。 */
-body.mini-typing footer{padding-bottom:9px !important;}
+body.mini-typing footer{padding:0 12px 6px !important;align-items:flex-end !important;}
 #btnAttach{order:2 !important;}
 #btnSend{order:3 !important;margin-left:auto !important;}
 body:not(.mini-typing) #btnAttach,
