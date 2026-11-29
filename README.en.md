@@ -23,6 +23,7 @@
   <a href="#ai-setup-guide">AI Setup</a> ·
   <a href="#connection-routes">Connection Routes</a> ·
   <a href="#core-capabilities">Core Capabilities</a> ·
+  <a href="#soul-migration">Soul Migration</a> ·
   <a href="#settings">Settings</a> ·
   <a href="#troubleshooting">Troubleshooting</a> ·
   <a href="#security-boundaries">Security Boundaries</a> ·
@@ -271,6 +272,63 @@ Invite codes for the shared and dedicated fixed addresses are issued by the prov
 - **B projects**: Register a real B directory as an A workspace without copying files; includes a B file panel and **New B Session**. See [13-B Projects](docs/guide/13-B项目.md).
 - **Bidirectional Feishu**: Text, question, and approval replies over the long connection. See [14-Feishu](docs/guide/14-飞书通知.md).
 - **Device management**: Phones and computers are registered separately; rename or revoke them. The roster holds at most 5 devices, and a device idle for 30 days is removed automatically. Revoked devices must scan again. See [11-Computers and Devices](docs/guide/11-电脑与设备.md).
+
+---
+
+## Soul Migration
+
+When you replace or reinstall a computer, or want an identical DSH setup on a new machine, you can package and move the old environment.
+
+### When to use it
+
+Soul Migration covers the **whole DSH environment**, not only the remote-control settings. The first four steps below perform the migration; rollback is there only if you need it.
+
+### Five steps
+
+| Step | What it does and when to use it |
+| :--- | :--- |
+| **Export** | Creates a migration package on the old computer and reports its size before you choose whether to include sessions, attachments, and credentials. |
+| **Inspect** | Checks checksums, missing plugins, configuration overwrites, and version differences on the new computer without writing anything. |
+| **Plan** | Lists what will be installed, enabled, replaced, created, or skipped, and returns the `planId` required for execution. |
+| **Apply** | Applies the confirmed plan after recording a snapshot and journal before any writes. |
+| **Rollback** | Restores the snapshot when the result is not what you wanted; it is not required after every migration. |
+
+### What moves, and what does not
+
+| Layer | Contents and default behavior |
+| :--- | :--- |
+| **Structure** | Plugin composition, order, and installation sources move. Missing plugins are installed automatically, and local-source plugins travel as packages. |
+| **Configuration** | Effective settings, AGENTS.md, skills, and presets move. The two `cordis.patch.yml` files stay untouched unless you explicitly choose to migrate them and their references pass validation. |
+| **Plugins** | Registry plugins are installed from their recorded sources, and local-source plugins travel with their tarballs. Plugin private data is optional. |
+| **Memory** | Sessions are excluded by default; you can choose recent or all sessions, with attachments as a separate option. Sessions are not migrated when DSH versions differ. |
+| **Credentials** | Excluded by default, so any keys or account credentials you do not include must be entered again on the new machine. If you include them, a password is required for encryption. |
+
+Caches, logs, downloaded components, and migration snapshots are not copied. Caches are rebuilt, and components such as cloudflared and frpc are downloaded on demand.
+
+### Safety design
+
+- **Credentials**: the password exists only in memory and is never written to disk or logs. Credentials are encrypted with scrypt and AES-256-GCM, and the password can only be entered by the user in the settings page.
+- **Rollback**: a snapshot and journal are recorded before changes so the whole operation can be rolled back.
+- **Target binding**: the plan records the hostname, username, profile path, and profile revision. Execution is refused if the target machine or profile changes, preventing writes to the wrong machine.
+
+### Limits
+
+- A DSH version or Node major-version mismatch blocks the entire operation; align the environments first.
+- Plugin version differences require explicit confirmation. Plugins with the same name are only upgraded, never downgraded.
+- Pending build scripts are listed by name so they can be approved before recalculating the plan.
+
+### Entry point and offline rollback
+
+For normal migration, open **Settings → Remote Settings → Soul Migration**. Export, inspection, planning, execution, and rollback are all available in the panel.
+
+If the plugin on the target computer will not start, run the offline script with the system Node from the plugin package root:
+
+```powershell
+node scripts/soul-offline-rollback.mjs --list <snapshot-dir>
+node scripts/soul-offline-rollback.mjs <snapshot-dir>
+```
+
+The first command only reads the snapshot. The second restores original files and removes package entries installed by this operation. Settings, plugin version changes, and other host-side state still require rollback inside the plugin; the offline script is not a complete restore.
 
 ---
 
