@@ -110,7 +110,10 @@
   .dot.ok { background: var(--ok); }
   .dot.run { background: var(--run); }
   .dot.err { background: var(--err); }
-  .status { color: var(--muted); font-size: 13px; flex: 0 1 auto; min-width: 0;
+  /* 状态字给一个**上限**：它是旁证（"运行中/空闲"），不能跟标题抢宽度。
+     2026-11-29 两台真机对照：华为浏览器字略小，状态只剩「运行…」；Edge 字略大，
+     直接把标题挤成两行。限额之后两边都不会再互相踩。 */
+  .status { color: var(--muted); font-size: 13px; flex: 0 1 auto; min-width: 0; max-width: 6em;
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* 极窄屏（小屏手机竖持）优先保住标题与两枚按钮，状态字让位。 */
   @media (max-width: 360px) { .status { display: none; } }

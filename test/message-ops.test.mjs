@@ -63,6 +63,7 @@ test('看图的按钮浮在图上，不参与排版（2026-11-29 真机：右侧
 test('顶栏标题不折行、状态字可以省略号截断（2026-11-29 真机）', () => {
   assert.match(css, /\.brand\s*\{[^}]*white-space:\s*nowrap/, '标题不许折成两行')
   assert.match(css, /\.status\s*\{[^}]*min-width:\s*0/, '状态字要能被压缩，否则挤掉标题')
+  assert.match(css, /\.status\s*\{[^}]*max-width:\s*6em/, '状态字要有上限，不能跟标题抢宽度')
 })
 
 test('做不到的两个动作不要画假按钮', () => {
