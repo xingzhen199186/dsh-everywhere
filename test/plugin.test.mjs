@@ -756,6 +756,64 @@ test('只传文件不写字：消息里只有附件块', async (t) => {
   assert.match(mine[0].text, /图\.png/, '回显里要有文件名')
 })
 
+test('并发上传多图多文件后一并发送：全部附件按顺序进入消息', async (t) => {
+  const calls = []
+  const saved = []
+  const agent = {
+    status: 'idle',
+    session: { id: 'sess-multi', header: { id: 'sess-multi' } },
+    followup: (m) => calls.push(m),
+  }
+  const attachments = {
+    saveFileStream: async ({ data, name }) => {
+      const chunks = []
+      for await (const c of data) chunks.push(c)
+      const buf = Buffer.concat(chunks)
+      // 刻意制造乱序耗时：先到的稍微慢一点，验证并发下各自拿到正确小票
+      await new Promise((r) => setTimeout(r, name.startsWith('1') ? 20 : 5))
+      const ref = { attachmentId: `sha256:${saved.length}-${name}`, name, bytes: buf.length }
+      saved.push(ref)
+      return ref
+    },
+  }
+  const p = await bootPlugin({ agents: { 'sess-multi': agent }, attachments })
+  t.after(p.stop)
+  p.handlers.get('session/event')(agent.session, ev('turn/start', { turn: 1 }))
+
+  const inputs = [
+    { name: '1-图一.png', body: 'img-1' },
+    { name: '2-图二.jpg', body: 'img-22' },
+    { name: '3-文档.pdf', body: 'pdf-333' },
+    { name: '4-日志.txt', body: 'log-4444' },
+    { name: '5-表格.csv', body: 'csv-55555' },
+  ]
+  const results = await Promise.all(inputs.map(async (item) => {
+    const res = await fetch(
+      `${p.base}/mini/api/upload?name=${encodeURIComponent(item.name)}&size=${item.body.length}&token=${p.token}`,
+      { method: 'POST', body: Buffer.from(item.body) },
+    )
+    assert.equal(res.status, 200)
+    return res.json()
+  }))
+
+  const uploadIds = results.map((r) => r.uploadId)
+  assert.equal(new Set(uploadIds).size, inputs.length, '并发上传每个文件都应获得独立 uploadId')
+
+  const sendRes = await fetch(`${p.base}/mini/api/send?token=${p.token}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: '一起看一下', uploadIds }),
+  })
+  assert.equal(sendRes.status, 200)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].content.length, 1 + inputs.length)
+  assert.deepEqual(
+    calls[0].content.slice(1).map((blk) => blk.attachment.name),
+    inputs.map((i) => i.name),
+    '消息中的附件顺序应与发送的 uploadIds 顺序一致',
+  )
+})
+
 // ---------------------------------------------------------------------------
 // 回答流式生成
 // ---------------------------------------------------------------------------

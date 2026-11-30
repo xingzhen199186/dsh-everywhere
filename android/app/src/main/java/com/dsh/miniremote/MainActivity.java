@@ -3,6 +3,7 @@ package com.dsh.miniremote;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -3416,6 +3417,7 @@ public final class MainActivity extends Activity {
                 type = accepts[0];
             }
             content.setType(type);
+            content.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
                 content.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             }
@@ -3515,17 +3517,48 @@ public final class MainActivity extends Activity {
         if (requestCode != REQUEST_FILE_CHOOSER || fileCallback == null) {
             return;
         }
-        Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
-        if (result == null || result.length == 0) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                result = new Uri[] { data.getData() };
-            } else if (resultCode == RESULT_OK && cameraOutput != null && sizeOf(cameraOutput) > 0) {
-                result = new Uri[] { cameraOutput };
-            }
-        }
+        Uri[] result = parseFileChooserResult(resultCode, data);
         fileCallback.onReceiveValue(result);
         fileCallback = null;
         cameraOutput = null;
+    }
+
+    /**
+     * 解析文件选择器返回（支持多图/多文件）：WebChromeClient.FileChooserParams.parseResult()
+     * 只认单个 data.getData()，多选时系统把文件放在 ClipData 里；部分 ROM 还会同时填
+     * data.getData()（第 1 项）和 ClipData（全部），因此必须优先拆 ClipData。
+     */
+    private Uri[] parseFileChooserResult(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK) {
+            return null;
+        }
+        if (data != null && data.getClipData() != null) {
+            ClipData clip = data.getClipData();
+            int count = clip.getItemCount();
+            if (count > 0) {
+                List<Uri> uris = new ArrayList<Uri>(count);
+                for (int i = 0; i < count; i += 1) {
+                    Uri uri = clip.getItemAt(i).getUri();
+                    if (uri != null) {
+                        uris.add(uri);
+                    }
+                }
+                if (!uris.isEmpty()) {
+                    return uris.toArray(new Uri[0]);
+                }
+            }
+        }
+        Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+        if (result != null && result.length > 0) {
+            return result;
+        }
+        if (data != null && data.getData() != null) {
+            return new Uri[] { data.getData() };
+        }
+        if (cameraOutput != null && sizeOf(cameraOutput) > 0) {
+            return new Uri[] { cameraOutput };
+        }
+        return null;
     }
 
     private long sizeOf(Uri uri) {

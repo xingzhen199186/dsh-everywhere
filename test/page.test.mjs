@@ -6257,6 +6257,180 @@ test('选文件取消时（一个都没挑）不该关面板、也不该传东�
   assert.deepEqual(uploaded, [], '取消不该传任何东西')
 })
 
+test('选文件 change 并发触发所有文件上传，不等前一张结束才发下一张', () => {
+  const A = "$('filePick').addEventListener('change'"
+  const B = "$('attachBar').addEventListener"
+  const a = html.indexOf(A)
+  const b = html.indexOf(B)
+  assert.ok(a > 0 && b > a, '找不到 filePick change 的切片锚点')
+
+  const started = []
+  let cb = null
+  new Function('$', 'uploadFile', 'closeOps', html.slice(a, b))(
+    () => ({ addEventListener: (type, fn) => { if (type === 'change') cb = fn } }),
+    (f) => { started.push(f.name); return new Promise(() => {}) },
+    () => {},
+  )
+
+  cb({ target: { files: [{ name: '1.png' }, { name: '2.png' }, { name: '3.pdf' }], value: 'x' } })
+  assert.deepEqual(started, ['1.png', '2.png', '3.pdf'],
+    '前一张还没结束时，后面几张也要立即进入上传队列，不能再串行干等')
+})
+
+function buildUploadPool({ maxUpload = 50 * 1024 * 1024 } = {}) {
+  const A = '// ---------------- 上传附件 ----------------'
+  const B = 'function send()'
+  const a = html.indexOf(A)
+  const b = html.indexOf(B)
+  assert.ok(a > 0 && b > a, '找不到上传附件切片锚点')
+
+  const state = { uploads: [] }
+  const toasts = []
+  const requests = []
+  const els = {}
+  const el = (id) => (els[id] || (els[id] = {
+    hidden: false,
+    innerHTML: '',
+    disabled: false,
+    classes: new Set(),
+    classList: {
+      toggle(c, force) {
+        const on = force === undefined ? !els[id].classes.has(c) : !!force
+        if (on) els[id].classes.add(c)
+        else els[id].classes.delete(c)
+      },
+    },
+  }))
+  const api = (path, opts) => new Promise((resolve, reject) => {
+    requests.push({ path, opts, resolve, reject })
+  })
+  const fns = new Function(
+    'state', '$', 'api', 'toast', 'escapeHtml', 'MAX_UPLOAD',
+    `${html.slice(a, b)}\nreturn { UPLOAD_CONCURRENCY, uploadFile, retryUpload, dropUpload, renderAttach };`,
+  )(state, el, api, (m) => toasts.push(m), md.escapeHtml, maxUpload)
+  return { ...fns, state, toasts, requests, els }
+}
+
+test('多图多文件并发池：按上限并发、乱序完成保持选择顺序、忙碌态计数精准收尾且不锁死鲸鱼按钮', async () => {
+  const u = buildUploadPool()
+  assert.ok(u.UPLOAD_CONCURRENCY >= 2, '并发度至少为 2')
+
+  const names = ['1.jpg', '2.png', '3.txt', '4.pdf', '5.webp', '6.md']
+  const promises = names.map((name, i) => u.uploadFile({ name, size: (i + 1) * 1024 }))
+
+  // 所有选中的文件立刻占位渲染，按选择顺序排好
+  assert.deepEqual(u.state.uploads.map((x) => x.name), names)
+  assert.ok(u.state.uploads.every((x) => x.status === 'uploading'))
+  assert.match(u.els.attachBar.innerHTML, /上传中…/)
+  assert.equal(u.requests.length, u.UPLOAD_CONCURRENCY, '立即并发启动上限数量个上传请求')
+  assert.ok(u.els.btnAttach.classes.has('busy'), '上传中鲸鱼按钮要有 busy 态')
+  assert.equal(u.els.btnAttach.disabled, false, '上传期间不能禁用鲸鱼按钮，允许用户继续追加文件')
+
+  // 乱序完成：第 3 个先回包 → 立即顶进第 5 个，且 state.uploads 顺序不变
+  u.requests[2].resolve({ uploadId: 'id-3', name: '3.txt', bytes: 3072 })
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(u.requests.length, u.UPLOAD_CONCURRENCY + 1, '空出并发槽后应立即补上下一个排队的上传')
+  assert.equal(u.state.uploads[2].uploadId, 'id-3')
+  assert.equal(u.state.uploads[2].status, '')
+  assert.equal(u.state.uploads[0].status, 'uploading', '别的文件还在传')
+  assert.ok(u.els.btnAttach.classes.has('busy'), '还有在飞的上传，busy 不能提前熄灭')
+
+  // 把剩余的逐个收尾
+  for (let idx = 0; idx < u.requests.length; idx += 1) {
+    if (idx === 2) continue
+    const req = u.requests[idx]
+    const n = decodeURIComponent(req.path.match(/name=([^&]+)/)[1])
+    req.resolve({ uploadId: 'id-' + n[0], name: n, bytes: Number(n[0]) * 1024 })
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  await Promise.all(promises)
+
+  assert.deepEqual(u.state.uploads.map((x) => x.uploadId), ['id-1', 'id-2', 'id-3', 'id-4', 'id-5', 'id-6'],
+    '乱序完成也要保持用户选择时的原始顺序')
+  assert.equal(u.els.btnAttach.classes.has('busy'), false, '全部传完后 busy 精确熄灭')
+})
+
+test('并发上传中支持单独取消中止与失败原地重试，互不牵连', async () => {
+  const u = buildUploadPool()
+  const p1 = u.uploadFile({ name: 'a.jpg', size: 1000 })
+  const p2 = u.uploadFile({ name: 'b.jpg', size: 2000 })
+  const p3 = u.uploadFile({ name: 'c.jpg', size: 3000 })
+
+  assert.equal(u.requests.length, 3)
+
+  // 取消第 2 个正在上传的文件：应触发 AbortController.abort()，并立即从列表移除
+  const sig2 = u.requests[1].opts.signal
+  u.dropUpload({ getAttribute: () => '1' })
+  assert.equal(sig2 && sig2.aborted, true, '取消上传中的文件应中止对应 fetch 请求')
+  assert.deepEqual(u.state.uploads.map((x) => x.name), ['a.jpg', 'c.jpg'])
+  // 迟到响应也不该把已删项写回
+  u.requests[1].resolve({ uploadId: 'late-b', name: 'b.jpg', bytes: 2000 })
+
+  // 第 1 个失败、第 3 个成功：互不阻塞
+  u.requests[0].reject(new Error('网络断开'))
+  u.requests[2].resolve({ uploadId: 'id-c', name: 'c.jpg', bytes: 3000 })
+  await Promise.all([p1, p2, p3])
+
+  assert.equal(u.state.uploads[0].status, 'failed')
+  assert.equal(u.state.uploads[1].uploadId, 'id-c')
+  assert.match(u.toasts[0], /a\.jpg/, '失败提示应点明哪一个文件失败')
+  assert.match(u.els.attachBar.innerHTML, /chip failed/, '失败项应显示失败态')
+  assert.match(u.els.attachBar.innerHTML, /data-retry="0"/, '失败项应支持原地点击重试')
+
+  // 原地重试第 1 个
+  u.retryUpload('0')
+  assert.equal(u.requests.length, 4)
+  assert.equal(u.state.uploads[0].status, 'uploading')
+  u.requests[3].resolve({ uploadId: 'id-a', name: 'a.jpg', bytes: 1000 })
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(u.state.uploads[0].uploadId, 'id-a')
+  assert.equal(u.state.uploads[0].status, '')
+  assert.equal(u.els.btnAttach.classes.has('busy'), false)
+})
+
+test('还有文件正在上传或有失败项时，点击发送先提示不丢附件；全部就绪后一次带上全部小票', async () => {
+  const b = buildSend()
+  b.input.value = '帮我看这几张图'
+  b.state.uploads = [
+    { uploadId: 'u1', name: '1.png', bytes: 100, status: '' },
+    { uploadId: null, name: '2.png', bytes: 200, status: 'uploading' },
+  ]
+  b.send()
+  assert.equal(b.calls.length, 0, '还有文件正在上传时不该提前发出去')
+  assert.equal(b.input.value, '帮我看这几张图', '被挡下时输入内容要保留')
+  assert.match(b.toasts[0], /正在上传/)
+
+  b.state.uploads[1] = { uploadId: null, name: '2.png', bytes: 200, status: 'failed' }
+  b.send()
+  assert.equal(b.calls.length, 0, '有失败文件时不该悄悄漏发')
+  assert.match(b.toasts[1], /上传失败/)
+
+  b.state.uploads[1] = { uploadId: 'u2', name: '2.png', bytes: 200, status: '' }
+  b.state.uploads.push({ uploadId: 'u3', name: '3.pdf', bytes: 300, status: '' })
+  b.send()
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(b.calls.length, 1)
+  assert.deepEqual(JSON.parse(b.calls[0].opts.body).uploadIds, ['u1', 'u2', 'u3'],
+    '多图多文件全部就绪后应按顺序一并发出')
+})
+
+test('Android 文件选择器优先拆 ClipData，避免多选退化成 0 个或只剩 1 个', () => {
+  const java = readFileSync(
+    new URL('../android/app/src/main/java/com/dsh/miniremote/MainActivity.java', import.meta.url),
+    'utf8',
+  )
+  assert.match(java, /Intent\.EXTRA_ALLOW_MULTIPLE/, '选文件 Intent 必须声明 EXTRA_ALLOW_MULTIPLE')
+  assert.match(java, /Intent\.FLAG_GRANT_READ_URI_PERMISSION/, '选文件 Intent 应附带读取授权标记')
+  const fnStart = java.indexOf('private Uri[] parseFileChooserResult(')
+  assert.ok(fnStart > 0, '应存在独立的多选结果解析方法 parseFileChooserResult')
+  const fnBody = java.slice(fnStart, fnStart + 1200)
+  const clipIdx = fnBody.indexOf('getClipData()')
+  const parseIdx = fnBody.indexOf('FileChooserParams.parseResult(')
+  assert.ok(clipIdx > 0 && parseIdx > clipIdx,
+    '必须先拆 ClipData 再回退到 FileChooserParams.parseResult，否则多选会被截成 0 或 1 项')
+})
+
 /**
  * 输入框左边那个图标是 DSH 桌面端的鲸鱼（2026-10-05 用户要求：
  * 「改成 dsh 桌面端的那个鲸鱼图标，但颜色做移动端主题适配」）。
