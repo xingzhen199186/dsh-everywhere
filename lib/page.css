@@ -1889,3 +1889,9 @@ html.in-browser body.mini-typing footer {
      若保留渐变，别的浏览器底部反而会多出一段白。 */
   padding-bottom: 8px !important;
 }
+
+/* ---------- 仅网页端：输入框不显示滚动条（2026-11-30） ----------
+   键盘态输入框的下内边距是 18px，单行文字时内容区被压到极限，浏览器就把滚动条
+   画出来了——空输入框也出现。滚动本身还要留着（多行时仍可滚），只是不画那条杠。 */
+html.in-browser #miniComposer #input { scrollbar-width: none; -ms-overflow-style: none; }
+html.in-browser #miniComposer #input::-webkit-scrollbar { width: 0; height: 0; }
