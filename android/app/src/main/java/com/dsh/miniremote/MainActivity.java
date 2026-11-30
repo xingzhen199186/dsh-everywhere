@@ -123,6 +123,8 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(new NotifyBridge(), "MiniNotify");
         webView.addJavascriptInterface(new ProbeBridge(), "MiniProbe");
         webView.addJavascriptInterface(new BridgeBridge(), "MiniBridge");
+        voiceRecorder = new VoiceRecorder();
+        webView.addJavascriptInterface(new AudioBridge(), "MiniAudio");
         hookBridgeCallback();
         webView.setWebViewClient(new PairedHostClient());
         webView.setWebChromeClient(new FileChooserClient());
@@ -218,6 +220,10 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_LINE_CONFIG = 0x4d56;
     /** 让用户选一个工作文件夹（系统原生选择器，商店认可的方式）。 */
     private static final int REQUEST_WORK_TREE = 0x4d57;
+    /** 语音输入（DeepSeek ASR）运行时录音权限请求码。 */
+    private static final int REQUEST_RECORD_AUDIO = 0x4d58;
+    private VoiceRecorder voiceRecorder;
+    private String pendingVoiceOpId;
 
     /**
      * 设置页里的「连接」区块，只有 App 里才有（2026-11-07）。
@@ -3602,9 +3608,119 @@ public final class MainActivity extends Activity {
                 });
     }
 
+    /** 原生 16kHz 语音录音桥（供网页端 page-asr.js 在局域网 HTTP 与 HTTPS 下统一调用）。 */
+    private final class AudioBridge {
+        @JavascriptInterface
+        public String start(final String opId) {
+            if (destroyed || voiceRecorder == null || opId == null || opId.isEmpty()) {
+                return "failed";
+            }
+            if (Build.VERSION.SDK_INT >= 23
+                    && checkSelfPermission("android.permission.RECORD_AUDIO")
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                pendingVoiceOpId = opId;
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!destroyed) {
+                            requestPermissions(
+                                    new String[] { "android.permission.RECORD_AUDIO" },
+                                    REQUEST_RECORD_AUDIO);
+                        }
+                    }
+                });
+                return "pending";
+            }
+            return startNativeVoice(opId) ? "ok" : "failed";
+        }
+
+        @JavascriptInterface
+        public void stop(final String opId) {
+            if (voiceRecorder != null && opId != null) {
+                voiceRecorder.stop(opId);
+            }
+        }
+
+        @JavascriptInterface
+        public void cancel(final String opId) {
+            if (opId != null && opId.equals(pendingVoiceOpId)) {
+                pendingVoiceOpId = null;
+            }
+            if (voiceRecorder != null) {
+                voiceRecorder.cancel();
+            }
+        }
+    }
+
+    private boolean startNativeVoice(final String opId) {
+        if (voiceRecorder == null) {
+            return false;
+        }
+        return voiceRecorder.start(opId, new VoiceRecorder.Listener() {
+            @Override
+            public void onLevel(final float level) {
+                evalVoiceJs("if(window.__miniAudioLevel)window.__miniAudioLevel("
+                        + String.format(Locale.US, "%.3f", level) + ");");
+            }
+
+            @Override
+            public void onLimitReached(final String id) {
+                evalVoiceJs("if(window.__miniAudioLimit)window.__miniAudioLimit("
+                        + JSONObject.quote(id) + ");");
+            }
+
+            @Override
+            public void onResult(final String id, final String wavBase64) {
+                evalVoiceJs("if(window.__miniAudioResult)window.__miniAudioResult("
+                        + JSONObject.quote(id) + "," + JSONObject.quote(wavBase64) + ");");
+            }
+
+            @Override
+            public void onError(final String id, final String code) {
+                evalVoiceJs("if(window.__miniAudioError)window.__miniAudioError("
+                        + JSONObject.quote(id) + "," + JSONObject.quote(code) + ");");
+            }
+        });
+    }
+
+    private void evalVoiceJs(final String js) {
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!destroyed && webView != null) {
+                    webView.evaluateJavascript(js, null);
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_RECORD_AUDIO) {
+            final String opId = pendingVoiceOpId;
+            pendingVoiceOpId = null;
+            if (opId == null) {
+                return;
+            }
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (granted && startNativeVoice(opId)) {
+                evalVoiceJs("if(window.__miniAudioStarted)window.__miniAudioStarted("
+                        + JSONObject.quote(opId) + ");");
+            } else {
+                evalVoiceJs("if(window.__miniAudioError)window.__miniAudioError("
+                        + JSONObject.quote(opId) + "," + JSONObject.quote(granted ? "failed" : "denied") + ");");
+            }
+        }
+    }
+
     @Override
     protected void onDestroy() {
         destroyed = true;
+        if (voiceRecorder != null) {
+            voiceRecorder.cancel();
+        }
         try {
             unregisterReceiver(screenReceiver);
         } catch (IllegalArgumentException ignored) {

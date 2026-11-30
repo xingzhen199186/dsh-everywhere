@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
         groupExternal: '连接与固定地址', groupExternalSub: '公网隧道、A/B 固定地址、自建中继，以及 Tailscale HTTPS。',
         groupComputers: '电脑与设备', groupComputersSub: '允许哪些电脑连接、已登记的设备，以及你能连的电脑。',
         groupAgent: 'A/B 端协作', groupAgentSub: '作为 A 端配对、作为 B 端执行，以及 B 项目文件。',
-        groupFeishu: '通知与集成', groupFeishuSub: '飞书长连接、应用凭据与来源名单，以及语音朗读（DeepSeek TTS）。',
+        groupFeishu: '通知与集成', groupFeishuSub: '飞书长连接、应用凭据与来源名单，以及语音朗读与识别（DeepSeek TTS / ASR）。',
         groupSoul: '移魂大法', groupSoulSub: '把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。',
         groupDiagnostics: '诊断与高级', groupDiagnosticsSub: '版本、进程、接口、服务与最近错误。',
         subTailscale: 'Tailscale 提示', subTunnel: '公网访问', subManualUrl: '手动公网地址',
@@ -82,15 +82,15 @@ window.__ModuleLoader__.load({
         pwdChangeHint: '换一个自己记得住的（至少 12 位）：', pwdPlaceholder: '想一个自己记得住的',
         saving: '保存中…', save: '保存',
         qrFallback: '二维码没画出来，用右边的链接也能进。',
-        ttsTitle: '语音朗读（DeepSeek TTS）',
-        ttsDesc: '使用 DeepSeek 流式语音接口（/v1/tools/tts）朗读手机端 AI 回复。API Key 仅保存在本机，不下发到手机，不读取 DSH 宿主凭据；调用会产生对应账户费用。',
-        ttsStatusOn: '已配置 API Key', ttsStatusOff: '未配置（手机端点击朗读将提示先在此填写）',
+        ttsTitle: '语音朗读与识别（DeepSeek TTS / ASR）',
+        ttsDesc: '使用 DeepSeek 语音接口（/v1/tools/tts 与 /v1/tools/asr）支持手机端朗读 AI 回复与语音识别输入。API Key 仅保存在本机，不下发到手机，不读取 DSH 宿主凭据；调用会产生对应账户费用。',
+        ttsStatusOn: '已配置 API Key', ttsStatusOff: '未配置（手机端朗读或语音输入将提示先在此填写）',
         ttsKeyLabel: 'DeepSeek API Key',
         ttsKeyPlaceholderSet: '已保存（留空保持不变）', ttsKeyPlaceholderEmpty: '粘贴 sk-... 格式的 DeepSeek API Key',
         ttsOriginLabel: 'API 地址（可选，默认官方地址）', ttsOriginPlaceholder: 'https://api.deepseek.com',
         ttsVoiceLabel: '默认朗读音色', ttsVoiceStella: '海星（女声）', ttsVoiceTide: '暗潮（男声）',
-        ttsVerify: '验证 Key', ttsVerifying: '验证中…', ttsVerifyOk: 'API Key 有效，手机端可直接朗读回复。',
-        ttsClear: '清除 Key', ttsSaved: '已保存语音朗读配置。', ttsCleared: '已清除 API Key。',
+        ttsVerify: '验证 Key', ttsVerifying: '验证中…', ttsVerifyOk: 'API Key 有效，手机端可直接朗读回复与语音输入。',
+        ttsClear: '清除 Key', ttsSaved: '已保存语音配置。', ttsCleared: '已清除 API Key。',
         remoteLoading: '正在读取「其他电脑」名单…',
         remoteEmpty: '还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。',
         remoteHead: '其他电脑', remoteSub: '点一台，就把它的界面显示在这儿。',
@@ -112,7 +112,7 @@ window.__ModuleLoader__.load({
         groupExternal: 'Tunnels & Fixed URLs', groupExternalSub: 'Cloudflare tunnels, fixed addresses, self-hosted relays, and Tailscale HTTPS.',
         groupComputers: 'Computers & Devices', groupComputersSub: 'Allow other computers, paired devices, and remote computers you can open.',
         groupAgent: 'A/B Collaboration', groupAgentSub: 'Pair as host A, connect as worker B, and manage B projects.',
-        groupFeishu: 'Notifications & Integrations', groupFeishuSub: 'Feishu/Lark bot integration and Read Aloud (DeepSeek TTS).',
+        groupFeishu: 'Notifications & Integrations', groupFeishuSub: 'Feishu/Lark bot integration and Voice (DeepSeek TTS & ASR).',
         groupSoul: 'Soul Migration', groupSoulSub: 'Pack and transfer your DSH setup to another PC: plugins, config, chats, and attachments.',
         groupDiagnostics: 'Diagnostics & Advanced', groupDiagnosticsSub: 'Version, process status, routes, services, and recent errors.',
         subTailscale: 'Tailscale Tips', subTunnel: 'Public Tunnel', subManualUrl: 'Manual Public URL',
@@ -123,15 +123,15 @@ window.__ModuleLoader__.load({
         pwdChangeHint: 'Set a custom token (at least 12 characters):', pwdPlaceholder: 'Enter a custom token',
         saving: 'Saving...', save: 'Save',
         qrFallback: 'QR code unavailable — copy the link on the right instead.',
-        ttsTitle: 'Read Aloud (DeepSeek TTS)',
-        ttsDesc: 'Stream AI replies using DeepSeek TTS (/v1/tools/tts). Your API Key stays on this PC only (never sent to mobile or read from DSH host credentials) and bills your DeepSeek API account.',
-        ttsStatusOn: 'API Key configured', ttsStatusOff: 'Not configured (mobile Read Aloud will prompt you to set a key here)',
+        ttsTitle: 'Read Aloud & Voice Input (DeepSeek TTS / ASR)',
+        ttsDesc: 'Power mobile Read Aloud (/v1/tools/tts) and Voice Input (/v1/tools/asr) with one DeepSeek API Key. Your key stays on this PC only (never sent to mobile or read from DSH host credentials) and bills your DeepSeek API account.',
+        ttsStatusOn: 'API Key configured', ttsStatusOff: 'Not configured (mobile Read Aloud & Voice Input will prompt you to set a key here)',
         ttsKeyLabel: 'DeepSeek API Key',
         ttsKeyPlaceholderSet: 'Saved (leave blank to keep current key)', ttsKeyPlaceholderEmpty: 'Paste DeepSeek API Key (sk-...)',
         ttsOriginLabel: 'API Origin (optional, defaults to official endpoint)', ttsOriginPlaceholder: 'https://api.deepseek.com',
         ttsVoiceLabel: 'Default voice', ttsVoiceStella: 'Stella (female)', ttsVoiceTide: 'Tide (male)',
-        ttsVerify: 'Verify Key', ttsVerifying: 'Verifying...', ttsVerifyOk: 'API Key is valid. Read Aloud is ready on mobile.',
-        ttsClear: 'Clear Key', ttsSaved: 'Read Aloud settings saved.', ttsCleared: 'API Key cleared.',
+        ttsVerify: 'Verify Key', ttsVerifying: 'Verifying...', ttsVerifyOk: 'API Key is valid. Read Aloud & Voice Input are ready on mobile.',
+        ttsClear: 'Clear Key', ttsSaved: 'Voice settings saved.', ttsCleared: 'API Key cleared.',
         remoteLoading: 'Loading remote computers...',
         remoteEmpty: 'No remote computers added yet. Add one under Settings → Remote Settings → Computers & Devices.',
         remoteHead: 'Other Computers', remoteSub: 'Click a computer to open its full DSH interface here.',
@@ -2638,11 +2638,11 @@ window.__ModuleLoader__.load({
           })
           .then(function (r) {
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
-            if (!b || (r.status >= 400 && b.ok === false)) {
+            if (!b || !b.tts || (r.status >= 400 && b.ok === false)) {
               setTtsError((b && b.error) || ('HTTP ' + r.status));
               return;
             }
-            setInfo(b);
+            setInfo(function (prev) { return prev ? Object.assign({}, prev, { tts: b.tts }) : b; });
             setTtsDraft(function (d) { return Object.assign({}, d, { apiKey: '' }); });
             setTtsNote(clearApiKey ? ct('ttsCleared', '已清除 API Key。') : ct('ttsSaved', '已保存语音朗读配置。'));
           })
@@ -3136,7 +3136,7 @@ window.__ModuleLoader__.load({
         // 移魂排在诊断之前：它是给人用的功能，不是排障。默认收起，和别的组一致。
         // ⚠️ children 必须是**数组**：settingsGroup 开头有一句 `if (!children.length) return null`，
         // 传单个元素的话 .length 是 undefined，整组会被静默丢掉（2026-11-17 真机上就是这么丢的）。
-        settingsGroup('soul', ct('groupSoul', '移魂大法'), groups.soulOpen, groups.toggleSoul,
+        settingsGroup('soul', '移魂大法', groups.soulOpen, groups.toggleSoul,
           [soulBlock(groups.soul, groups.setSoul)],
           ct('groupSoulSub', '把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。')),
         settingsGroup('diagnostics', ct('groupDiagnostics', '诊断与高级'), groups.diagnosticsOpen, groups.toggleDiagnostics, diagnostics,
@@ -3917,13 +3917,14 @@ window.__ModuleLoader__.load({
      */
     function settingsGroup(key, title, open, toggle, children, summary, alwaysOpen) {
       if (!children.length) return null;
+      var shownTitle = (key === 'soul' && title === '移魂大法') ? ct('groupSoul', title) : title;
       return h('div', {
         key: 'group-' + key,
         style: alwaysOpen ? styles.topGroup : styles.group,
       },
         h('div', { style: styles.groupHead },
           h('div', { style: styles.groupText },
-            h('div', { style: styles.groupTitle }, title),
+            h('div', { style: styles.groupTitle }, shownTitle),
             summary ? h('div', { style: styles.groupSummary }, summary) : null,
           ),
           toggle ? h('button', {

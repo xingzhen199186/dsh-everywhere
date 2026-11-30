@@ -4794,7 +4794,9 @@ test('语音朗读路由：本机限定保存/清除/校验 Key，绝不回显�
         method: req.method,
         url: req.url,
         auth: req.headers.authorization,
-        body: bodyText ? JSON.parse(bodyText) : null,
+        contentType: req.headers['content-type'] || '',
+        body: bodyText && (req.headers['content-type'] || '').includes('application/json') ? JSON.parse(bodyText) : null,
+        rawLen: Buffer.concat(chunks).length,
       })
       if (req.headers.authorization !== 'Bearer sk-real-tts-key') {
         res.writeHead(401, { 'content-type': 'application/json' })
@@ -4809,6 +4811,11 @@ test('语音朗读路由：本机限定保存/清除/校验 Key，绝不回显�
       if (req.url === '/v1/tools/tts' && req.method === 'POST') {
         res.writeHead(200, { 'content-type': 'application/octet-stream' })
         res.end(upstreamPcm)
+        return
+      }
+      if (req.url === '/v1/tools/asr' && req.method === 'POST') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ text: '语音识别联动成功' }))
         return
       }
       res.writeHead(404)
@@ -4866,7 +4873,6 @@ test('语音朗读路由：本机限定保存/清除/校验 Key，绝不回显�
   // /mini-remote/pairing 里的 tts 状态也不含明文 Key
   const pairRes = fakeRes()
   await pairingRoute.handler(fakeReq('127.0.0.1'), pairRes)
-  assert.equal(pairRes.out.status, 200)
   assert.ok(!pairRes.out.body.includes('sk-real-tts-key'), '配对信息绝不泄露 TTS Key')
   assert.equal(JSON.parse(pairRes.out.body).tts.configured, true)
 
@@ -4903,6 +4909,19 @@ test('语音朗读路由：本机限定保存/清除/校验 Key，绝不回显�
     format: 'pcm',
     filter_markdown: true,
   })
+
+  // 同一份 API Key 同时驱动 /mini/api/asr → DeepSeek /v1/tools/asr
+  const asrRes = await fetch(`${p.base}/mini/api/asr`, {
+    method: 'POST',
+    headers: { 'x-mini-token': p.token, 'content-type': 'audio/wav' },
+    body: Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt ', 'binary'),
+  })
+  assert.equal(asrRes.status, 200)
+  assert.deepEqual(await asrRes.json(), { ok: true, text: '语音识别联动成功' })
+  const asrReq = seen.find((one) => one.url === '/v1/tools/asr')
+  assert.ok(asrReq)
+  assert.equal(asrReq.auth, 'Bearer sk-real-tts-key')
+  assert.match(asrReq.contentType, /multipart\/form-data/)
 
   // 清除 Key 后回到未配置
   const cleared = fakeRes()

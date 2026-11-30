@@ -8,8 +8,11 @@ import {
   normalizeTtsConfig,
   ttsPublicStatus,
   classifyTtsHttpError,
+  classifyAsrHttpError,
   verifyTtsApiKey,
   synthesizeTtsStream,
+  transcribeAsrAudio,
+  MAX_ASR_AUDIO_BYTES,
 } from '../lib/tts.js'
 import { createMiniServer } from '../lib/server.js'
 
@@ -259,4 +262,109 @@ test('server: /mini/api/tts/status 与 /mini/api/tts 鉴权、流式转发 PCM �
   const got = new Uint8Array(await ok.arrayBuffer())
   assert.deepEqual(got, pcmBytes)
   assert.deepEqual(lastTtsCall, { text: '朗读测试', voice: 'tide' })
+})
+
+test('asr: classifyAsrHttpError 与 transcribeAsrAudio 校验边界并上传 multipart WAV', async () => {
+  assert.equal(classifyAsrHttpError(401).code, 'unauthorized')
+  assert.equal(classifyAsrHttpError(402).code, 'insufficient_balance')
+  assert.equal(classifyAsrHttpError(429, 'rate').code, 'rate_limited')
+  assert.equal(classifyAsrHttpError(413).code, 'asr_too_long')
+  assert.equal(classifyAsrHttpError(400, 'audio duration exceeds 120s limit').code, 'asr_too_long')
+  assert.equal(classifyAsrHttpError(500).code, 'asr_failed')
+
+  const noKey = await transcribeAsrAudio({ apiKey: '', audio: new Uint8Array([1, 2]) })
+  assert.equal(noKey.ok, false)
+  assert.equal(noKey.status, 503)
+  assert.equal(noKey.code, 'tts_unconfigured')
+
+  const empty = await transcribeAsrAudio({ apiKey: 'sk-1', audio: new Uint8Array(0) })
+  assert.equal(empty.ok, false)
+  assert.equal(empty.status, 400)
+  assert.equal(empty.code, 'asr_empty')
+
+  const oversized = await transcribeAsrAudio({
+    apiKey: 'sk-1',
+    audio: new Uint8Array(MAX_ASR_AUDIO_BYTES + 1),
+  })
+  assert.equal(oversized.ok, false)
+  assert.equal(oversized.status, 413)
+  assert.equal(oversized.code, 'asr_too_long')
+
+  let seen = null
+  const wav = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00])
+  const ok = await transcribeAsrAudio({
+    apiKey: 'sk-asr-1',
+    apiOrigin: 'https://api.deepseek.com/',
+    audio: wav,
+    fetchImpl: async (url, init) => {
+      const file = init.body.get('file')
+      seen = {
+        url,
+        method: init.method,
+        auth: init.headers.Authorization,
+        fileName: file.name,
+        fileType: file.type,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+      }
+      return new Response(JSON.stringify({ text: '帮我查一下今天日程' }), { status: 200 })
+    },
+  })
+  assert.equal(ok.ok, true)
+  assert.equal(ok.text, '帮我查一下今天日程')
+  assert.equal(seen.url, 'https://api.deepseek.com/v1/tools/asr')
+  assert.equal(seen.method, 'POST')
+  assert.equal(seen.auth, 'Bearer sk-asr-1')
+  assert.equal(seen.fileName, 'recording.wav')
+  assert.equal(seen.fileType, 'audio/wav')
+  assert.deepEqual(seen.bytes, wav)
+})
+
+test('server: /mini/api/asr 鉴权、空体/超限拦截、未配置 503 与正常转写', async (t) => {
+  const token = 'test-asr-token-123456'
+  let configured = false
+  let received = null
+
+  const srv = await createMiniServer({
+    store: { snapshot: () => ({ boundSessionId: 's1', running: false, latest: null, history: [] }) },
+    config: { port: 0 },
+    bindAddresses: ['127.0.0.1'],
+    token,
+    log: { info: () => {}, warn: () => {} },
+    onAsr: async ({ audio, mimeType, fileName }) => {
+      received = { len: audio.length, mimeType, fileName }
+      if (!configured) {
+        return { ok: false, status: 503, code: 'tts_unconfigured', error: '未配置 API Key' }
+      }
+      return { ok: true, text: '打开项目设置' }
+    },
+  })
+  t.after(() => srv.close())
+  const base = `http://127.0.0.1:${srv.port}`
+
+  const unauth = await fetch(`${base}/mini/api/asr`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'audio/wav' },
+    body: new Uint8Array([1, 2, 3, 4]),
+  })
+  assert.equal(unauth.status, 401)
+
+  const authHeaders = { 'x-mini-token': token, 'Content-Type': 'audio/wav' }
+
+  const empty = await fetch(`${base}/mini/api/asr`, { method: 'POST', headers: authHeaders, body: new Uint8Array(0) })
+  assert.equal(empty.status, 400)
+  assert.equal((await empty.json()).code, 'asr_empty')
+
+  const unconf = await fetch(`${base}/mini/api/asr`, { method: 'POST', headers: authHeaders, body: new Uint8Array([1, 2, 3, 4]) })
+  assert.equal(unconf.status, 503)
+  assert.equal((await unconf.json()).code, 'tts_unconfigured')
+
+  configured = true
+  const ok = await fetch(`${base}/mini/api/asr`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00]),
+  })
+  assert.equal(ok.status, 200)
+  assert.deepEqual(await ok.json(), { ok: true, text: '打开项目设置' })
+  assert.deepEqual(received, { len: 6, mimeType: 'audio/wav', fileName: 'recording.wav' })
 })
