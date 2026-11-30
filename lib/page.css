@@ -1882,9 +1882,10 @@ main{padding-bottom:24px !important;overflow-anchor:none !important;}
    用户要求：**排版参数一律保持原样**（两行、6/8 内边距、底栏 8/12/6 全部不动），
    只让底栏最下面那一段过渡到浏览器工具栏的白，交界处不再有硬边。 */
 html.in-browser body.mini-typing footer {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #fff 100%) !important;
   /* 上下留白对齐（2026-11-30 用户要求）：底栏原来是 8px 上、6px 下，
      键盘态下面比上面少 2px，看着偏。这里把下边距补到 8px，与上方一致。
-     只作用于浏览器；App 仍是 8/6。 */
+     只作用于浏览器；App 仍是 8/6。
+     **渐变已撤**：用户实测确认那条白只出现在 Edge，其它浏览器没有；
+     若保留渐变，别的浏览器底部反而会多出一段白。 */
   padding-bottom: 8px !important;
 }
