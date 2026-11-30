@@ -4932,3 +4932,24 @@ test('语音朗读路由：本机限定保存/清除/校验 Key，绝不回显�
   assert.equal(cleared.out.status, 200)
   assert.equal(JSON.parse(cleared.out.body).tts.configured, false)
 })
+
+test('App 直连 DeepSeek：Key 只在 App 私有目录，网页只能问配没配', async () => {
+  const dir = join(ROOT, 'android/app/src/main/java/com/dsh/miniremote')
+  const cloud = readFileSync(join(dir, 'CloudFiles.java'), 'utf8')
+  const main = readFileSync(join(dir, 'MainActivity.java'), 'utf8')
+
+  // ① Key 存私有目录，不是网页能读的地方
+  assert.match(cloud, /getSharedPreferences\(PREF, Context\.MODE_PRIVATE\)/, 'Key 必须存在 App 私有目录')
+  assert.match(cloud, /\/anthropic\/v1\/files/, '上传要打 DeepSeek 的文件接口')
+  // ② 地址只许 https 或本机回环，避免 Key 明文过网
+  assert.match(cloud, /startsWith\("https:\/\/"\)/, '缺 https 校验')
+  assert.match(cloud, /http:\/\/127\.0\.0\.1/, '缺本机回环放行')
+  // ③ 错误码翻成人话
+  for (const code of ['401', '402', '413', '429']) {
+    assert.ok(cloud.includes('case ' + code + ':'), '缺 ' + code + ' 的提示')
+  }
+  // ④ 网页侧只有"有没有"，没有"读出来"
+  assert.match(main, /addJavascriptInterface\(new CloudBridge\(\), "MiniCloud"\)/, '桥没注册')
+  assert.match(main, /public String hasKey\(\)/, '缺 hasKey')
+  assert.ok(!/public String getKey\(/.test(main), '网页不许有读 Key 的方法')
+})
