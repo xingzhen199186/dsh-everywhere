@@ -1918,3 +1918,60 @@ html.in-browser body.mini-typing #input { min-height: 48px !important; }
 .mermaid-svg svg { max-width: none; height: auto; }
 .mermaid-fallback { margin: 0; padding: 8px; overflow-x: auto; }
 .mermaid-failed .mermaid-fallback::after { content: '（图表无法绘制，已显示源码）'; display: block; margin-top: 6px; font-size: 12px; color: var(--dim); }
+
+/* ---------- 语音识别输入（DeepSeek ASR，贴合胶囊输入条与冰蓝令牌） ---------- */
+body:not(.mini-typing) #input { padding: 0 76px 0 42px !important; }
+#btnVoice {
+  order: 3 !important;
+  width: 25px !important; height: 25px !important; padding: 0 !important;
+  display: flex !important; align-items: center !important; justify-content: center !important;
+  border: none !important; border-radius: 50% !important;
+  background: transparent !important; color: var(--muted) !important;
+  cursor: pointer; flex: 0 0 auto;
+  transition: color .16s, background .16s;
+}
+#btnVoice svg { width: 16px; height: 16px; display: block; }
+#btnVoice.unavail { opacity: .42; }
+#btnVoice.recording {
+  color: var(--ice) !important;
+  background: var(--tint) !important;
+  box-shadow: 0 0 0 3px var(--tint);
+}
+#btnVoice.transcribing { color: var(--ice) !important; }
+body:not(.mini-typing) #btnVoice {
+  position: absolute !important; top: 50% !important; right: 46px !important;
+  transform: translateY(-50%) !important; margin: 0 !important; z-index: 2 !important;
+}
+body.mini-typing #btnVoice { margin: 0 0 0 auto !important; }
+body.mini-typing #btnSend { order: 4 !important; margin: 0 2px 0 8px !important; }
+#voiceBar {
+  order: 1 !important; flex: 1 1 100% !important;
+  display: flex; align-items: center; gap: 8px;
+  min-height: 32px; padding: 0 72px 0 38px;
+}
+#voiceBar[hidden] { display: none !important; }
+body.mini-typing #voiceBar { padding: 4px 8px 14px 2px; min-height: 44px; }
+#miniComposer.voice-recording #input,
+#miniComposer.voice-transcribing #input { display: none !important; }
+#miniComposer.voice-recording,
+#miniComposer.voice-transcribing { border-color: var(--ice) !important; }
+.voice-cancel {
+  flex: 0 0 auto; width: 22px; height: 22px; padding: 0;
+  border: 1px solid var(--line); border-radius: 50%;
+  background: var(--panel); color: var(--muted);
+  font-size: 14px; line-height: 1; display: grid; place-items: center; cursor: pointer;
+}
+.voice-spectrum {
+  flex: 1 1 auto; min-width: 60px; height: 26px;
+  display: flex; align-items: center; justify-content: center; gap: 3px;
+  overflow: hidden; pointer-events: none;
+}
+.voice-spectrum[hidden] { display: none; }
+.voice-sbar {
+  flex: 0 0 auto; width: 2px; height: 4px; border-radius: 999px;
+  background: var(--ice); transform-origin: center; will-change: transform;
+}
+.voice-meta {
+  flex: 0 0 auto; font-size: 12px; color: var(--muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}

@@ -3754,7 +3754,7 @@ console.log('\n[4k] 语音朗读（DeepSeek TTS）配置');
 
     const block0 = ttsNodeOf(st.getTree());
     assert.ok(block0, '展开通知与集成后应渲染 key="tts" 区块');
-    assert.match(textOf(block0), /语音朗读（DeepSeek TTS）/);
+    assert.match(textOf(block0), /语音朗读与识别（DeepSeek TTS \/ ASR）/);
     assert.match(textOf(block0), /未配置/);
 
     // 输入 API Key、自定义地址并切换默认音色为暗潮
@@ -3853,7 +3853,7 @@ console.log('\n[4l] 桌面端中英双语切换');
     byType(feishuGroup, 'button').find((b) => textOf(b) === 'Expand').props.onClick();
     await tick();
     const ttsEn = walk(tree).find((n) => n && n.props && n.props.key === 'tts');
-    assert.match(textOf(ttsEn), /Read Aloud \(DeepSeek TTS\)/);
+    assert.match(textOf(ttsEn), /Read Aloud & Voice Input \(DeepSeek TTS \/ ASR\)/);
     assert.match(textOf(ttsEn), /Verify Key/);
 
     // 切回中文

@@ -7392,11 +7392,11 @@ test('手机端中英双语：page-i18n 切换语言并原地刷新静态 DOM �
 
   // 设置页 HTML 包含语言与朗读音色分段器
   assert.match(html, /id="segLocale"/, '设置页要有中英语言切换')
-  assert.match(html, /data-v="zh-CN"/, '语言选项要有 zh-CN')
-  assert.match(html, /data-v="en-US"/, '语言选项要有 en-US')
+  assert.match(html, /data-locale="zh-CN"/, '语言选项要有 zh-CN')
+  assert.match(html, /data-locale="en-US"/, '语言选项要有 en-US')
   assert.match(html, /id="segTtsVoice"/, '设置页要有朗读音色选择')
-  assert.match(html, /data-v="stella"/, '音色要有海星 stella')
-  assert.match(html, /data-v="tide"/, '音色要有暗潮 tide')
+  assert.match(html, /data-tts-voice="stella"/, '音色要有海星 stella')
+  assert.match(html, /data-tts-voice="tide"/, '音色要有暗潮 tide')
 })
 
 test('手机端语音朗读：PCM16 解码、SMIL 声波、流式 AudioContext 排程与错误提示', async () => {
@@ -7558,9 +7558,174 @@ test('Android 双语契约：values-en、AppLocale 与 UiPrefsBridge 同步键�
   assert.match(enXml, /name="app_name">DSH Everywhere</)
   assert.match(enXml, /name="pair_activity_title">Scan &amp; Pair</)
   const appLocale = readFileSync(new URL('../android/app/src/main/java/com/dsh/miniremote/AppLocale.java', import.meta.url), 'utf8')
-  assert.match(appLocale, /KEY_LOCALE = "dshMiniLocale"/)
+  assert.match(appLocale, /KEY = "dshMiniLocale"/)
   assert.match(appLocale, /static String t\(Context context, String zh, String en\)/)
   const mainAct = readFileSync(new URL('../android/app/src/main/java/com/dsh/miniremote/MainActivity.java', import.meta.url), 'utf8')
   assert.match(mainAct, /"dshMiniLocale"/)
   assert.match(mainAct, /"dshMiniTtsVoice"/)
+})
+
+test('手机端语音识别输入：WAV 编码、非安全 HTTP 提示、浏览器录音与 Android MiniAudio 插入光标', async () => {
+  const i18nSrc = readFileSync(new URL('../lib/page-i18n.js', import.meta.url), 'utf8')
+  const asrSrc = readFileSync(new URL('../lib/page-asr.js', import.meta.url), 'utf8')
+
+  function makeEl(id) {
+    const attrs = {}
+    const classes = new Set()
+    return {
+      id,
+      hidden: false,
+      innerHTML: '',
+      textContent: '',
+      clientWidth: 160,
+      children: [],
+      attrs,
+      classes,
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      setAttribute: (k, v) => { attrs[k] = String(v) },
+      classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)), has: (c) => classes.has(c) },
+    }
+  }
+
+  function buildAsrEnv({ isSecureContext = true, miniAudio = null, locale = 'zh-CN', fetchMock } = {}) {
+    const state = { locale }
+    const toasts = []
+    let stoppedReadAloud = 0
+    let autoGrown = 0
+    const els = {
+      btnVoice: makeEl('btnVoice'),
+      voiceBar: makeEl('voiceBar'),
+      voiceSpectrum: makeEl('voiceSpectrum'),
+      voiceMeta: makeEl('voiceMeta'),
+      btnVoiceCancel: makeEl('btnVoiceCancel'),
+      miniComposer: makeEl('miniComposer'),
+    }
+    const inputEl = {
+      value: '前缀后缀',
+      selectionStart: 2,
+      selectionEnd: 2,
+      focus() {},
+      setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b },
+    }
+    let audioProcessCb = null
+    let stoppedTracks = 0
+    class FakeAudioContext {
+      constructor() { this.sampleRate = 16000; this.state = 'running'; this.destination = {} }
+      createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+      createAnalyser() { return { fftSize: 512, frequencyBinCount: 256, context: this, connect() {}, disconnect() {}, getFloatFrequencyData() {} } }
+      createScriptProcessor() {
+        return {
+          set onaudioprocess(fn) { audioProcessCb = fn },
+          connect() {},
+          disconnect() {},
+        }
+      }
+      close() { return Promise.resolve() }
+    }
+    const win = {
+      isSecureContext,
+      AudioContext: FakeAudioContext,
+      matchMedia: () => ({ matches: true }),
+      ...(miniAudio ? { MiniAudio: miniAudio } : {}),
+    }
+    const nav = {
+      mediaDevices: {
+        getUserMedia: async () => ({
+          getTracks: () => [{ stop() { stoppedTracks += 1 } }],
+        }),
+      },
+    }
+    const doc = { getElementById: (id) => els[id] || null }
+    // eslint-disable-next-line no-new-func
+    const mod = new Function('window', 'navigator', 'document', 'state', 'inputEl', '$', 'toast', 'fetch', 'stopReadAloud', 'autoGrow',
+      `${i18nSrc}\n${asrSrc}\nreturn { encodeWav16k, voiceInputAvailable, toggleVoiceInput, cancelVoiceInput, syncVoiceUI, isVoiceBusy, asrErrorMessage };`)(
+      win, nav, doc, state, inputEl, (id) => els[id] || null, (m) => toasts.push(m), fetchMock,
+      () => { stoppedReadAloud += 1 }, () => { autoGrown += 1 },
+    )
+    return {
+      mod, win, els, inputEl, toasts,
+      emitSamples(arr) {
+        if (audioProcessCb) audioProcessCb({ inputBuffer: { getChannelData: () => new Float32Array(arr) } })
+      },
+      getStoppedTracks: () => stoppedTracks,
+      getStoppedReadAloud: () => stoppedReadAloud,
+      getAutoGrown: () => autoGrown,
+    }
+  }
+
+  // 1) WAV 编码头与采样点精度
+  const env0 = buildAsrEnv()
+  const wav = env0.mod.encodeWav16k([new Float32Array([0, 0.5, -1])], 3)
+  assert.equal(wav.byteLength, 44 + 6)
+  assert.equal(String.fromCharCode(wav[0], wav[1], wav[2], wav[3]), 'RIFF')
+  assert.equal(String.fromCharCode(wav[8], wav[9], wav[10], wav[11]), 'WAVE')
+  const dv = new DataView(wav.buffer)
+  assert.equal(dv.getUint16(22, true), 1, '单声道')
+  assert.equal(dv.getUint32(24, true), 16000, '16kHz 采样率')
+  assert.equal(dv.getInt16(44, true), 0)
+  assert.equal(dv.getInt16(46, true), 16383)
+  assert.equal(dv.getInt16(48, true), -32768)
+
+  // 2) 浏览器明文 HTTP（无 MiniAudio）明确提示 HTTPS / Android App，不误报权限被拒
+  const httpEnv = buildAsrEnv({ isSecureContext: false, locale: 'en-US' })
+  assert.equal(httpEnv.mod.voiceInputAvailable(), false)
+  await httpEnv.mod.toggleVoiceInput()
+  assert.equal(httpEnv.toasts.length, 1)
+  assert.match(httpEnv.toasts[0], /HTTPS.*Android App/)
+
+  // 3) 浏览器 HTTPS 录音 → 停止 → POST /mini/api/asr → 插入光标并移动选区
+  let posted = null
+  const httpsEnv = buildAsrEnv({
+    isSecureContext: true,
+    fetchMock: async (url, init) => {
+      posted = { url, type: init.headers['Content-Type'], size: init.body.byteLength }
+      return new Response(JSON.stringify({ ok: true, text: '测试语音' }), { status: 200 })
+    },
+  })
+  await httpsEnv.mod.toggleVoiceInput()
+  assert.equal(httpsEnv.mod.isVoiceBusy(), true)
+  assert.equal(httpsEnv.getStoppedReadAloud(), 1, '开始录音前应先停止正在朗读的回复')
+  assert.equal(httpsEnv.els.miniComposer.classes.has('voice-recording'), true)
+  httpsEnv.emitSamples([0.25, -0.25, 0.5, -0.5])
+  await httpsEnv.mod.toggleVoiceInput()
+  assert.equal(httpsEnv.getStoppedTracks(), 1, '停止后必须释放麦克风轨道')
+  assert.deepEqual(posted, { url: '/mini/api/asr', type: 'audio/wav', size: 44 + 8 })
+  assert.equal(httpsEnv.inputEl.value, '前缀测试语音后缀', '识别结果应插入到光标处')
+  assert.equal(httpsEnv.inputEl.selectionStart, 6)
+  assert.equal(httpsEnv.getAutoGrown(), 1)
+  assert.equal(httpsEnv.mod.isVoiceBusy(), false)
+
+  // 4) Android App 局域网明文 HTTP 下走 MiniAudio 原生录音桥同样可用
+  let nativeStartedId = null
+  const nativeMini = {
+    start(id) { nativeStartedId = id; return 'pending' },
+    stop(id) {
+      const sampleWav = env0.mod.encodeWav16k([new Float32Array([0.1, 0.2])], 2)
+      const b64 = Buffer.from(sampleWav).toString('base64')
+      nativeEnv.win.__miniAudioResult(id, b64)
+    },
+    cancel() {},
+  }
+  const nativeEnv = buildAsrEnv({
+    isSecureContext: false,
+    miniAudio: nativeMini,
+    fetchMock: async () => new Response(JSON.stringify({ ok: true, text: '原生录音成功' }), { status: 200 }),
+  })
+  assert.equal(nativeEnv.mod.voiceInputAvailable(), true, 'Android App 明文 HTTP 下由 MiniAudio 接管')
+  const startPromise = nativeEnv.mod.toggleVoiceInput()
+  assert.ok(nativeStartedId)
+  nativeEnv.win.__miniAudioStarted(nativeStartedId)
+  await startPromise
+  nativeEnv.win.__miniAudioLevel(0.6)
+  await nativeEnv.mod.toggleVoiceInput()
+  assert.equal(nativeEnv.inputEl.value, '前缀原生录音成功后缀')
+
+  // 5) Android 原生清单与录音类契约
+  const manifest = readFileSync(new URL('../android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8')
+  assert.match(manifest, /android\.permission\.RECORD_AUDIO/)
+  const mainAct = readFileSync(new URL('../android/app/src/main/java/com/dsh/miniremote/MainActivity.java', import.meta.url), 'utf8')
+  assert.match(mainAct, /"MiniAudio"/)
+  const recJava = readFileSync(new URL('../android/app/src/main/java/com/dsh/miniremote/VoiceRecorder.java', import.meta.url), 'utf8')
+  assert.match(recJava, /SAMPLE_RATE = 16000/)
+  assert.match(recJava, /wrapWav/)
 })
