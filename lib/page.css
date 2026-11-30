@@ -1895,3 +1895,20 @@ html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnSend { right: 
    App 的 WebView 情况不同，所以这条只给 in-browser。 */
 html.in-browser body.mini-typing footer { padding: 4px 10px 2px !important; }
 html.in-browser body.mini-typing #miniComposer { padding: 4px 6px !important; }
+
+/* ---------- 仅网页端：底栏渐变到白色，和浏览器工具栏"接上"（2026-11-30） ----------
+   键盘弹起时，Chrome 会在页面下方留一条纯白区域（它的工具栏位），页面删不掉它。
+   但页面可以把**自己的底部**染成同样的白：底栏白底 + 上方一段渐变，交界处就看不见了。
+   只作用于浏览器；App 的 WebView 没有这块区域，保持原样。 */
+html.in-browser body.mini-typing footer {
+  position: relative !important;
+  background: #fff !important;
+  border-top: 0 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html.in-browser body.mini-typing footer::before {
+  content: ''; position: absolute; left: 0; right: 0; top: -28px; height: 28px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #fff 100%);
+  pointer-events: none;
+}
