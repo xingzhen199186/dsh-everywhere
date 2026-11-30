@@ -7330,3 +7330,13 @@ test('重画不许抹掉吐字时藏起来的那一行（.dim）', () => {
   assert.doesNotMatch(traj, /\$\('work'\)\.className\s*=/, '不许整体赋值 className')
   assert.match(traj, /\.classList\.toggle\('bare'/, '应该只切 bare 这一个类')
 })
+
+test('Mermaid：```mermaid 出独立容器，源码留作兜底，且不内联渲染库', async () => {
+  const html = await pageSource()
+  // 图表容器带 data-mermaid（源码在里面），失败时能看到原文
+  assert.match(html, /mermaid-block/, '缺图表容器')
+  assert.match(html, /mermaid-fallback/, '缺兜底显示')
+  // 渲染库必须单独取，不进页面内联（3.5MB 不能塞进 HTML）
+  assert.match(html, /\/mini\/asset\/mermaid\.js/, '渲染库没有走独立路由')
+  assert.ok(html.length < 400000, '页面体积异常：渲染库疑似被内联')
+})
