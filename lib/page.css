@@ -1873,3 +1873,9 @@ letter-spacing:.3px !important;white-space:nowrap !important;}
 white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;
 max-width:46vw !important;}
 main{padding-bottom:24px !important;overflow-anchor:none !important;}
+
+/* ---------- 仅网页端：键盘态把输入条下半截收紧（2026-11-30） ----------
+   浏览器里视口窄、第二行图标两侧空得多；App 的 WebView 已经把这块留白吃掉，
+   所以这一段必须只作用于浏览器（.in-browser 由 page-app.js 按 UA 打上）。 */
+html.in-browser body.mini-typing #input { padding-bottom: 4px !important; }
+html.in-browser body.mini-typing footer { padding-bottom: 2px !important; }
