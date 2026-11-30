@@ -123,6 +123,9 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(new NotifyBridge(), "MiniNotify");
         webView.addJavascriptInterface(new ProbeBridge(), "MiniProbe");
         webView.addJavascriptInterface(new BridgeBridge(), "MiniBridge");
+        // App 直连 DeepSeek 的文件通道（2026-11-30）：Key 存 App 私有目录，
+        // 网页只能问"配没配"，拿不到 Key 本身。
+        webView.addJavascriptInterface(new CloudBridge(), "MiniCloud");
         voiceRecorder = new VoiceRecorder();
         webView.addJavascriptInterface(new AudioBridge(), "MiniAudio");
         hookBridgeCallback();
@@ -3609,6 +3612,67 @@ public final class MainActivity extends Activity {
     }
 
     /** 原生 16kHz 语音录音桥（供网页端 page-asr.js 在局域网 HTTP 与 HTTPS 下统一调用）。 */
+    /**
+     * 网页调用入口：文件上传与 Key 的配置状态（2026-11-30）。
+     * 约定：上传是异步的——先回 {"accepted":true}，完成后用 MiniCloudResult(json) 回调，
+     * 因为 WebView 的 @JavascriptInterface 不能等待长任务。
+     */
+    private final class CloudBridge {
+        @android.webkit.JavascriptInterface
+        public String hasKey() {
+            return CloudFiles.hasKey(MainActivity.this) ? "1" : "0";
+        }
+
+        @android.webkit.JavascriptInterface
+        public String setKey(String key) {
+            try {
+                CloudFiles.setKey(MainActivity.this, key);
+                return "{\"ok\":true}";
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"保存失败\"}";
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public String clearKey() {
+            CloudFiles.clearKey(MainActivity.this);
+            return "{\"ok\":true}";
+        }
+
+        @android.webkit.JavascriptInterface
+        public String uploadFile(final String opId, final String purpose,
+                                 final String fileName, final String mimeType,
+                                 final String base64) {
+            final byte[] data;
+            try {
+                data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+            } catch (Exception e) {
+                return "{\"accepted\":false,\"error\":\"文件内容解析失败\"}";
+            }
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String json = CloudFiles.upload(MainActivity.this, purpose, fileName, mimeType, data);
+                    String payload;
+                    try {
+                        org.json.JSONObject obj = new org.json.JSONObject(json);
+                        obj.put("opId", opId == null ? "" : opId);
+                        payload = obj.toString();
+                    } catch (Exception e) {
+                        payload = "{\"opId\":\"" + (opId == null ? "" : opId) + "\",\"ok\":false,\"error\":\"结果格式异常\"}";
+                    }
+                    final String arg = org.json.JSONObject.quote(payload);
+                    webView.post(new Runnable() {
+                        @Override public void run() {
+                            webView.evaluateJavascript(
+                                "window.MiniCloudResult&&window.MiniCloudResult(" + arg + ")", null);
+                        }
+                    });
+                }
+            }).start();
+            return "{\"accepted\":true}";
+        }
+    }
+
     private final class AudioBridge {
         @JavascriptInterface
         public String start(final String opId) {
