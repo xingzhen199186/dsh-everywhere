@@ -2,7 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- interactive-widget=resizes-content（2026-11-30）：让 Chrome 在键盘弹起时
+     连**布局视口**一起缩，而不是只缩可见视口。不开这个键时 window.innerHeight
+     纹丝不动（实测 651 → 651），只能靠 JS 读 visualViewport 手工补——那也是
+     网页端底部空白反复出现的根源。Chrome 108+ 支持；Safari 至今未实现，
+     所以 page-app.js 里那套 visualViewport 兜底继续留着给 iOS。 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0a0f16">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
