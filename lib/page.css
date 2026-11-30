@@ -1873,3 +1873,15 @@ letter-spacing:.3px !important;white-space:nowrap !important;}
 white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;
 max-width:46vw !important;}
 main{padding-bottom:24px !important;overflow-anchor:none !important;}
+
+/* ---------- 仅网页端：整壳钉进"可见视口"（2026-11-30） ----------
+   参考 I:\deepseek chat-demo\chat-demo-main 的 viewport.ts + App.module.css：
+   移动端把外壳 position:fixed 到 visualViewport 上，键盘弹起时顶栏、内容、输入条
+   一起落在可见区域里，底栏不会露出自己的底色。
+   **只作用于浏览器**（.in-browser 由 page-app.js 按 UA 打上），App 的 WebView 不受影响。 */
+html.in-browser body {
+  position: fixed !important;
+  left: 0; right: 0;
+  top: var(--vvt, 0px) !important;
+  height: var(--vvh, 100dvh) !important;
+}
