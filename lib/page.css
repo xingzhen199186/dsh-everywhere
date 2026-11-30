@@ -1874,37 +1874,13 @@ white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis 
 max-width:46vw !important;}
 main{padding-bottom:24px !important;overflow-anchor:none !important;}
 
-/* ---------- 仅网页端：空内容保持一行，有内容才两行（2026-11-30） ----------
-   网页端不再用"键盘是否弹起"决定排版，而是看**输入框有没有内容**：
-   空着就一行（图标浮在框内两侧），写起来才展开第二行。
-   App 不受影响（它的两行排版由 WebView 的键盘态驱动，保持原样）。 */
-html.in-browser body.mini-typing #miniComposer:not(.has-text) #input {
-  padding: 6px 42px !important;
-  min-height: 34px !important;
-}
-html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnAttach,
-html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnSend {
   position: absolute !important; top: 50% !important;
   transform: translateY(-50%) !important; margin: 0 !important; z-index: 2 !important;
 }
-html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnAttach { left: 14px !important; }
-html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnSend { right: 14px !important; }
 
-/* ---------- 仅网页端：把底栏上下留白再收一半（2026-11-30） ----------
-   浏览器里页面已缩到键盘之上，底栏不再需要为键盘预留空间；
-   App 的 WebView 情况不同，所以这条只给 in-browser。 */
-html.in-browser body.mini-typing footer { padding: 4px 10px 2px !important; }
-html.in-browser body.mini-typing #miniComposer { padding: 6px 8px !important; }
-
-/* ---------- 仅网页端：底栏渐变到白色，和浏览器工具栏"接上"（2026-11-30） ----------
-   键盘弹起时，Chrome 会在页面下方留一条纯白区域（它的工具栏位），页面删不掉它。
-   但页面可以把**自己的底部**染成同样的白：底栏白底 + 上方一段渐变，交界处就看不见了。
-   只作用于浏览器；App 的 WebView 没有这块区域，保持原样。 */
+/* ---------- 仅网页端：底栏底部渐变到白色（2026-11-30） ----------
+   用户要求：**排版参数一律保持原样**（两行、6/8 内边距、底栏 8/12/6 全部不动），
+   只让底栏最下面那一段过渡到浏览器工具栏的白，交界处不再有硬边。 */
 html.in-browser body.mini-typing footer {
-  position: relative !important;
-  background: #fff !important;
-  border-top: 0 !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #fff 100%) !important;
 }
-
