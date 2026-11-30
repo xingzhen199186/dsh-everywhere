@@ -1895,10 +1895,3 @@ html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnSend { right: 
    App 的 WebView 情况不同，所以这条只给 in-browser。 */
 html.in-browser body.mini-typing footer { padding: 4px 10px 2px !important; }
 html.in-browser body.mini-typing #miniComposer { padding: 4px 6px !important; }
-
-/* ---------- 仅网页端：两行态去掉文字下面那 18px（2026-11-30，钱六 v2 报告） ----------
-   视觉顺序是：文字 → textarea 下 padding 18px → 第二行按钮 25px → 胶囊 padding → 底栏。
-   之前一直在削最后一段，主体其实是这 18px。网页端把它压到 4px，App 保持原值。 */
-html.in-browser body.mini-typing #miniComposer.has-text #input {
-  padding: 6px 8px 4px 2px !important;
-}
