@@ -35,19 +35,14 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
-test('手机页体量：十五份合计不超过 12000 行、700 KB，且任何一份不超过 3000 行', () => {
-  // 结构 page.html、样式 page.css、脚本五份 page-core/render/nav/ui/app.js（2026-11-05 从三份拆成五份）。
-  // 守的是**七份之和**——拆开是为了好改，不是为了把数字挪到别的文件里；
+test('手机页体量：十八份合计不超过 13200 行、700 KB，且任何一份不超过 3000 行', () => {
+  // 结构 page.html、样式 page.css、脚本十六份（含 page-i18n.js、page-tts.js、page-mermaid.js）。
+  // 守的是全部文件之和——拆开是为了好改，不是为了把数字挪到别的文件里；
   // 另外每一份单独不许超过 3000 行，防止又长回一个巨型文件。
-  // 9300→9400→9500→9600→9800→9900→9920→9960 是给「时长/输入轨道」和「用户/上下文/系统三类行」让的（2026-11-03）。
-  // 2026-11-12 用户裁决：**守门线大幅提高**（10150→12000，540KB→700KB）。
-  // 理由：这一整天都在为几行反复削代码，削出来的紧凑写法比原来更难读，
-  // 而真正的风险（首屏变慢）在 500KB 这个量级上并不成立——实测页面仍是几百 KB、
-  // 十几个请求。**守的是"别长成一个巨型文件"，不是"每一行都要审批"。**
-  // 单份 3000 行那条线保留：它才是真正防"又长回一个巨型文件"的那一道。
-  // 单份 3000 行那条线没动——结构问题由它兜，总量只是提醒。
-  const files = ['page.html', 'page.css', 'page-core.js', 'page-mask.js', 'page-search.js', 'page-math.js', 'page-diff.js', 'page-scrollprobe.js', 'page-markdown.js', 'page-render.js',
-    'page-trajectory.js', 'page-nav.js', 'page-ui.js', 'page-files.js', 'page-app.js']
+  // 2026-11-30：新增中英双语词典与 DeepSeek 流式朗读模块，总量守门线调至 13200，
+  // 单份 3000 行与 700 KB 字节上限保持不变。
+  const files = ['page.html', 'page.css', 'page-core.js', 'page-i18n.js', 'page-tts.js', 'page-mask.js', 'page-search.js', 'page-math.js', 'page-diff.js', 'page-scrollprobe.js', 'page-markdown.js', 'page-render.js',
+    'page-trajectory.js', 'page-nav.js', 'page-ui.js', 'page-files.js', 'page-mermaid.js', 'page-app.js']
   let lines = 0
   let bytes = 0
   for (const f of files) {
@@ -59,7 +54,7 @@ test('手机页体量：十五份合计不超过 12000 行、700 KB，且任何�
     assert.ok(n <= 3000, `lib/${f} 已经 ${n} 行，单份越过 3000 了`)
   }
   const kb = Math.round(bytes / 1024)
-  assert.ok(lines <= 12000, `手机页合计已经 ${lines} 行，越过守门线 12000 了`)
+  assert.ok(lines <= 13200, `手机页合计已经 ${lines} 行，越过守门线 13200 了`)
   assert.ok(bytes <= 700 * 1024, `手机页合计已经 ${kb} KB，越过守门线 700 KB 了`)
 })
 

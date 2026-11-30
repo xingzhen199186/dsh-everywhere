@@ -208,6 +208,7 @@ async function check(label, fn) {
     // 清在这里而不是各个 `fresh()` 里：`fresh()` 只覆盖了某一个测试块，清在运行器里
     // 才覆盖得上全部（第一个用例时 `mod` 还没造出来，跳过即可）。
     if (mod && typeof mod.resetRemoteSession === 'function') mod.resetRemoteSession();
+    if (mod && typeof mod.resetClientLocale === 'function') mod.resetClientLocale();
     await fn();
     passed += 1;
     console.log(`  ✓ ${label}`);
@@ -3691,6 +3692,179 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
   });
 
   hh.unmount();
+}
+
+// ---------------------------------------------------------------- [4k] 语音朗读（DeepSeek TTS）配置
+console.log('\n[4k] 语音朗读（DeepSeek TTS）配置');
+{
+  const mountTts = async (initialTts, onPost) => {
+    const hh = useHarness();
+    let tree = null;
+    hh.onUpdate(() => { tree = hh.draw(Comp); });
+    const posts = [];
+    setGlobal('fetch', async (url, init) => {
+      if (init && init.method === 'POST') {
+        const body = init.body ? JSON.parse(init.body) : {};
+        posts.push({ url, body });
+        const out = onPost ? await onPost(url, body) : { status: 200, body: { ok: true, tts: initialTts } };
+        return jsonResponse(out.status || 200, out.body);
+      }
+      if (url === '/mini-remote/devices') return jsonResponse(200, { ok: true, devices: [] });
+      if (url === '/mini-remote/remotes') return jsonResponse(200, { ok: true, remotes: [] });
+      if (url === '/mini-remote/selfcheck') return jsonResponse(200, { ok: true, version: '0.2.9', routes: [], errors: [], rosters: { devices: 0, remotes: 0 }, phoneService: { listening: true, port: 3090, addresses: ['127.0.0.1'], error: null } });
+      return jsonResponse(200, {
+        ok: true,
+        port: 3090,
+        token: 'abcdef0123456789',
+        entries: [{ kind: 'lan', label: '内网', hint: '同一 Wi-Fi', url: 'http://192.168.1.5:3090/mini?token=x', qr: null }],
+        tts: initialTts,
+      });
+    });
+    tree = hh.draw(Comp);
+    hh.runEffects();
+    await settlePanel();
+    await expandSettingsGroup(tree, 'feishu');
+    await settlePanel();
+    return { hh, getTree: () => tree, posts };
+  };
+
+  const ttsNodeOf = (tree) => walk(tree).find((n) => n && n.props && n.props.key === 'tts');
+
+  await check('通知与集成下展示 DeepSeek TTS 区块；保存 Key、验证 Key、清除 Key 链路完整且不回显 Key', async () => {
+    let currentTts = { configured: false, apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella', sampleRate: 24000, voices: ['stella', 'tide'] };
+    const st = await mountTts(currentTts, (url, body) => {
+      if (url === '/mini-remote/tts') {
+        if (body.clearApiKey) {
+          currentTts = { ...currentTts, configured: false };
+        } else {
+          currentTts = {
+            ...currentTts,
+            configured: Boolean(body.apiKey || currentTts.configured),
+            apiOrigin: body.apiOrigin || currentTts.apiOrigin,
+            defaultVoice: body.defaultVoice || currentTts.defaultVoice,
+          };
+        }
+        return { status: 200, body: { ok: true, tts: currentTts } };
+      }
+      if (url === '/mini-remote/tts/verify') {
+        return { status: 200, body: { ok: true } };
+      }
+      return { status: 200, body: { ok: true } };
+    });
+
+    const block0 = ttsNodeOf(st.getTree());
+    assert.ok(block0, '展开通知与集成后应渲染 key="tts" 区块');
+    assert.match(textOf(block0), /语音朗读（DeepSeek TTS）/);
+    assert.match(textOf(block0), /未配置/);
+
+    // 输入 API Key、自定义地址并切换默认音色为暗潮
+    const inputs0 = byType(block0, 'input');
+    const keyInput = inputs0.find((i) => i.props.type === 'password');
+    const originInput = inputs0.find((i) => i.props.type === 'text');
+    assert.ok(keyInput && originInput, '应有打码 Key 输入框与可选 API 地址输入框');
+    keyInput.props.onChange({ target: { value: 'sk-user-key-999' } });
+    await tick();
+    byType(ttsNodeOf(st.getTree()), 'input').find((i) => i.props.type === 'text')
+      .props.onChange({ target: { value: 'https://proxy.example.com' } });
+    await tick();
+    byType(ttsNodeOf(st.getTree()), 'button').find((b) => textOf(b) === '暗潮（男声）').props.onClick();
+    await tick();
+
+    byType(ttsNodeOf(st.getTree()), 'button').find((b) => textOf(b) === '保存').props.onClick();
+    await settlePanel();
+    assert.deepEqual(st.posts[0], {
+      url: '/mini-remote/tts',
+      body: { apiKey: 'sk-user-key-999', apiOrigin: 'https://proxy.example.com', defaultVoice: 'tide' },
+    });
+
+    const block1 = ttsNodeOf(st.getTree());
+    assert.match(textOf(block1), /已配置 API Key/);
+    assert.equal(byType(block1, 'input').find((i) => i.props.type === 'password').props.value, '',
+      '保存后密码输入框必须清空，不滞留明文 Key');
+
+    // 验证 Key
+    byType(block1, 'button').find((b) => textOf(b) === '验证 Key').props.onClick();
+    await settlePanel();
+    assert.equal(st.posts[1].url, '/mini-remote/tts/verify');
+    assert.match(textOf(ttsNodeOf(st.getTree())), /API Key 有效/);
+
+    // 清除 Key
+    byType(ttsNodeOf(st.getTree()), 'button').find((b) => textOf(b) === '清除 Key').props.onClick();
+    await settlePanel();
+    assert.deepEqual(st.posts[2], {
+      url: '/mini-remote/tts',
+      body: { apiOrigin: 'https://proxy.example.com', defaultVoice: 'tide', clearApiKey: true },
+    });
+    assert.match(textOf(ttsNodeOf(st.getTree())), /未配置/);
+    st.hh.unmount();
+  });
+}
+
+// ---------------------------------------------------------------- [4l] 桌面端中英双语切换
+console.log('\n[4l] 桌面端中英双语切换');
+{
+  await check('点击 English 即时切换设置页、分组标题、TTS 区块、远程窗口与槽位标签，切回中文无残留', async () => {
+    const store = {};
+    setGlobal('localStorage', {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; },
+    });
+    const hh = useHarness();
+    let tree = null;
+    hh.onUpdate(() => { tree = hh.draw(Comp); });
+    setGlobal('fetch', async (url) => {
+      if (url === '/mini-remote/devices') return jsonResponse(200, { ok: true, devices: [] });
+      if (url === '/mini-remote/remotes') return jsonResponse(200, { ok: true, remotes: [] });
+      if (url === '/mini-remote/selfcheck') return jsonResponse(200, { ok: true, version: '0.2.9', routes: [], errors: [], rosters: { devices: 0, remotes: 0 }, phoneService: { listening: true, port: 3090, addresses: ['127.0.0.1'], error: null } });
+      return jsonResponse(200, {
+        ok: true,
+        port: 3090,
+        token: 'abcdef0123456789',
+        entries: [{ kind: 'lan', label: '内网', hint: '同一 Wi-Fi', url: 'http://192.168.1.5:3090/mini?token=x', qr: null }],
+        tts: { configured: false, apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella', sampleRate: 24000, voices: ['stella', 'tide'] },
+      });
+    });
+    tree = hh.draw(Comp);
+    hh.runEffects();
+    await settlePanel();
+
+    assert.equal(entryOf('settings.section').def.label(), '遥控设置');
+    assert.equal(entryOf('sidebar.panellist').def.label(), '远程窗口');
+    assert.match(textOf(tree), /连接与固定地址/);
+
+    // 切到 English
+    const enBtn = byType(tree, 'button').find((b) => textOf(b) === 'English');
+    assert.ok(enBtn, '设置页顶部应有 English 切换按钮');
+    enBtn.props.onClick();
+    await tick();
+
+    assert.equal(store.dshMiniLocale, 'en-US');
+    assert.equal(entryOf('settings.section').def.label(), 'Remote Settings');
+    assert.equal(entryOf('sidebar.panellist').def.label(), 'Remote Window');
+    const enText = textOf(tree);
+    assert.match(enText, /Mobile Connection/);
+    assert.match(enText, /Tunnels & Fixed URLs/);
+    assert.match(enText, /Notifications & Integrations/);
+    assert.match(enText, /Guided AI Setup/);
+
+    // 展开英文版 Notifications & Integrations，校验 TTS 文案
+    const feishuGroup = walk(tree).find((n) => n && n.props && n.props.key === 'group-feishu');
+    byType(feishuGroup, 'button').find((b) => textOf(b) === 'Expand').props.onClick();
+    await tick();
+    const ttsEn = walk(tree).find((n) => n && n.props && n.props.key === 'tts');
+    assert.match(textOf(ttsEn), /Read Aloud \(DeepSeek TTS\)/);
+    assert.match(textOf(ttsEn), /Verify Key/);
+
+    // 切回中文
+    byType(tree, 'button').find((b) => textOf(b) === '中文').props.onClick();
+    await tick();
+    assert.equal(store.dshMiniLocale, 'zh-CN');
+    assert.equal(entryOf('settings.section').def.label(), '遥控设置');
+    assert.equal(entryOf('sidebar.panellist').def.label(), '远程窗口');
+    assert.match(textOf(tree), /连接与固定地址/);
+    hh.unmount();
+  });
 }
 
 // ---------------------------------------------------------------- 结果

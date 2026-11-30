@@ -123,7 +123,7 @@ public class CaptureActivity extends Activity {
         bar.setPadding(24, 24, 24, 48);
 
         Button cancel = new Button(this);
-        cancel.setText("取消");
+        cancel.setText(AppLocale.t(this, "取消", "Cancel"));
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -135,7 +135,7 @@ public class CaptureActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button shutter = new Button(this);
-        shutter.setText("拍一张");
+        shutter.setText(AppLocale.t(this, "拍一张", "Take photo"));
         shutter.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -159,7 +159,7 @@ public class CaptureActivity extends Activity {
             if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
                 openCamera();
             } else {
-                Toast.makeText(this, "没有相机权限，拍不了照。", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, AppLocale.t(this, "没有相机权限，拍不了照。", "Camera permission denied."), Toast.LENGTH_LONG).show();
                 finish();
             }
         }

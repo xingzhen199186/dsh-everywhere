@@ -34,8 +34,12 @@ final class StopOverlay {
         if (view != null || windowManager == null) return;
         final int touchSlop = ViewConfiguration.get(service).getScaledTouchSlop();
         TextView capsule = new TextView(service);
-        capsule.setText("停止");
-        capsule.setContentDescription("停止手机桥");
+        if (AppLocale.isEn(service)) {
+            capsule.setText("Stop");
+        } else {
+            capsule.setText("停止");
+        }
+        capsule.setContentDescription(AppLocale.t(service, "停止手机桥", "Stop phone bridge"));
         capsule.setTextColor(0xffffffff);
         capsule.setTextSize(14);
         capsule.setGravity(Gravity.CENTER);

@@ -131,34 +131,39 @@ final class Connections {
      * 否则后者会把前者一起吃成一个名字。
      */
     static String labelOf(String type) {
+        return labelOf(null, type);
+    }
+
+    static String labelOf(Context context, String type) {
+        boolean en = context != null && AppLocale.isEn(context);
         String t = type == null ? "" : type.toLowerCase(Locale.ROOT);
         if (t.contains("lan") || t.contains("internal") || t.contains("private")) {
-            return "内网直连";
+            return en ? "LAN Direct" : "内网直连";
         }
         if (t.contains("tailscale-https")) {
-            return "Tailscale（加密）";
+            return en ? "Tailscale (HTTPS)" : "Tailscale（加密）";
         }
         if (t.contains("tailscale")) {
             return "Tailscale";
         }
         if (t.contains("b-relay")) {
-            return "公网（专属固定）";
+            return en ? "Public (Dedicated)" : "公网（专属固定）";
         }
         if (t.contains("multi-relay")) {
-            return "公网（自建多用户）";
+            return en ? "Public (Multi-user Relay)" : "公网（自建多用户）";
         }
         if (t.contains("self-relay")) {
-            return "自建中继";
+            return en ? "Self-hosted Relay" : "自建中继";
         }
         if (t.contains("public-relay")) {
-            return "公网（共享固定）";
+            return en ? "Public (Shared Fixed)" : "公网（共享固定）";
         }
         if (t.contains("manual")) {
-            return "手动地址";
+            return en ? "Manual URL" : "手动地址";
         }
         if (t.contains("public") || t.contains("tunnel")) {
-            return "公网";
+            return en ? "Public Tunnel" : "公网";
         }
-        return "其他地址";
+        return en ? "Other URL" : "其他地址";
     }
 }

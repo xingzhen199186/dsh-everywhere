@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createServer } from 'node:net'
+import { createServer as createHttpServer } from 'node:http'
 import { zstdCompressSync } from 'node:zlib'
 // 提问钩子要用的两个能力放在这里（模块级单例）——钩子的测试会临时替换它们，
 // 用完立刻还回去，免得串到别的用例上。
@@ -2706,7 +2707,7 @@ test('声明成 volatile 的字段只有那两个：能兑现的才标', async (
     '多标一个是谎话（DSH 就不再重载，而我们手里还是旧值），少标一个就白白多重载一次')
 
   assert.deepEqual(Object.keys(dict).sort(),
-    ['agentAllowManage', 'agentAllowShell', 'agentAllowWrite', 'agentMode', 'agentRoots', 'agentToken', 'agentUrl', 'allowAgent', 'allowRemoteComputers', 'androidApkPath', 'bActivationCode', 'bHostname', 'bRelayEnabled', 'bindAddress', 'defaultMode', 'feishu', 'manualPublicUrl', 'maxHistory', 'multiRelayControlUrl', 'multiRelayEnabled', 'multiRelayHostname', 'notify', 'port', 'selfRelay', 'sensitiveNoTap', 'sensitiveNoTapWords', 'sensitivePrivacy', 'sensitivePrivacyWords', 'tailnetApiToken', 'token', 'tunnel'],
+    ["agentAllowManage", "agentAllowShell", "agentAllowWrite", "agentMode", "agentRoots", "agentToken", "agentUrl", "allowAgent", "allowRemoteComputers", "androidApkPath", "bActivationCode", "bHostname", "bRelayEnabled", "bindAddress", "defaultMode", "docParse", "feishu", "manualPublicUrl", "maxHistory", "multiRelayControlUrl", "multiRelayEnabled", "multiRelayHostname", "notify", "ocr", "port", "selfRelay", "sensitiveNoTap", "sensitiveNoTapWords", "sensitivePrivacy", "sensitivePrivacyWords", "tailnetApiToken", "token", "tts", "tunnel"],
     '每个设置都该在声明里露面，否则标准通道看不见它')
   // 飞书那一块**故意不标 volatile**：它的长连接是拿 appId/appSecret 建的，改了凭据
   // 就得把连接整个换掉，"就地改一个值"兑现不了。上面那条 volatile 清单因此不该有它。
@@ -4495,10 +4496,11 @@ test('自检：该回答的那几样一样不缺（版本 / 进程 / 接口 / �
     '/mini-remote/soul/browse-roots', '/mini-remote/soul/browse-list', '/mini-remote/soul/pick-folder',
     '/mini-remote/soul/sync/status', '/mini-remote/soul/sync/push', '/mini-remote/soul/sync/pull',
     '/mini-remote/soul/sync/push-live', '/mini-remote/soul/prefs',
+    '/mini-remote/tts', '/mini-remote/tts/verify',
   ]) {
     assert.ok(paths.includes(want), `清单里少了 ${want}`)
   }
-  assert.equal(body.routes.length, 55, '五十五条注册就报五十五条（清单和注册同一处发生）')
+  assert.equal(body.routes.length, 57, '五十七条注册就报五十七条（清单和注册同一处发生）')
   assert.ok(body.routes.every((one) => one.mounted === true), '刚起来的这一份，条条都该是"在"')
 
   // ④ 开关：默认关
@@ -4519,8 +4521,9 @@ test('自检：该回答的那几样一样不缺（版本 / 进程 / 接口 / �
   assert.equal(body.rosters.remotes, 0)
 })
 
-test('自检：没有一个字节是凭据（口令 / 设备密钥哈希 / 名册里的凭据 / 飞书密钥）', async (t) => {
+test('自检：没有一个字节是凭据（口令 / 设备密钥哈希 / 名册里的凭据 / 飞书密钥 / TTS 密钥）', async (t) => {
   const APP_SECRET = 'cli-secret-不許外泄-01'
+  const TTS_SECRET = 'sk-tts-secret-不許外泄-02'
   const KEY_HASH = 'b'.repeat(64)
   const REMOTE_CRED = 'pc-deadbeefdeadbeef.0123456789abcdef0123456789abcdef'
   // 口令不写进 settings.json：那样写下去插件就不会再落一份 token 文件，而 bootPlugin
@@ -4529,6 +4532,7 @@ test('自检：没有一个字节是凭据（口令 / 设备密钥哈希 / 名�
     stored: {
       allowRemoteComputers: true,
       feishu: { enabled: false, appId: 'cli_不存在', appSecret: APP_SECRET, openIds: '', chatIds: '' },
+      tts: { apiKey: TTS_SECRET, apiOrigin: 'https://api.deepseek.com', defaultVoice: 'tide' },
     },
     files: {
       'devices.json': {
@@ -4558,7 +4562,7 @@ test('自检：没有一个字节是凭据（口令 / 设备密钥哈希 / 名�
   const { raw, body } = await selfcheck(p.routes.get(SELFCHECK_ROUTE))
 
   // ① 一个字节都不许出现
-  for (const secret of [TOKEN_SECRET, APP_SECRET, KEY_HASH, REMOTE_CRED, cred, cred.split('.')[1]]) {
+  for (const secret of [TOKEN_SECRET, APP_SECRET, TTS_SECRET, KEY_HASH, REMOTE_CRED, cred, cred.split('.')[1]]) {
     assert.ok(!raw.includes(secret), `返回值里出现了凭据：${secret.slice(0, 12)}…`)
   }
   // ② 也不许出现凭据性质的字段名（换个别名塞进来也算漏）
@@ -4775,4 +4779,137 @@ test('B 项目路由：本机列出空名单；B 没连上时新建给明确错�
   await picker.handler(fakeReq('127.0.0.1'), pickerRes)
   assert.equal(pickerRes.out.status, 400)
   assert.match(JSON.parse(pickerRes.out.body).error, /B 端还没有连上/)
+})
+
+test('语音朗读路由：本机限定保存/清除/校验 Key，绝不回显明文且代理到 DeepSeek 协议', async (t) => {
+  // 起一台本地假 DeepSeek 服务（回环 http 允许用于本地代理/自测）
+  const seen = []
+  const upstreamPcm = Buffer.from([0x10, 0x00, 0x20, 0x00, 0x30, 0x00, 0x40, 0x00])
+  const mockApi = createHttpServer((req, res) => {
+    const chunks = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      const bodyText = Buffer.concat(chunks).toString('utf8')
+      seen.push({
+        method: req.method,
+        url: req.url,
+        auth: req.headers.authorization,
+        body: bodyText ? JSON.parse(bodyText) : null,
+      })
+      if (req.headers.authorization !== 'Bearer sk-real-tts-key') {
+        res.writeHead(401, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'unauthorized' }))
+        return
+      }
+      if (req.url === '/models' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ data: [{ id: 'deepseek-chat' }] }))
+        return
+      }
+      if (req.url === '/v1/tools/tts' && req.method === 'POST') {
+        res.writeHead(200, { 'content-type': 'application/octet-stream' })
+        res.end(upstreamPcm)
+        return
+      }
+      res.writeHead(404)
+      res.end()
+    })
+  })
+  await new Promise((resolve) => mockApi.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => {
+    mockApi.close(resolve)
+    mockApi.closeAllConnections?.()
+  }))
+  const mockOrigin = `http://127.0.0.1:${mockApi.address().port}`
+
+  const p = await bootPlugin()
+  t.after(p.stop)
+
+  const ttsRoute = p.routes.get('/mini-remote/tts')
+  const verifyRoute = p.routes.get('/mini-remote/tts/verify')
+  const pairingRoute = p.routes.get('/mini-remote/pairing')
+  assert.ok(ttsRoute && verifyRoute && pairingRoute)
+
+  // 非本机一律 403
+  const deniedSave = fakeRes()
+  await ttsRoute.handler(fakeReq('192.168.1.99', { method: 'POST', body: '{}' }), deniedSave)
+  assert.equal(deniedSave.out.status, 403)
+  const deniedVerify = fakeRes()
+  await verifyRoute.handler(fakeReq('192.168.1.99', { method: 'POST', body: '{}' }), deniedVerify)
+  assert.equal(deniedVerify.out.status, 403)
+
+  // 初始未配置，手机端调用 /mini/api/tts 返回 503 tts_unconfigured
+  const unconf = await fetch(`${p.base}/mini/api/tts`, {
+    method: 'POST',
+    headers: { 'x-mini-token': p.token, 'content-type': 'application/json' },
+    body: JSON.stringify({ text: '你好' }),
+  })
+  assert.equal(unconf.status, 503)
+  assert.equal((await unconf.json()).code, 'tts_unconfigured')
+
+  // 本机保存 Key + 自定义本地回环地址 + 默认音色
+  const saved = fakeRes()
+  await ttsRoute.handler(fakeReq('127.0.0.1', {
+    method: 'POST',
+    body: JSON.stringify({
+      apiKey: 'sk-real-tts-key',
+      apiOrigin: mockOrigin,
+      defaultVoice: 'tide',
+    }),
+  }), saved)
+  assert.equal(saved.out.status, 200)
+  assert.ok(!saved.out.body.includes('sk-real-tts-key'), '保存回执绝不回显明文 Key')
+  const savedBody = JSON.parse(saved.out.body)
+  assert.equal(savedBody.tts.configured, true)
+  assert.equal(savedBody.tts.defaultVoice, 'tide')
+
+  // /mini-remote/pairing 里的 tts 状态也不含明文 Key
+  const pairRes = fakeRes()
+  await pairingRoute.handler(fakeReq('127.0.0.1'), pairRes)
+  assert.equal(pairRes.out.status, 200)
+  assert.ok(!pairRes.out.body.includes('sk-real-tts-key'), '配对信息绝不泄露 TTS Key')
+  assert.equal(JSON.parse(pairRes.out.body).tts.configured, true)
+
+  // 验证已保存的 Key（留空即校验已保存的）
+  const verOk = fakeRes()
+  await verifyRoute.handler(fakeReq('127.0.0.1', { method: 'POST', body: '{}' }), verOk)
+  assert.equal(verOk.out.status, 200)
+  assert.equal(JSON.parse(verOk.out.body).ok, true)
+
+  // 验证错误 Key 返回 401 unauthorized
+  const verBad = fakeRes()
+  await verifyRoute.handler(fakeReq('127.0.0.1', {
+    method: 'POST',
+    body: JSON.stringify({ apiKey: 'sk-wrong', apiOrigin: mockOrigin }),
+  }), verBad)
+  assert.equal(verBad.out.status, 401)
+  assert.equal(JSON.parse(verBad.out.body).code, 'unauthorized')
+
+  // 手机端通过代理请求 /mini/api/tts，上游收到正确 Bearer Key 与默认音色 tide，并流式返回 PCM
+  const audioRes = await fetch(`${p.base}/mini/api/tts`, {
+    method: 'POST',
+    headers: { 'x-mini-token': p.token, 'content-type': 'application/json' },
+    body: JSON.stringify({ text: '测试流式朗读' }),
+  })
+  assert.equal(audioRes.status, 200)
+  assert.equal(audioRes.headers.get('x-tts-sample-rate'), '24000')
+  assert.deepEqual(Buffer.from(await audioRes.arrayBuffer()), upstreamPcm)
+  const ttsReq = seen.find((one) => one.url === '/v1/tools/tts')
+  assert.ok(ttsReq)
+  assert.equal(ttsReq.auth, 'Bearer sk-real-tts-key')
+  assert.deepEqual(ttsReq.body, {
+    text: '测试流式朗读',
+    voice_id: 'tide',
+    format: 'pcm',
+    filter_markdown: true,
+  })
+
+  // 清除 Key 后回到未配置
+  const cleared = fakeRes()
+  await ttsRoute.handler(fakeReq('127.0.0.1', {
+    method: 'POST',
+    body: JSON.stringify({ clearApiKey: true }),
+  }), cleared)
+  assert.equal(cleared.out.status, 200)
+  assert.equal(JSON.parse(cleared.out.body).tts.configured, false)
 })
