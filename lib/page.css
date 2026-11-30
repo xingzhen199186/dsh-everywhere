@@ -1889,3 +1889,9 @@ html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnSend {
 }
 html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnAttach { left: 14px !important; }
 html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnSend { right: 14px !important; }
+
+/* ---------- 仅网页端：把底栏上下留白再收一半（2026-11-30） ----------
+   浏览器里页面已缩到键盘之上，底栏不再需要为键盘预留空间；
+   App 的 WebView 情况不同，所以这条只给 in-browser。 */
+html.in-browser body.mini-typing footer { padding: 4px 10px 2px !important; }
+html.in-browser body.mini-typing #miniComposer { padding: 4px 6px !important; }
