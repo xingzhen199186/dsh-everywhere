@@ -1873,3 +1873,19 @@ letter-spacing:.3px !important;white-space:nowrap !important;}
 white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;
 max-width:46vw !important;}
 main{padding-bottom:24px !important;overflow-anchor:none !important;}
+
+/* ---------- 仅网页端：空内容保持一行，有内容才两行（2026-11-30） ----------
+   网页端不再用"键盘是否弹起"决定排版，而是看**输入框有没有内容**：
+   空着就一行（图标浮在框内两侧），写起来才展开第二行。
+   App 不受影响（它的两行排版由 WebView 的键盘态驱动，保持原样）。 */
+html.in-browser body.mini-typing #miniComposer:not(.has-text) #input {
+  padding: 6px 42px !important;
+  min-height: 34px !important;
+}
+html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnAttach,
+html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnSend {
+  position: absolute !important; top: 50% !important;
+  transform: translateY(-50%) !important; margin: 0 !important; z-index: 2 !important;
+}
+html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnAttach { left: 14px !important; }
+html.in-browser body.mini-typing #miniComposer:not(.has-text) #btnSend { right: 14px !important; }
