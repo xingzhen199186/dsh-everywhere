@@ -234,6 +234,43 @@ public final class MainActivity extends Activity {
      *
      * 整行可点进入配置页；行内按钮（切换/删除）不冒泡。
      */
+    /**
+     * 「连接」这一块的英文替换表（2026-12-01）。
+     *
+     * 为什么不搬进 strings.xml：这些字是**拼在一段注入脚本里**的，一条条搬要改十几处
+     * 调用点，还容易把引号弄坏。改成"注入前整段替换"——英文时把中文原句换掉，
+     * 中文时一个字不动，风险最小，也好回退。
+     */
+    private static final String[][] CONN_EN = {
+        {"连接", "Connection"},
+        {"展开", "Expand"},
+        {"收起", "Collapse"},
+        {"条已配置", " configured"},
+        {"· 使用中", " · in use"},
+        {"正在用", "In use"},
+        {"切换到这条", "Switch to this one"},
+        {"未配置 · 点进来填地址或扫码", "Not set up · tap to enter an address or scan"},
+        {"配置", "Set up"},
+        {"连不上？到电脑端把这条关一次、再打开试试。",
+         "Cannot connect? Turn this line off and on again on the computer."},
+        {"它坏了", "It is not responding"},
+        {"内置 Tailscale 没在跑", "Built-in Tailscale is not running"},
+        {"账号地址都配好", "Account and address are ready"},
+        {"启动激活内置 Tailscale", "Start and activate built-in Tailscale"},
+    };
+
+    /** 英文时把注入脚本里的中文原句换掉；中文时原样返回。 */
+    private String localizeConnScript(String script) {
+        if (!AppLocale.isEn(MainActivity.this)) {
+            return script;
+        }
+        String out = script;
+        for (String[] pair : CONN_EN) {
+            out = out.replace(pair[0], pair[1]);
+        }
+        return out;
+    }
+
     private static final String CONN_SECTION_JS = """
             (function(){
               if (window.__miniConnUi) return;
@@ -600,7 +637,7 @@ public final class MainActivity extends Activity {
                 + "})();";
         webView.evaluateJavascript(STICKY_BOTTOM_JS, null);
         webView.evaluateJavascript(js, null);
-        webView.evaluateJavascript(CONN_SECTION_JS, null);
+        webView.evaluateJavascript(localizeConnScript(CONN_SECTION_JS), null);
         webView.evaluateJavascript(UPDATE_UI_JS, null);
         webView.evaluateJavascript(BACK_UI_JS, null);
         webView.evaluateJavascript(SETTINGS_UI_JS, null);
