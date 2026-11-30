@@ -2152,7 +2152,8 @@ public final class MainActivity extends Activity {
                                 }
                                 loadedBase = baseUrl;
                                 pageReady = false;
-                                webView.loadUrl(baseUrl + "/mini/");
+                                // 带上 app=1（2026-11-30）：网页端靠这个参数区分"我在 App 里"，不再靠 UA 猜——Edge 安卓也是 WebView 内核，UA 里同样有 "; wv"。
+                                webView.loadUrl(baseUrl + "/mini/?app=1");
                                 startPolling(baseUrl);
                                 deliverPendingShare();
                             }
