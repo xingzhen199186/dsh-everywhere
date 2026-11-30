@@ -37,28 +37,45 @@ public final class PairActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(padding, padding, padding, padding);
 
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
         TextView title = new TextView(this);
-        title.setText("配对这台手机");
+        title.setText(AppLocale.t(this, "配对这台手机", "Pair this phone"));
         title.setTextSize(24);
-        layout.addView(title);
+        head.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button langButton = new Button(this);
+        langButton.setText(AppLocale.isEn(this) ? "中文" : "English");
+        langButton.setAllCaps(false);
+        langButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                AppLocale.setLocale(PairActivity.this,
+                        AppLocale.isEn(PairActivity.this) ? AppLocale.ZH : AppLocale.EN);
+                recreate();
+            }
+        });
+        head.addView(langButton);
+        layout.addView(head);
 
         TextView explanation = new TextView(this);
-        explanation.setText("打开电脑端 DSH 的手机配对面板，复制任意一枚配对链接后粘贴到这里。链接中的一次性 grant 不是设备凭据。");
+        explanation.setText(AppLocale.t(this,
+                "打开电脑端 DSH 的手机配对面板，复制任意一枚配对链接后粘贴到这里。链接中的一次性 grant 不是设备凭据。",
+                "Open DSH Remote Settings on your PC, scan the QR code or paste a pairing link here. The one-time grant in the URL is exchanged for a device credential."));
         explanation.setPadding(0, padding / 2, 0, padding);
         layout.addView(explanation);
 
         linkInput = new EditText(this);
-        linkInput.setHint("粘贴配对链接");
+        linkInput.setHint(AppLocale.t(this, "粘贴配对链接", "Paste pairing link"));
         linkInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         linkInput.setMinLines(3);
         layout.addView(linkInput);
 
         Button scanButton = new Button(this);
-        scanButton.setText("扫二维码");
+        scanButton.setText(AppLocale.t(this, "扫二维码", "Scan QR code"));
         layout.addView(scanButton);
 
         submitButton = new Button(this);
-        submitButton.setText("开始配对");
+        submitButton.setText(AppLocale.t(this, "开始配对", "Pair now"));
         layout.addView(submitButton);
 
         statusView = new TextView(this);
@@ -79,7 +96,8 @@ public final class PairActivity extends Activity {
                 // 不自动提交——让人先看一眼那条链接属于哪台电脑。
                 IntentIntegrator integrator = new IntentIntegrator(PairActivity.this);
                 integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE);
-                integrator.setPrompt("对准电脑上的配对二维码");
+                integrator.setPrompt(AppLocale.t(PairActivity.this,
+                        "对准电脑上的配对二维码", "Point camera at the QR code on your PC"));
                 integrator.setBeepEnabled(false);
                 integrator.setOrientationLocked(false);
                 integrator.initiateScan();
@@ -97,7 +115,7 @@ public final class PairActivity extends Activity {
         }
 
         submitButton.setEnabled(false);
-        statusView.setText("正在向电脑交换设备凭据……");
+        statusView.setText(AppLocale.t(this, "正在向电脑交换设备凭据……", "Exchanging device credential with PC..."));
         Thread thread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -110,25 +128,34 @@ public final class PairActivity extends Activity {
                     Net.Response response = Net.postJson(
                             pairLink.baseUrl + "/mini/api/native-pair", request, null);
                     if (response.status == 404 || response.status == 405 || response.status == 501) {
-                        message = "服务端还没升级，无法使用原生配对。请先升级电脑端 DSH。";
+                        message = AppLocale.t(PairActivity.this,
+                                "服务端还没升级，无法使用原生配对。请先升级电脑端 DSH。",
+                                "Your PC plugin does not support native pairing yet. Please upgrade dsh-everywhere on PC.");
                     } else if (!response.isSuccess()) {
                         message = response.status == 410
-                                ? "配对链接已过期，请回电脑重新生成。" : response.chineseError();
+                                ? AppLocale.t(PairActivity.this, "配对链接已过期，请回电脑重新生成。", "Pairing link expired. Generate a new one on your PC.")
+                                : response.chineseError();
                     } else {
                         paired = PairingStore.Credentials.fromJson(response.body);
                         new PairingStore(PairActivity.this).save(paired);
-                        message = "配对成功。";
+                        message = AppLocale.t(PairActivity.this, "配对成功。", "Paired successfully.");
                     }
                 } catch (IOException e) {
                     message = e.getMessage();
                 } catch (GeneralSecurityException e) {
-                    message = "无法把设备凭据安全保存到本机，请检查系统锁屏设置后重试。";
+                    message = AppLocale.t(PairActivity.this,
+                            "无法把设备凭据安全保存到本机，请检查系统锁屏设置后重试。",
+                            "Unable to store credentials securely. Check device lock settings and retry.");
                 } catch (RuntimeException e) {
-                    message = "配对响应无法处理，请确认电脑端已经升级。";
+                    message = AppLocale.t(PairActivity.this,
+                            "配对响应无法处理，请确认电脑端已经升级。",
+                            "Invalid pairing response. Make sure the PC plugin is up to date.");
                 }
 
                 final PairingStore.Credentials result = paired;
-                final String resultMessage = message == null ? "配对失败，请重试。" : message;
+                final String resultMessage = message == null
+                        ? AppLocale.t(PairActivity.this, "配对失败，请重试。", "Pairing failed. Please try again.")
+                        : message;
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -136,7 +163,9 @@ public final class PairActivity extends Activity {
                             return;
                         }
                         if (result != null) {
-                            Toast.makeText(PairActivity.this, "配对成功。", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(PairActivity.this,
+                                    AppLocale.t(PairActivity.this, "配对成功。", "Paired successfully."),
+                                    Toast.LENGTH_SHORT).show();
                             startActivity(new Intent(PairActivity.this, MainActivity.class));
                             finish();
                         } else {

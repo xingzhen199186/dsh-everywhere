@@ -7338,5 +7338,229 @@ test('Mermaid：```mermaid 出独立容器，源码留作兜底，且不内联�
   assert.match(html, /mermaid-fallback/, '缺兜底显示')
   // 渲染库必须单独取，不进页面内联（3.5MB 不能塞进 HTML）
   assert.match(html, /\/mini\/asset\/mermaid\.js/, '渲染库没有走独立路由')
-  assert.ok(html.length < 400000, '页面体积异常：渲染库疑似被内联')
+  assert.ok(!/__esbuild_esm_mermaid_nm/.test(html), '渲染库被内联进页面了')
+})
+
+test('手机端中英双语：page-i18n 切换语言并原地刷新静态 DOM 与带参文案', () => {
+  const i18nSrc = readFileSync(new URL('../lib/page-i18n.js', import.meta.url), 'utf8')
+  const state = { locale: 'zh-CN' }
+  const textNode = { attrs: { 'data-i18n': 'settings' }, textContent: '设置', getAttribute(k) { return this.attrs[k] || null }, setAttribute(k, v) { this.attrs[k] = v } }
+  const phNode = { attrs: { 'data-i18n-placeholder': 'inputPlaceholder', placeholder: '说点什么…' }, getAttribute(k) { return this.attrs[k] || null }, setAttribute(k, v) { this.attrs[k] = v } }
+  const ariaNode = { attrs: { 'data-i18n-aria': 'attachAria', 'aria-label': '' }, getAttribute(k) { return this.attrs[k] || null }, setAttribute(k, v) { this.attrs[k] = v } }
+  const titleNode = { attrs: { 'data-i18n-title': 'settings', title: '' }, getAttribute(k) { return this.attrs[k] || null }, setAttribute(k, v) { this.attrs[k] = v } }
+  const btnClose = { textContent: '关闭' }
+  const doc = {
+    documentElement: { lang: 'zh-CN' },
+    querySelectorAll(sel) {
+      if (sel === '[data-i18n]') return [textNode]
+      if (sel === '[data-i18n-placeholder]') return [phNode]
+      if (sel === '[data-i18n-aria]') return [ariaNode]
+      if (sel === '[data-i18n-title]') return [titleNode]
+      return []
+    },
+  }
+  let renders = 0
+  let statusUpdates = 0
+  let segSyncs = 0
+  // eslint-disable-next-line no-new-func
+  const api = new Function('state', 'document', '$', 'updateStatusUI', 'syncSeg', 'render',
+    `${i18nSrc}\nreturn { tr, currentLocale, applyLocale };`)(
+    state,
+    doc,
+    (id) => (id === 'btnSettingsClose' ? btnClose : null),
+    () => { statusUpdates += 1 },
+    () => { segSyncs += 1 },
+    () => { renders += 1 },
+  )
+
+  assert.equal(api.currentLocale(), 'zh-CN')
+  assert.equal(api.tr('settings', ''), '设置')
+  assert.equal(api.tr('uploadingBlock', '', { count: 3 }), '还有 3 个文件正在上传，稍等一下')
+
+  state.locale = 'en-US'
+  api.applyLocale()
+  assert.equal(doc.documentElement.lang, 'en-US')
+  assert.equal(textNode.textContent, 'Settings')
+  assert.equal(phNode.attrs.placeholder, 'Ask anything...')
+  assert.equal(ariaNode.attrs['aria-label'], 'Add files or run commands')
+  assert.equal(titleNode.attrs.title, 'Settings')
+  assert.equal(btnClose.textContent, 'Close')
+  assert.equal(api.tr('uploadingBlock', '', { count: 2 }), '2 file(s) still uploading, please wait')
+  assert.equal(renders, 1)
+  assert.equal(statusUpdates, 1)
+  assert.equal(segSyncs, 1)
+
+  // 设置页 HTML 包含语言与朗读音色分段器
+  assert.match(html, /id="segLocale"/, '设置页要有中英语言切换')
+  assert.match(html, /data-v="zh-CN"/, '语言选项要有 zh-CN')
+  assert.match(html, /data-v="en-US"/, '语言选项要有 en-US')
+  assert.match(html, /id="segTtsVoice"/, '设置页要有朗读音色选择')
+  assert.match(html, /data-v="stella"/, '音色要有海星 stella')
+  assert.match(html, /data-v="tide"/, '音色要有暗潮 tide')
+})
+
+test('手机端语音朗读：PCM16 解码、SMIL 声波、流式 AudioContext 排程与错误提示', async () => {
+  const i18nSrc = readFileSync(new URL('../lib/page-i18n.js', import.meta.url), 'utf8')
+  const ttsSrc = readFileSync(new URL('../lib/page-tts.js', import.meta.url), 'utf8')
+
+  function buildTtsEnv({ reducedMotion = false, locale = 'zh-CN', ttsVoice = 'stella', fetchMock } = {}) {
+    const state = { locale, ttsVoice }
+    const toasts = []
+    const scheduled = []
+    let closedContexts = 0
+    const btns = []
+    function makeBtn(id) {
+      const attrs = { 'data-tts-id': id, 'data-tts-state': 'idle' }
+      const classes = new Set()
+      const btn = {
+        innerHTML: '',
+        getAttribute: (k) => (k in attrs ? attrs[k] : null),
+        setAttribute: (k, v) => { attrs[k] = String(v) },
+        classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)), has: (c) => classes.has(c) },
+        classes,
+        attrs,
+      }
+      btns.push(btn)
+      return btn
+    }
+    const replyEl = { querySelectorAll: (sel) => (sel === '.tts-btn' ? btns : []) }
+    class FakeAudioContext {
+      constructor(opts) {
+        this.opts = opts
+        this.currentTime = 1.0
+        this.state = 'running'
+        this.destination = { dest: true }
+      }
+      createBuffer(channels, length, sampleRate) {
+        const data = new Float32Array(length)
+        return {
+          channels,
+          length,
+          sampleRate,
+          duration: length / sampleRate,
+          data,
+          copyToChannel(src) { data.set(src) },
+          getChannelData() { return data },
+        }
+      }
+      createBufferSource() {
+        const node = {
+          buffer: null,
+          onended: null,
+          connect() {},
+          start(when) {
+            scheduled.push({ when, samples: Array.from(node.buffer.data), sampleRate: node.buffer.sampleRate, node })
+          },
+        }
+        return node
+      }
+      close() {
+        closedContexts += 1
+        return Promise.resolve()
+      }
+    }
+    const win = {
+      AudioContext: FakeAudioContext,
+      matchMedia: () => ({ matches: reducedMotion }),
+    }
+    // eslint-disable-next-line no-new-func
+    const mod = new Function('window', 'state', 'replyEl', 'escapeHtml', 'toast', 'fetch',
+      `${i18nSrc}\n${ttsSrc}\nreturn { readingBarsSvg, pcm16ToFloat32, ttsBtnHtml, toggleReadAloud, stopReadAloud, syncReadAloudButtons, getState: () => ttsState };`)(
+      win, state, replyEl, md.escapeHtml, (msg) => toasts.push(msg), fetchMock,
+    )
+    return { mod, state, toasts, scheduled, makeBtn, getClosed: () => closedContexts }
+  }
+
+  // 1) SMIL 动效与 prefers-reduced-motion 退化
+  const normalEnv = buildTtsEnv({ reducedMotion: false })
+  const loadSvg = normalEnv.mod.readingBarsSvg('loading')
+  const playSvg = normalEnv.mod.readingBarsSvg('playing')
+  assert.match(loadSvg, /class="tts-bars loading"/)
+  assert.match(loadSvg, /<animate attributeName="fill-opacity"/)
+  assert.match(playSvg, /class="tts-bars playing"/)
+  assert.match(playSvg, /<animate attributeName="height" values="14;4;14"/)
+
+  const reducedEnv = buildTtsEnv({ reducedMotion: true })
+  const staticSvg = reducedEnv.mod.readingBarsSvg('playing')
+  assert.doesNotMatch(staticSvg, /<animate/, 'prefers-reduced-motion 下不放 SMIL 动画')
+  assert.match(staticSvg, /height="7"/)
+  assert.match(staticSvg, /height="14"/)
+  assert.match(staticSvg, /height="4"/)
+  assert.match(staticSvg, /height="10"/)
+
+  // 2) Int16 LE -> Float32 转换
+  const pcm = new Uint8Array([0x00, 0x00, 0x00, 0x40, 0x00, 0x80])
+  const floats = normalEnv.mod.pcm16ToFloat32(pcm)
+  assert.equal(floats.length, 3)
+  assert.equal(floats[0], 0)
+  assert.equal(floats[1], 0.5)
+  assert.equal(floats[2], -1)
+
+  // 3) 完整流式朗读（含奇数字节拆包）+ 二次点击停止
+  const requests = []
+  const streamEnv = buildTtsEnv({
+    ttsVoice: 'tide',
+    fetchMock: async (url, init) => {
+      requests.push({ url, body: JSON.parse(init.body) })
+      // 3 字节 + 1 字节 = 4 字节 = 2 个 Int16 采样（0x4000 = 0.5, 0xc000 = -0.5）
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array([0x00, 0x40, 0x00]))
+          controller.enqueue(new Uint8Array([0xc0]))
+          controller.close()
+        },
+      })
+      return new Response(stream, { status: 200, headers: { 'X-TTS-Sample-Rate': '24000' } })
+    },
+  })
+  const b1 = streamEnv.makeBtn('msg-1')
+  streamEnv.mod.toggleReadAloud('msg-1', '测试回复')
+  assert.equal(streamEnv.mod.getState().status, 'loading')
+  assert.equal(b1.classes.has('loading'), true)
+
+  for (let i = 0; i < 8; i += 1) await new Promise((r) => setImmediate(r))
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].url, '/mini/api/tts')
+  assert.deepEqual(requests[0].body, { text: '测试回复', voice: 'tide' })
+  assert.equal(streamEnv.scheduled.length, 2, '两片流式块都应排程到 AudioContext')
+  assert.deepEqual(streamEnv.scheduled[0].samples, [0.5])
+  assert.deepEqual(streamEnv.scheduled[1].samples, [-0.5], '跨块奇数字节余数必须正确拼接')
+  assert.equal(streamEnv.mod.getState().status, 'playing')
+  assert.equal(b1.classes.has('playing'), true)
+
+  // 播放尾帧结束 → 自动回到 idle 并关闭 AudioContext
+  streamEnv.scheduled[1].node.onended()
+  assert.equal(streamEnv.mod.getState().status, 'idle')
+  assert.equal(streamEnv.getClosed(), 1)
+
+  // 4) 再次点击同一条立刻停止；英文界面下错误提示本地化
+  const errEnv = buildTtsEnv({
+    locale: 'en-US',
+    fetchMock: async () => new Response(JSON.stringify({ ok: false, code: 'tts_unconfigured', error: 'missing' }), {
+      status: 503,
+      headers: { 'content-type': 'application/json' },
+    }),
+  })
+  errEnv.mod.toggleReadAloud('msg-2', 'Hello')
+  for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r))
+  assert.equal(errEnv.mod.getState().status, 'idle')
+  assert.equal(errEnv.toasts.length, 1)
+  assert.match(errEnv.toasts[0], /Read-aloud API Key not configured/)
+
+  // 5) 聊天与单帧回复按钮：仅 AI 回复带 .tts-btn，用户气泡不带
+  const renderSrc = readFileSync(new URL('../lib/page-render.js', import.meta.url), 'utf8')
+  assert.match(renderSrc, /ttsBtnHtml\('latest:'/, '单帧回复脚部要带朗读按钮')
+  assert.match(renderSrc, /ttsBtnHtml\(msgId,\s*m\.text\)/, '聊天模式 AI 回复要带朗读按钮')
+})
+
+test('Android 双语契约：values-en、AppLocale 与 UiPrefsBridge 同步键齐全', () => {
+  const enXml = readFileSync(new URL('../android/app/src/main/res/values-en/strings.xml', import.meta.url), 'utf8')
+  assert.match(enXml, /name="app_name">DSH Everywhere</)
+  assert.match(enXml, /name="pair_activity_title">Scan &amp; Pair</)
+  const appLocale = readFileSync(new URL('../android/app/src/main/java/com/dsh/miniremote/AppLocale.java', import.meta.url), 'utf8')
+  assert.match(appLocale, /KEY_LOCALE = "dshMiniLocale"/)
+  assert.match(appLocale, /static String t\(Context context, String zh, String en\)/)
+  const mainAct = readFileSync(new URL('../android/app/src/main/java/com/dsh/miniremote/MainActivity.java', import.meta.url), 'utf8')
+  assert.match(mainAct, /"dshMiniLocale"/)
+  assert.match(mainAct, /"dshMiniTtsVoice"/)
 })

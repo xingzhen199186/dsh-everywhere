@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DSH Everywhere</string>
+    <string name="app_name_launcher">Everywhere</string>
+    <string name="pair_activity_title">Scan &amp; Pair</string>
+
+    <!-- Referenced only by bridge flavor manifest; standard does not declare accessibility service. -->
+    <string name="accessibility_service_label">DSH Phone Bridge (Experimental)</string>
+    <string name="accessibility_service_description">Assists your computer to observe and interact with chosen apps only during explicitly authorized tasks.</string>
+</resources>

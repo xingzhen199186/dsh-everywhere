@@ -135,7 +135,7 @@ public final class LineConfigActivity extends Activity {
         boolean current = getIntent().getBooleanExtra(EXTRA_CURRENT, false);
         titleView = new TextView(this);
         // 标题就是这条槽位的名字：未配置的槽位进来，也知道自己在配哪一条。
-        titleView.setText(Connections.labelOf(lineType));
+        titleView.setText(Connections.labelOf(this, lineType));
         titleView.setTextSize(22);
         titleView.setTextColor(0xFF1B2C49);
         titleView.setPadding(0, 0, 0, dp * 4);
@@ -145,17 +145,25 @@ public final class LineConfigActivity extends Activity {
         currentView.setTextSize(13);
         currentView.setTextColor(0xFF5A7290);
         if (adding) {
-            currentView.setText("还没配置：填电脑给的地址，或者扫二维码。");
+            currentView.setText(AppLocale.t(this,
+                    "还没配置：填电脑给的地址，或者扫二维码。",
+                    "Not configured yet: enter the PC URL or scan the QR code."));
         } else if (current) {
-            currentView.setText("当前地址：" + originalUrl + "（正在用）");
+            currentView.setText(AppLocale.t(this,
+                    "当前地址：" + originalUrl + "（正在用）",
+                    "Current URL: " + originalUrl + " (in use)"));
         } else {
-            currentView.setText("当前地址：" + originalUrl);
+            currentView.setText(AppLocale.t(this,
+                    "当前地址：" + originalUrl,
+                    "Current URL: " + originalUrl));
         }
         currentView.setPadding(0, 0, 0, dp * 14);
         card.addView(currentView);
 
         TextView addressLabel = new TextView(this);
-        addressLabel.setText(adding ? "地址" : "新地址");
+        addressLabel.setText(adding
+                ? AppLocale.t(this, "地址", "Address")
+                : AppLocale.t(this, "新地址", "New address"));
         addressLabel.setTextSize(13);
         addressLabel.setTextColor(0xFF5A7290);
         addressLabel.setPadding(0, 0, 0, dp * 6);
@@ -179,7 +187,7 @@ public final class LineConfigActivity extends Activity {
         card.addView(addressInput);
 
         saveButton = new Button(this);
-        saveButton.setText("保存");
+        saveButton.setText(AppLocale.t(this, "保存", "Save"));
         saveButton.setAllCaps(false);
         saveButton.setTextColor(Color.WHITE);
         saveButton.setTextSize(15);
@@ -193,7 +201,7 @@ public final class LineConfigActivity extends Activity {
         card.addView(saveButton, saveParams);
 
         scanButton = new Button(this);
-        scanButton.setText("拍摄扫码");
+        scanButton.setText(AppLocale.t(this, "拍摄扫码", "Scan QR code"));
         scanButton.setAllCaps(false);
         scanButton.setTextColor(0xFF3B6FC4);
         scanButton.setTextSize(15);
@@ -211,14 +219,16 @@ public final class LineConfigActivity extends Activity {
         String tailSlot = Connections.slotOf(lineType);
         if ("tailscale".equals(tailSlot) || "tailscale-https".equals(tailSlot)) {
             TextView tailLabel = new TextView(this);
-            tailLabel.setText("内置 Tailscale（不装 App 也能连）");
+            tailLabel.setText(AppLocale.t(this,
+                    "内置 Tailscale（不装 App 也能连）",
+                    "Built-in Tailscale (no extra app required)"));
             tailLabel.setTextSize(13);
             tailLabel.setTextColor(0xFF5A7290);
             tailLabel.setPadding(0, dp * 14, 0, dp * 6);
             card.addView(tailLabel);
 
             Button tailLogin = new Button(this);
-            tailLogin.setText("登录 Tailscale 账号");
+            tailLogin.setText(AppLocale.t(this, "登录 Tailscale 账号", "Sign in to Tailscale"));
             tailLogin.setAllCaps(false);
             tailLogin.setTextColor(0xFFFFFFFF);
             tailLogin.setTextSize(15);
@@ -256,7 +266,7 @@ public final class LineConfigActivity extends Activity {
             accountCard.addView(accountDetailView);
 
             signOutButton = new Button(this);
-            signOutButton.setText("退出登录");
+            signOutButton.setText(AppLocale.t(this, "退出登录", "Sign out"));
             signOutButton.setAllCaps(false);
             signOutButton.setTextColor(0xFFC0392B);
             signOutButton.setTextSize(14);
@@ -276,14 +286,16 @@ public final class LineConfigActivity extends Activity {
             });
 
             TextView tailOr = new TextView(this);
-            tailOr.setText("已经有一枚授权密钥的话，也可以直接粘在下面（老办法，不用登录）");
+            tailOr.setText(AppLocale.t(this,
+                    "已经有一枚授权密钥的话，也可以直接粘在下面（老办法，不用登录）",
+                    "Or paste an auth key below directly (no browser sign-in needed)"));
             tailOr.setTextSize(12);
             tailOr.setTextColor(0xFF8AA0BA);
             tailOr.setPadding(0, dp * 10, 0, dp * 4);
             card.addView(tailOr);
 
             tailKeyInput = new EditText(this);
-            tailKeyInput.setHint("tskey-auth-…（可选）");
+            tailKeyInput.setHint(AppLocale.t(this, "tskey-auth-…（可选）", "tskey-auth-... (optional)"));
             tailKeyInput.setHintTextColor(0xFF9AAEC6);
             tailKeyInput.setTextColor(0xFF1B2C49);
             tailKeyInput.setTextSize(14);
@@ -298,7 +310,7 @@ public final class LineConfigActivity extends Activity {
             card.addView(tailKeyInput);
 
             Button tailConnect = new Button(this);
-            tailConnect.setText("用内置连接这条线路");
+            tailConnect.setText(AppLocale.t(this, "用内置连接这条线路", "Connect with built-in Tailscale"));
             tailConnect.setAllCaps(false);
             tailConnect.setTextColor(0xFF3B6FC4);
             tailConnect.setTextSize(14);
@@ -319,13 +331,17 @@ public final class LineConfigActivity extends Activity {
         }
 
         TextView scanHint = new TextView(this);
-        scanHint.setText("扫电脑上的二维码：是地址就填进上面，是配对码就直接重新配对。");
+        scanHint.setText(AppLocale.t(this,
+                "扫电脑上的二维码：是地址就填进上面，是配对码就直接重新配对。",
+                "Scan a QR code from your PC: URLs fill the input above; pairing codes re-pair directly."));
         // 两条 Cloudflare 固定地址最常见的坏法是「进程还在、连接死了」，
         // 在电脑端把它关一次再打开就能恢复（2026-11-07 用户要求提醒）。
         String slot = Connections.slotOf(lineType);
         if ("public-relay".equals(slot) || "b-relay".equals(slot)) {
             TextView relayHint = new TextView(this);
-            relayHint.setText("一直连不上的话：到电脑端设置里把这条地址关一次、再打开，通常就好了。");
+            relayHint.setText(AppLocale.t(this,
+                    "一直连不上的话：到电脑端设置里把这条地址关一次、再打开，通常就好了。",
+                    "If it won't connect, toggle this fixed relay off and back on in PC Remote Settings."));
             relayHint.setTextSize(12);
             relayHint.setTextColor(0xFF5A7290);
             relayHint.setPadding(0, 0, 0, dp * 10);
@@ -337,7 +353,7 @@ public final class LineConfigActivity extends Activity {
         card.addView(scanHint);
 
         deleteButton = new Button(this);
-        deleteButton.setText("清空这条线路");
+        deleteButton.setText(AppLocale.t(this, "清空这条线路", "Clear this route"));
         deleteButton.setAllCaps(false);
         deleteButton.setTextColor(0xFFC0453F);
         deleteButton.setTextSize(14);
@@ -410,7 +426,7 @@ public final class LineConfigActivity extends Activity {
                             if (name.isEmpty()) {
                                 name = info.optString("loginName");
                             }
-                            accountNameView.setText(name.isEmpty() ? "已登录" : name);
+                            accountNameView.setText(name.isEmpty() ? AppLocale.t(LineConfigActivity.this, "已登录", "Signed in") : name);
                             StringBuilder detail = new StringBuilder();
                             String login = info.optString("loginName");
                             if (!login.isEmpty()) {
@@ -418,11 +434,11 @@ public final class LineConfigActivity extends Activity {
                             }
                             String tailnet = info.optString("tailnet");
                             if (!tailnet.isEmpty()) {
-                                detail.append(detail.length() > 0 ? "\n" : "").append("所属网络 ").append(tailnet);
+                                detail.append(detail.length() > 0 ? "\n" : "").append(AppLocale.t(LineConfigActivity.this, "所属网络 ", "Tailnet ")).append(tailnet);
                             }
                             String host = info.optString("hostName");
                             if (!host.isEmpty()) {
-                                detail.append(detail.length() > 0 ? "\n" : "").append("当前设备 ").append(host);
+                                detail.append(detail.length() > 0 ? "\n" : "").append(AppLocale.t(LineConfigActivity.this, "当前设备 ", "Device ")).append(host);
                             }
                             accountDetailView.setText(detail.toString());
                             accountCard.setVisibility(View.VISIBLE);
@@ -438,10 +454,10 @@ public final class LineConfigActivity extends Activity {
     /** 退出登录：确认一次，然后让内核登出、清掉本机密钥。 */
     private void confirmSignOut() {
         new AlertDialog.Builder(this)
-                .setTitle("退出登录？")
-                .setMessage("退出后这台手机需要重新登录才能用内置 Tailscale。别的线路不受影响。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("退出", new DialogInterface.OnClickListener() {
+                .setTitle(AppLocale.t(this, "退出登录？", "Sign out?"))
+                .setMessage(AppLocale.t(this, "退出后这台手机需要重新登录才能用内置 Tailscale。别的线路不受影响。", "After signing out, this phone must sign in again to use built-in Tailscale. Other routes are unaffected."))
+                .setNegativeButton(AppLocale.t(this, "取消", "Cancel"), null)
+                .setPositiveButton(AppLocale.t(this, "退出", "Sign out"), new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         doSignOut();
@@ -456,7 +472,7 @@ public final class LineConfigActivity extends Activity {
         }
         busy = true;
         signOutButton.setEnabled(false);
-        statusView.setText("正在退出登录……");
+        statusView.setText(AppLocale.t(this, "正在退出登录……", "Signing out..."));
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -491,11 +507,11 @@ public final class LineConfigActivity extends Activity {
         }
         final String next = addressInput.getText().toString().trim();
         if (next.isEmpty()) {
-            statusView.setText("先把地址填上。");
+            statusView.setText(AppLocale.t(this, "先把地址填上。", "Enter an address first."));
             return;
         }
         if (!adding && next.equals(originalUrl)) {
-            statusView.setText("地址没变，不用保存。");
+            statusView.setText(AppLocale.t(this, "地址没变，不用保存。", "Address unchanged."));
             return;
         }
         final AddressPool.Entry entry;
@@ -503,19 +519,19 @@ public final class LineConfigActivity extends Activity {
             entry = new AddressPool.Entry(next, adding ? Connections.inferType(next) : lineType);
         } catch (IllegalArgumentException e) {
             String reason = e.getMessage();
-            statusView.setText(reason == null ? "地址格式不对。" : reason);
+            statusView.setText(reason == null ? AppLocale.t(this, "地址格式不对。", "Invalid address format.") : reason);
             return;
         }
         for (AddressPool.Entry existing : credentials.addresses) {
             if (existing.baseUrl.equals(entry.baseUrl)
                     && (adding || !existing.baseUrl.equals(originalUrl))) {
-                statusView.setText("这条线路已经在列表里了。");
+                statusView.setText(AppLocale.t(this, "这条线路已经在列表里了。", "This route is already in the list."));
                 return;
             }
         }
         busy = true;
         saveButton.setEnabled(false);
-        statusView.setText(adding ? "正在添加……" : "正在保存……");
+        statusView.setText(adding ? AppLocale.t(this, "正在添加……", "Adding...") : AppLocale.t(this, "正在保存……", "Saving..."));
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -536,14 +552,17 @@ public final class LineConfigActivity extends Activity {
                         credentials.deviceId, credentials.deviceSecret, nextAddresses,
                         credentials.keyId, credentials.keyFp);
                 String message;
+                boolean saved = false;
                 try {
                     store.save(updated);
                     credentials = updated;
-                    message = adding ? "已添加。" : "已保存。";
+                    message = adding ? AppLocale.t(LineConfigActivity.this, "已添加。", "Added.") : AppLocale.t(LineConfigActivity.this, "已保存。", "Saved.");
+                    saved = true;
                 } catch (GeneralSecurityException | IOException e) {
-                    message = "保存失败，请重试。";
+                    message = AppLocale.t(LineConfigActivity.this, "保存失败，请重试。", "Save failed. Please retry.");
                 }
                 final String resultMessage = message;
+                final boolean didSave = saved;
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -553,7 +572,7 @@ public final class LineConfigActivity extends Activity {
                         busy = false;
                         saveButton.setEnabled(true);
                         statusView.setText(resultMessage);
-                        if (resultMessage.startsWith("已")) {
+                        if (didSave) {
                             // 改完地址后回到主界面要重新探测；这里直接关掉，让 MainActivity onResume 走重连。
                             setResult(RESULT_OK);
                             finish();
@@ -570,17 +589,17 @@ public final class LineConfigActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("清空这条线路？")
-                .setMessage(originalUrl + "\n\n清空后它回到「未配置」，你可以随时重新填地址或扫码；电脑那边不受影响。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("清空", (dialog, which) -> removeLine())
+                .setTitle(AppLocale.t(this, "清空这条线路？", "Clear this route?"))
+                .setMessage(originalUrl + AppLocale.t(this, "\n\n清空后它回到「未配置」，你可以随时重新填地址或扫码；电脑那边不受影响。", "\n\nIt will revert to Not Configured. You can re-enter an address or scan again anytime; your PC is unaffected."))
+                .setNegativeButton(AppLocale.t(this, "取消", "Cancel"), null)
+                .setPositiveButton(AppLocale.t(this, "清空", "Clear"), (dialog, which) -> removeLine())
                 .show();
     }
 
     private void removeLine() {
         busy = true;
         deleteButton.setEnabled(false);
-        statusView.setText("正在清空……");
+        statusView.setText(AppLocale.t(this, "正在清空……", "Clearing..."));
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -593,7 +612,7 @@ public final class LineConfigActivity extends Activity {
                 String message;
                 boolean ok = false;
                 if (nextAddresses.isEmpty()) {
-                    message = "至少要留一条线路，先配好别的一条再清空这条。";
+                    message = AppLocale.t(LineConfigActivity.this, "至少要留一条线路，先配好别的一条再清空这条。", "Keep at least one route. Configure another route before clearing this one.");
                 } else {
                     try {
                         PairingStore.Credentials updated = new PairingStore.Credentials(
@@ -604,10 +623,10 @@ public final class LineConfigActivity extends Activity {
                         if (originalUrl.equals(Connections.preferred(LineConfigActivity.this))) {
                             Connections.setPreferred(LineConfigActivity.this, null);
                         }
-                        message = "已清空。";
+                        message = AppLocale.t(LineConfigActivity.this, "已清空。", "Cleared.");
                         ok = true;
                     } catch (GeneralSecurityException | IOException e) {
-                        message = "清空失败，请重试。";
+                        message = AppLocale.t(LineConfigActivity.this, "清空失败，请重试。", "Failed to clear. Please retry.");
                     }
                 }
                 final String resultMessage = message;
@@ -644,18 +663,18 @@ public final class LineConfigActivity extends Activity {
         }
         String key = tailKeyInput == null ? "" : tailKeyInput.getText().toString().trim();
         if (key.isEmpty()) {
-            statusView.setText("先把授权密钥填上。");
+            statusView.setText(AppLocale.t(this, "先把授权密钥填上。", "Enter the auth key first."));
             return;
         }
         if (originalUrl == null || originalUrl.isEmpty()) {
-            statusView.setText("这条线路还没有地址：先在上面填 tailnet 地址并保存。");
+            statusView.setText(AppLocale.t(this, "这条线路还没有地址：先在上面填 tailnet 地址并保存。", "No address yet: enter and save the tailnet address above first."));
             return;
         }
         TailNet.setAuthKey(this, key);
         busy = true;
         saveButton.setEnabled(false);
         scanButton.setEnabled(false);
-        statusView.setText("正在启动内置 Tailscale……第一次要十几秒。");
+        statusView.setText(AppLocale.t(this, "正在启动内置 Tailscale……第一次要十几秒。", "Starting built-in Tailscale... first run takes ~15s."));
         final String targetUrl = originalUrl;
         new Thread(new Runnable() {
             @Override
@@ -671,7 +690,7 @@ public final class LineConfigActivity extends Activity {
                         saveButton.setEnabled(true);
                         scanButton.setEnabled(true);
                         if (failure != null) {
-                            statusView.setText("没连上：" + failure);
+                            statusView.setText(AppLocale.t(LineConfigActivity.this, "没连上：", "Connection failed: ") + failure);
                             return;
                         }
                         // 记住它，下次启动直接走内置连接。
@@ -693,7 +712,7 @@ public final class LineConfigActivity extends Activity {
         }
         IntentIntegrator integrator = new IntentIntegrator(this);
         integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE);
-        integrator.setPrompt("对准电脑上的二维码");
+        integrator.setPrompt(AppLocale.t(this, "对准电脑上的二维码", "Point at the QR code on your PC"));
         integrator.setBeepEnabled(false);
         integrator.setOrientationLocked(false);
         integrator.initiateScan();
@@ -723,9 +742,9 @@ public final class LineConfigActivity extends Activity {
         try {
             new AddressPool.Entry(text, lineType);
             addressInput.setText(text);
-            statusView.setText("已扫到地址，确认后点「保存地址」。");
+            statusView.setText(AppLocale.t(this, "已扫到地址，确认后点「保存地址」。", "Address scanned. Tap \"Save address\" to confirm."));
         } catch (IllegalArgumentException e) {
-            statusView.setText("扫到的内容不是地址也不是配对码：" + text);
+            statusView.setText(AppLocale.t(this, "扫到的内容不是地址也不是配对码：", "Scanned content is neither an address nor a pairing code: ") + text);
         }
     }
 
@@ -741,13 +760,13 @@ public final class LineConfigActivity extends Activity {
             return;
         }
         if (originalUrl == null || originalUrl.isEmpty()) {
-            statusView.setText("这条线路还没有地址：先在上面填 tailnet 地址并保存。");
+            statusView.setText(AppLocale.t(this, "这条线路还没有地址：先在上面填 tailnet 地址并保存。", "No address yet: enter and save the tailnet address above first."));
             return;
         }
         busy = true;
         saveButton.setEnabled(false);
         scanButton.setEnabled(false);
-        statusView.setText("正在准备登录……");
+        statusView.setText(AppLocale.t(this, "正在准备登录……", "Preparing sign-in..."));
         final String targetUrl = originalUrl;
         new Thread(new Runnable() {
             @Override
@@ -763,7 +782,7 @@ public final class LineConfigActivity extends Activity {
                             busy = false;
                             saveButton.setEnabled(true);
                             scanButton.setEnabled(true);
-                            statusView.setText("登录没起来：" + failure);
+                            statusView.setText(AppLocale.t(LineConfigActivity.this, "登录没起来：", "Could not start sign-in: ") + failure);
                             return;
                         }
                         String url = TailNet.pendingLoginUrl();
@@ -774,7 +793,7 @@ public final class LineConfigActivity extends Activity {
                         }
                         openDefaultBrowser(url);
                         // 链接也摆出来：手机上转圈时，把这条拿到电脑上打开一样能完成授权。
-                        statusView.setText("登录完成后会自动连上。\n\n登录链接（也可以在电脑上打开）：\n" + url);
+                        statusView.setText(AppLocale.t(LineConfigActivity.this, "登录完成后会自动连上。\n\n登录链接（也可以在电脑上打开）：\n", "Will connect automatically after sign-in.\n\nSign-in link (can also open on PC):\n") + url);
                         waitLoginInBackground(targetUrl);
                     }
                 });
@@ -793,7 +812,7 @@ public final class LineConfigActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
         } catch (Exception e) {
-            statusView.setText("打不开浏览器，把这条网址复制到浏览器里：\n" + url);
+            statusView.setText(AppLocale.t(this, "打不开浏览器，把这条网址复制到浏览器里：\n", "Could not open browser. Copy this URL to your browser:\n") + url);
         }
     }
 
@@ -812,7 +831,7 @@ public final class LineConfigActivity extends Activity {
                             busy = false;
                             saveButton.setEnabled(true);
                             scanButton.setEnabled(true);
-                            statusView.setText("还没登录成功：" + failure + "。登录完再点一次也可以。");
+                            statusView.setText(AppLocale.t(LineConfigActivity.this, "还没登录成功：", "Sign-in incomplete: ") + failure + AppLocale.t(LineConfigActivity.this, "。登录完再点一次也可以。", ". Tap again after signing in."));
                             return;
                         }
                         finishConnected(targetUrl);
@@ -856,13 +875,13 @@ public final class LineConfigActivity extends Activity {
             return false;
         }
         if (addr.isEmpty() || key.isEmpty()) {
-            statusView.setText("这个接入码不完整，回电脑上重新生成一个。");
+            statusView.setText(AppLocale.t(this, "这个接入码不完整，回电脑上重新生成一个。", "This access code is incomplete. Generate a new one on your PC."));
             return true;
         }
         try {
             new AddressPool.Entry(addr, lineType);
         } catch (IllegalArgumentException e) {
-            statusView.setText("接入码里的地址不对：" + addr);
+            statusView.setText(AppLocale.t(this, "接入码里的地址不对：", "Invalid address in access code: ") + addr);
             return true;
         }
         addressInput.setText(addr);
@@ -870,7 +889,7 @@ public final class LineConfigActivity extends Activity {
             tailKeyInput.setText(key);
         }
         TailNet.setAuthKey(this, key);
-        statusView.setText("扫到了接入码，正在连接……");
+        statusView.setText(AppLocale.t(this, "扫到了接入码，正在连接……", "Access code scanned. Connecting..."));
         connectBuiltIn();
         return true;
     }
@@ -883,7 +902,7 @@ public final class LineConfigActivity extends Activity {
         busy = true;
         saveButton.setEnabled(false);
         scanButton.setEnabled(false);
-        statusView.setText("正在向电脑交换设备凭据……");
+        statusView.setText(AppLocale.t(this, "正在向电脑交换设备凭据……", "Exchanging device credentials with PC..."));
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -895,24 +914,24 @@ public final class LineConfigActivity extends Activity {
                     Net.Response response = Net.postJson(
                             pairLink.baseUrl + "/mini/api/native-pair", request, null);
                     if (response.status == 404 || response.status == 405 || response.status == 501) {
-                        message = "服务端还没升级，无法使用原生配对。请先升级电脑端 DSH。";
+                        message = AppLocale.t(LineConfigActivity.this, "服务端还没升级，无法使用原生配对。请先升级电脑端 DSH。", "Server does not support native pairing yet. Upgrade DSH on your PC.");
                     } else if (!response.isSuccess()) {
                         message = response.status == 410
-                                ? "配对链接已过期，请回电脑重新生成。" : response.chineseError();
+                                ? AppLocale.t(LineConfigActivity.this, "配对链接已过期，请回电脑重新生成。", "Pairing link expired. Generate a new one on your PC.") : response.chineseError();
                     } else {
                         paired = PairingStore.Credentials.fromJson(response.body);
                         store.save(paired);
-                        message = "重新配对成功。";
+                        message = AppLocale.t(LineConfigActivity.this, "重新配对成功。", "Re-paired successfully.");
                     }
                 } catch (IOException e) {
                     message = e.getMessage();
                 } catch (GeneralSecurityException e) {
-                    message = "无法把设备凭据安全保存到本机，请检查系统锁屏设置后重试。";
+                    message = AppLocale.t(LineConfigActivity.this, "无法把设备凭据安全保存到本机，请检查系统锁屏设置后重试。", "Failed to save credentials securely. Check device lock settings and retry.");
                 } catch (RuntimeException e) {
-                    message = "配对响应无法处理，请确认电脑端已经升级。";
+                    message = AppLocale.t(LineConfigActivity.this, "配对响应无法处理，请确认电脑端已经升级。", "Could not parse pairing response. Make sure PC DSH is up to date.");
                 }
                 final PairingStore.Credentials result = paired;
-                final String resultMessage = message == null ? "重新配对失败，请重试。" : message;
+                final String resultMessage = message == null ? AppLocale.t(LineConfigActivity.this, "重新配对失败，请重试。", "Re-pairing failed. Please retry.") : message;
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {

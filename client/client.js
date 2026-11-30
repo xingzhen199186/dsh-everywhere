@@ -51,6 +51,132 @@ window.__ModuleLoader__.load({
     var AI_SETUP_PROMPT = '请使用 dsh-everywhere-setup 技能，帮我配置手机遥控。先问我在什么场景用，一次只问一个问题，不要一次把所有方案都列出来。';
     var SERVE_PATH = '/mini-remote/serve';
     var FEISHU_PATH = '/mini-remote/feishu';
+    var TTS_PATH = '/mini-remote/tts';
+    var TTS_VERIFY_PATH = '/mini-remote/tts/verify';
+
+    // ---------------- 桌面端中英双语（zh-CN / en-US） ----------------
+    var CLIENT_LOCALE_KEY = 'dshMiniLocale';
+    var CLIENT_I18N = {
+      'zh-CN': {
+        settingsTitle: '遥控设置',
+        remoteWindowTitle: '远程窗口',
+        topSub: '手机扫码即可连接，密码已编入二维码。',
+        topWarn: '本页包含连接密码，请勿截图或转发。',
+        aiSetupBtn: '让 AI 带我配置',
+        aiSetupCopied: '提示词已复制；打开一个新会话粘贴即可。',
+        aiSetupHint: '会打开新会话并填好提示词，按发送即可。',
+        loadingPairing: '正在读取配对信息…',
+        expand: '展开', collapse: '收起', expandPrefix: '展开：', collapsePrefix: '收起：',
+        groupMobile: '手机连接', groupMobileSub: '二维码、连接地址与密码始终显示。',
+        groupExternal: '连接与固定地址', groupExternalSub: '公网隧道、A/B 固定地址、自建中继，以及 Tailscale HTTPS。',
+        groupComputers: '电脑与设备', groupComputersSub: '允许哪些电脑连接、已登记的设备，以及你能连的电脑。',
+        groupAgent: 'A/B 端协作', groupAgentSub: '作为 A 端配对、作为 B 端执行，以及 B 项目文件。',
+        groupFeishu: '通知与集成', groupFeishuSub: '飞书长连接、应用凭据与来源名单，以及语音朗读（DeepSeek TTS）。',
+        groupSoul: '移魂大法', groupSoulSub: '把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。',
+        groupDiagnostics: '诊断与高级', groupDiagnosticsSub: '版本、进程、接口、服务与最近错误。',
+        subTailscale: 'Tailscale 提示', subTunnel: '公网访问', subManualUrl: '手动公网地址',
+        connMethods: '连接方式',
+        subBRelay: '专属固定地址', subSelfRelay: '自建中继（单用户）', subMultiRelay: '自建多用户中继', subServe: 'Tailscale HTTPS',
+        pwdTitle: '密码', pwdDesc: '当前连接密码，扫码时自动携带；也可在此查看或更换。',
+        show: '显示', hide: '藏起来', copyPwd: '复制密码', copyAddr: '复制地址', copied: '已复制',
+        pwdChangeHint: '换一个自己记得住的（至少 12 位）：', pwdPlaceholder: '想一个自己记得住的',
+        saving: '保存中…', save: '保存',
+        qrFallback: '二维码没画出来，用右边的链接也能进。',
+        ttsTitle: '语音朗读（DeepSeek TTS）',
+        ttsDesc: '使用 DeepSeek 流式语音接口（/v1/tools/tts）朗读手机端 AI 回复。API Key 仅保存在本机，不下发到手机，不读取 DSH 宿主凭据；调用会产生对应账户费用。',
+        ttsStatusOn: '已配置 API Key', ttsStatusOff: '未配置（手机端点击朗读将提示先在此填写）',
+        ttsKeyLabel: 'DeepSeek API Key',
+        ttsKeyPlaceholderSet: '已保存（留空保持不变）', ttsKeyPlaceholderEmpty: '粘贴 sk-... 格式的 DeepSeek API Key',
+        ttsOriginLabel: 'API 地址（可选，默认官方地址）', ttsOriginPlaceholder: 'https://api.deepseek.com',
+        ttsVoiceLabel: '默认朗读音色', ttsVoiceStella: '海星（女声）', ttsVoiceTide: '暗潮（男声）',
+        ttsVerify: '验证 Key', ttsVerifying: '验证中…', ttsVerifyOk: 'API Key 有效，手机端可直接朗读回复。',
+        ttsClear: '清除 Key', ttsSaved: '已保存语音朗读配置。', ttsCleared: '已清除 API Key。',
+        remoteLoading: '正在读取「其他电脑」名单…',
+        remoteEmpty: '还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。',
+        remoteHead: '其他电脑', remoteSub: '点一台，就把它的界面显示在这儿。',
+        remoteUnnamed: '（这台电脑没有名字）', remoteLastOk: '最近成功 {time}', remoteLastOkNone: '最近成功 还没有记录',
+        remoteTicketing: '取票中…', remoteConnectErr: '连不上「{name}」', remoteOtherPc: '那台电脑',
+        retry: '再试一次', reloadList: '重新读一遍', backToList: '← 返回列表',
+      },
+      'en-US': {
+        settingsTitle: 'Remote Settings',
+        remoteWindowTitle: 'Remote Window',
+        topSub: 'Scan with your phone to connect — the access token is embedded in the QR code.',
+        topWarn: 'This page contains access credentials. Do not screenshot or share it.',
+        aiSetupBtn: 'Guided AI Setup',
+        aiSetupCopied: 'Prompt copied. Paste it into a new chat to start.',
+        aiSetupHint: 'Opens a new chat with the setup prompt filled in — press Send to begin.',
+        loadingPairing: 'Loading pairing info...',
+        expand: 'Expand', collapse: 'Collapse', expandPrefix: 'Expand: ', collapsePrefix: 'Collapse: ',
+        groupMobile: 'Mobile Connection', groupMobileSub: 'QR codes, URLs, and access token are always visible.',
+        groupExternal: 'Tunnels & Fixed URLs', groupExternalSub: 'Cloudflare tunnels, fixed addresses, self-hosted relays, and Tailscale HTTPS.',
+        groupComputers: 'Computers & Devices', groupComputersSub: 'Allow other computers, paired devices, and remote computers you can open.',
+        groupAgent: 'A/B Collaboration', groupAgentSub: 'Pair as host A, connect as worker B, and manage B projects.',
+        groupFeishu: 'Notifications & Integrations', groupFeishuSub: 'Feishu/Lark bot integration and Read Aloud (DeepSeek TTS).',
+        groupSoul: 'Soul Migration', groupSoulSub: 'Pack and transfer your DSH setup to another PC: plugins, config, chats, and attachments.',
+        groupDiagnostics: 'Diagnostics & Advanced', groupDiagnosticsSub: 'Version, process status, routes, services, and recent errors.',
+        subTailscale: 'Tailscale Tips', subTunnel: 'Public Tunnel', subManualUrl: 'Manual Public URL',
+        connMethods: 'Connection Methods',
+        subBRelay: 'Dedicated Fixed URL', subSelfRelay: 'Self-hosted Relay', subMultiRelay: 'Multi-user Relay', subServe: 'Tailscale HTTPS',
+        pwdTitle: 'Access Token', pwdDesc: 'Embedded automatically when scanning QR codes; view or change it here.',
+        show: 'Show', hide: 'Hide', copyPwd: 'Copy token', copyAddr: 'Copy URL', copied: 'Copied',
+        pwdChangeHint: 'Set a custom token (at least 12 characters):', pwdPlaceholder: 'Enter a custom token',
+        saving: 'Saving...', save: 'Save',
+        qrFallback: 'QR code unavailable — copy the link on the right instead.',
+        ttsTitle: 'Read Aloud (DeepSeek TTS)',
+        ttsDesc: 'Stream AI replies using DeepSeek TTS (/v1/tools/tts). Your API Key stays on this PC only (never sent to mobile or read from DSH host credentials) and bills your DeepSeek API account.',
+        ttsStatusOn: 'API Key configured', ttsStatusOff: 'Not configured (mobile Read Aloud will prompt you to set a key here)',
+        ttsKeyLabel: 'DeepSeek API Key',
+        ttsKeyPlaceholderSet: 'Saved (leave blank to keep current key)', ttsKeyPlaceholderEmpty: 'Paste DeepSeek API Key (sk-...)',
+        ttsOriginLabel: 'API Origin (optional, defaults to official endpoint)', ttsOriginPlaceholder: 'https://api.deepseek.com',
+        ttsVoiceLabel: 'Default voice', ttsVoiceStella: 'Stella (female)', ttsVoiceTide: 'Tide (male)',
+        ttsVerify: 'Verify Key', ttsVerifying: 'Verifying...', ttsVerifyOk: 'API Key is valid. Read Aloud is ready on mobile.',
+        ttsClear: 'Clear Key', ttsSaved: 'Read Aloud settings saved.', ttsCleared: 'API Key cleared.',
+        remoteLoading: 'Loading remote computers...',
+        remoteEmpty: 'No remote computers added yet. Add one under Settings → Remote Settings → Computers & Devices.',
+        remoteHead: 'Other Computers', remoteSub: 'Click a computer to open its full DSH interface here.',
+        remoteUnnamed: '(Unnamed computer)', remoteLastOk: 'Last connected {time}', remoteLastOkNone: 'Never connected',
+        remoteTicketing: 'Requesting ticket...', remoteConnectErr: 'Unable to connect to "{name}"', remoteOtherPc: 'remote computer',
+        retry: 'Retry', reloadList: 'Reload', backToList: '← Back to list',
+      },
+    };
+    var clientLocaleCache = null;
+    function getClientLocale() {
+      if (clientLocaleCache === 'zh-CN' || clientLocaleCache === 'en-US') return clientLocaleCache;
+      try {
+        var saved = typeof localStorage !== 'undefined' && localStorage.getItem(CLIENT_LOCALE_KEY);
+        if (saved === 'en-US' || saved === 'zh-CN') {
+          clientLocaleCache = saved;
+          return saved;
+        }
+      } catch (err) { /* ignore */ }
+      return 'zh-CN';
+    }
+    function setClientLocale(next) {
+      var loc = next === 'en-US' ? 'en-US' : 'zh-CN';
+      clientLocaleCache = loc;
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(CLIENT_LOCALE_KEY, loc);
+      } catch (err) { /* ignore */ }
+      return loc;
+    }
+    function resetClientLocale() {
+      clientLocaleCache = null;
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.removeItem(CLIENT_LOCALE_KEY);
+      } catch (err) { /* ignore */ }
+    }
+    function ct(key, fallback, params) {
+      var loc = getClientLocale();
+      var table = CLIENT_I18N[loc] || CLIENT_I18N['zh-CN'];
+      var tpl = (table && Object.prototype.hasOwnProperty.call(table, key))
+        ? table[key]
+        : (CLIENT_I18N['zh-CN'][key] || fallback || key);
+      if (!params) return tpl;
+      return String(tpl).replace(/\{(\w+)\}/g, function (ph, name) {
+        return (typeof params[name] === 'string' || typeof params[name] === 'number') ? String(params[name]) : ph;
+      });
+    }
     // **这里原来有一条本机取票的地址常量**：面板点开时拿它去换一张「本机电脑端界面」的票。
     // 2026-10-17 退休了——那段道理写在 `MiniRemotePanel` 的注释里。宿主侧那条路由一个字没动
     // （还在 lib/index.js 上，跨机那条路复用的取票/嵌框/过门也照旧），只是界面上没人走它了。
@@ -659,6 +785,25 @@ window.__ModuleLoader__.load({
       var feishuGroupState = useState(false);
       var feishuGroupOpen = feishuGroupState[0];
       var setFeishuGroupOpen = feishuGroupState[1];
+      var localeState = useState(function () { return getClientLocale(); });
+      var locale = localeState[0];
+      var setLocaleState = localeState[1];
+      var switchLocale = function (next) {
+        var loc = setClientLocale(next);
+        setLocaleState(loc);
+      };
+      var ttsDraftState = useState({ apiKey: '', apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' });
+      var ttsDraft = ttsDraftState[0];
+      var setTtsDraft = ttsDraftState[1];
+      var ttsBusyState = useState(false);
+      var ttsBusy = ttsBusyState[0];
+      var setTtsBusy = ttsBusyState[1];
+      var ttsErrorState = useState(null);
+      var ttsError = ttsErrorState[0];
+      var setTtsError = ttsErrorState[1];
+      var ttsNoteState = useState(null);
+      var ttsNote = ttsNoteState[0];
+      var setTtsNote = ttsNoteState[1];
       var diagnosticsGroupState = useState(false);
       var diagnosticsGroupOpen = diagnosticsGroupState[0];
       var setDiagnosticsGroupOpen = diagnosticsGroupState[1];
@@ -1070,6 +1215,19 @@ window.__ModuleLoader__.load({
           chatIds: typeof f.chatIds === 'string' ? f.chatIds : '',
         });
       }, [info, feishuDraft]);
+
+      var ttsInitRef = useRef(false);
+      useEffect(function () {
+        if (ttsInitRef.current) return;
+        var tInfo = info && info.tts;
+        if (!tInfo) return;
+        ttsInitRef.current = true;
+        setTtsDraft({
+          apiKey: '',
+          apiOrigin: typeof tInfo.apiOrigin === 'string' && tInfo.apiOrigin ? tInfo.apiOrigin : 'https://api.deepseek.com',
+          defaultVoice: tInfo.defaultVoice === 'tide' ? 'tide' : 'stella',
+        });
+      }, [info]);
 
       // 自建中继的草稿只在第一次拿到服务端状态时填一次；之后以用户在这一页
       // 改的为准，后台刷新不能把他的输入抹掉。token 永远是空的。
@@ -2455,6 +2613,77 @@ window.__ModuleLoader__.load({
           .then(function () { setBusy(false); });
       };
 
+      var saveTts = function (opts) {
+        if (ttsBusy) return;
+        var clearApiKey = Boolean(opts && opts.clearApiKey);
+        setTtsBusy(true);
+        setTtsError(null);
+        setTtsNote(null);
+        var body = {
+          apiOrigin: ttsDraft.apiOrigin,
+          defaultVoice: ttsDraft.defaultVoice,
+        };
+        if (clearApiKey) body.clearApiKey = true;
+        else if (ttsDraft.apiKey) body.apiKey = ttsDraft.apiKey;
+        fetch(TTS_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+          .then(function (res) {
+            return res.json().then(
+              function (b) { return { status: res.status, body: b }; },
+              function () { return { status: res.status, body: null }; },
+            );
+          })
+          .then(function (r) {
+            var b = (r.body && typeof r.body === 'object') ? r.body : null;
+            if (!b || (r.status >= 400 && b.ok === false)) {
+              setTtsError((b && b.error) || ('HTTP ' + r.status));
+              return;
+            }
+            setInfo(b);
+            setTtsDraft(function (d) { return Object.assign({}, d, { apiKey: '' }); });
+            setTtsNote(clearApiKey ? ct('ttsCleared', '已清除 API Key。') : ct('ttsSaved', '已保存语音朗读配置。'));
+          })
+          .catch(function (err) {
+            setTtsError((err && err.message) || String(err));
+          })
+          .then(function () { setTtsBusy(false); });
+      };
+
+      var verifyTts = function () {
+        if (ttsBusy) return;
+        setTtsBusy(true);
+        setTtsError(null);
+        setTtsNote(null);
+        var body = { apiOrigin: ttsDraft.apiOrigin };
+        if (ttsDraft.apiKey) body.apiKey = ttsDraft.apiKey;
+        fetch(TTS_VERIFY_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+          .then(function (res) {
+            return res.json().then(
+              function (b) { return { status: res.status, body: b }; },
+              function () { return { status: res.status, body: null }; },
+            );
+          })
+          .then(function (r) {
+            var b = (r.body && typeof r.body === 'object') ? r.body : null;
+            if (!b || b.ok !== true) {
+              setTtsError((b && b.error) || ('HTTP ' + r.status));
+              return;
+            }
+            setTtsNote(ct('ttsVerifyOk', 'API Key 有效，手机端可直接朗读回复。'));
+          })
+          .catch(function (err) {
+            setTtsError((err && err.message) || String(err));
+          })
+          .then(function () { setTtsBusy(false); });
+      };
+
       var saveManualPublicUrl = function (value) {
         if (manualBusy) return;
         setManualBusy(true);
@@ -2495,19 +2724,35 @@ window.__ModuleLoader__.load({
       };
 
       return h('div', { style: styles.card },
-        h('div', { style: styles.title }, '遥控设置'),
-        h('div', { style: styles.muted }, '手机扫码即可连接，密码已编入二维码。'),
-        h('div', { style: styles.warn }, '本页包含连接密码，请勿截图或转发。'),
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
+          h('div', { style: styles.title }, ct('settingsTitle', '遥控设置')),
+          h('div', { style: { display: 'inline-flex', gap: 4 }, role: 'group', 'aria-label': 'Language' },
+            h('button', {
+              type: 'button',
+              'data-locale-btn': 'zh-CN',
+              style: locale === 'zh-CN' ? styles.btnPrimary : styles.btn,
+              onClick: function () { switchLocale('zh-CN'); },
+            }, '中文'),
+            h('button', {
+              type: 'button',
+              'data-locale-btn': 'en-US',
+              style: locale === 'en-US' ? styles.btnPrimary : styles.btn,
+              onClick: function () { switchLocale('en-US'); },
+            }, 'English'),
+          ),
+        ),
+        h('div', { style: styles.muted }, ct('topSub', '手机扫码即可连接，密码已编入二维码。')),
+        h('div', { style: styles.warn }, ct('topWarn', '本页包含连接密码，请勿截图或转发。')),
         h('div', { style: { marginTop: 10 } },
           h('button', {
             type: 'button',
             style: styles.btnPrimary,
             onClick: startAiSetup,
-          }, '让 AI 带我配置'),
+          }, ct('aiSetupBtn', '让 AI 带我配置')),
           h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) },
             copied === AI_SETUP_PROMPT
-              ? '提示词已复制；打开一个新会话粘贴即可。'
-              : '会打开新会话并填好提示词，按发送即可。'),
+              ? ct('aiSetupCopied', '提示词已复制；打开一个新会话粘贴即可。')
+              : ct('aiSetupHint', '会打开新会话并填好提示词，按发送即可。')),
         ),
         content(info, failure, copied, copy, busy, toggleTunnel, {
           showPwd: showPwd,
@@ -2760,13 +3005,22 @@ window.__ModuleLoader__.load({
           result: tailnetResult,
           error: tailnetError,
           generate: generateTailnetCode,
+        }, {
+          draft: ttsDraft,
+          setDraft: setTtsDraft,
+          busy: ttsBusy,
+          error: ttsError,
+          note: ttsNote,
+          save: function () { saveTts(); },
+          clear: function () { saveTts({ clearApiKey: true }); },
+          verify: verifyTts,
         }),
       );
     }
 
-    function content(info, failure, copied, copy, busy, toggle, pwd, serve, feishu, dev, remote, agent, bAgent, bProject, rmt, self, groups, relay, named, manual, aRelay, bRelay, multiRelay, tailnet) {
+    function content(info, failure, copied, copy, busy, toggle, pwd, serve, feishu, dev, remote, agent, bAgent, bProject, rmt, self, groups, relay, named, manual, aRelay, bRelay, multiRelay, tailnet, tts) {
       if (failure) return h('div', { style: styles.error }, failure);
-      if (!info) return h('div', { style: styles.loading }, '正在读取配对信息…');
+      if (!info) return h('div', { style: styles.loading }, ct('loadingPairing', '正在读取配对信息…'));
 
       var mobile = [];
       var external = [];
@@ -2796,7 +3050,7 @@ window.__ModuleLoader__.load({
         if (!entries.length) {
           mobile.push(h('div', { key: 'none', style: styles.muted }, '这台电脑暂时没有手机能连上的地址。'));
         } else {
-          mobile.push(h('div', { key: 'conn', style: Object.assign({}, styles.entryTitle, { marginTop: 24 }) }, '连接方式'));
+          mobile.push(h('div', { key: 'conn', style: Object.assign({}, styles.entryTitle, { marginTop: 24 }) }, ct('connMethods', '连接方式')));
           for (var i = 0; i < entries.length; i += 1) mobile.push(entryBlock(entries[i], i, copied, copy));
         }
         // 密码紧跟在那几条二维码后面：它是这些链接背后的钥匙，放在一起才讲得通。
@@ -2806,10 +3060,10 @@ window.__ModuleLoader__.load({
       // Tailscale 那一行：**没探到的时候也要出现**。原来它是直接不显示的，
       // 用户看到的不是「你没有 Tailscale」，而是「这里什么都没有」——他不知道
       // 自己缺了什么，也就不会去装。而他恰恰是最需要这条路的人。
-      if (info.tailscale) external.push(collapsibleSub('tailscale', 'Tailscale 提示', groups.externalSubs.tailscale, groups.toggleExternalSub, tailscaleBlock(info.tailscale)));
+      if (info.tailscale) external.push(collapsibleSub('tailscale', ct('subTailscale', 'Tailscale 提示'), groups.externalSubs.tailscale, groups.toggleExternalSub, tailscaleBlock(info.tailscale)));
       // 出错时也要把开关露出来：不然「隧道起不来」会让整个面板变成一条报错，
       // 用户连关掉它的地方都找不到。
-      if (info.tunnel) external.push(collapsibleSub('tunnel', '公网访问', groups.externalSubs.tunnel, groups.toggleExternalSub, tunnelBlock(info.tunnel, busy, toggle, {
+      if (info.tunnel) external.push(collapsibleSub('tunnel', ct('subTunnel', '公网访问'), groups.externalSubs.tunnel, groups.toggleExternalSub, tunnelBlock(info.tunnel, busy, toggle, {
         token: named.token,
         publicUrl: named.publicUrl,
         setToken: named.setToken,
@@ -2822,10 +3076,10 @@ window.__ModuleLoader__.load({
         },
         stop: function () { toggle(false, { mode: 'named' }); },
       }, relayUi, info.proxyCompat)));
-      external.push(collapsibleSub('manualUrl', '手动公网地址', groups.externalSubs.manualUrl, groups.toggleExternalSub, manualBlock(manual)));
-      if (info.bRelay && bRelay) external.push(collapsibleSub('bRelay', '专属固定地址', groups.externalSubs.bRelay, groups.toggleExternalSub, bRelayBlock(info.bRelay, bRelay, busy, copied)));
+      external.push(collapsibleSub('manualUrl', ct('subManualUrl', '手动公网地址'), groups.externalSubs.manualUrl, groups.toggleExternalSub, manualBlock(manual)));
+      if (info.bRelay && bRelay) external.push(collapsibleSub('bRelay', ct('subBRelay', '专属固定地址'), groups.externalSubs.bRelay, groups.toggleExternalSub, bRelayBlock(info.bRelay, bRelay, busy, copied)));
       if (info.selfRelay && relay) {
-        external.push(collapsibleSub('selfRelay', '自建中继（单用户）', groups.externalSubs.selfRelay, groups.toggleExternalSub, selfRelayBlock({
+        external.push(collapsibleSub('selfRelay', ct('subSelfRelay', '自建中继（单用户）'), groups.externalSubs.selfRelay, groups.toggleExternalSub, selfRelayBlock({
           draft: relay.draft,
           info: relay.info || info.selfRelay,
           note: relay.note,
@@ -2843,17 +3097,20 @@ window.__ModuleLoader__.load({
         }, copied, copy)));
       }
       if (info.multiRelay && multiRelay) {
-        external.push(collapsibleSub('multiRelay', '自建多用户中继', groups.externalSubs.multiRelay, groups.toggleExternalSub, multiRelayBlock(info.multiRelay, multiRelay, busy, copied)));
+        external.push(collapsibleSub('multiRelay', ct('subMultiRelay', '自建多用户中继'), groups.externalSubs.multiRelay, groups.toggleExternalSub, multiRelayBlock(info.multiRelay, multiRelay, busy, copied)));
       }
       // HTTPS 那一块：**不管配对信息成功还是失败都要出现**。失败时尤其要出现——
       // tailnet 没开 Serve 的时候，用户需要的正是那条开启链接，而那时候面板上
       // 其它东西多半也在报错，正好是他最需要指路的时候。
-      if (info.serve || serve.error) external.push(collapsibleSub('serve', 'Tailscale HTTPS', groups.externalSubs.serve, groups.toggleExternalSub, serveBlock(info.serve, serve, busy)));
+      if (info.serve || serve.error) external.push(collapsibleSub('serve', ct('subServe', 'Tailscale HTTPS'), groups.externalSubs.serve, groups.toggleExternalSub, serveBlock(info.serve, serve, busy)));
       // 飞书那一块：**只要服务端带了 feishu 就出现**（成功、失败、服务还没起来那几条
       // 路径上都带着它）。它是独立的一条通路，手机服务有没有起来都不该拦着用户改它。
       // 草稿还没填好时 feishuBlock 返回 null：不摆一个只有标题的空组。
       var feishuNode = info.feishu ? feishuBlock(info.feishu, feishu) : null;
       if (feishuNode) feishuGroup.push(feishuNode);
+      if (tts && (info.tts || info.feishu)) {
+        feishuGroup.push(ttsBlock(info.tts || { configured: false, apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' }, tts));
+      }
       // 「电脑与设备」：先说谁可以连进来，再列已经登记的设备，最后是本机可以连谁。
       if (info.remote && remote) computers.push(remoteBlock(info.remote, busy, remote.toggle));
       if (dev && (dev.list !== null || dev.error)) computers.push(devicesBlock(dev));
@@ -2866,24 +3123,24 @@ window.__ModuleLoader__.load({
 
       return h('div', null, [
         // 顶部链接与二维码常显，不提供折叠按钮。
-        settingsGroup('mobile', '手机连接', true, null, mobile,
-          '二维码、连接地址与密码始终显示。', true),
-        settingsGroup('external', '连接与固定地址', groups.externalOpen, groups.toggleExternal, external,
-          '公网隧道、A/B 固定地址、自建中继，以及 Tailscale HTTPS。'),
-        settingsGroup('computers', '电脑与设备', groups.computersOpen, groups.toggleComputers, computers,
-          '允许哪些电脑连接、已登记的设备，以及你能连的电脑。'),
-        settingsGroup('agent', 'A/B 端协作', groups.agentOpen, groups.toggleAgent, agentGroup,
-          '作为 A 端配对、作为 B 端执行，以及 B 项目文件。'),
-        settingsGroup('feishu', '通知与集成', groups.feishuOpen, groups.toggleFeishu, feishuGroup,
-          '飞书长连接、应用凭据与来源名单。'),
+        settingsGroup('mobile', ct('groupMobile', '手机连接'), true, null, mobile,
+          ct('groupMobileSub', '二维码、连接地址与密码始终显示。'), true),
+        settingsGroup('external', ct('groupExternal', '连接与固定地址'), groups.externalOpen, groups.toggleExternal, external,
+          ct('groupExternalSub', '公网隧道、A/B 固定地址、自建中继，以及 Tailscale HTTPS。')),
+        settingsGroup('computers', ct('groupComputers', '电脑与设备'), groups.computersOpen, groups.toggleComputers, computers,
+          ct('groupComputersSub', '允许哪些电脑连接、已登记的设备，以及你能连的电脑。')),
+        settingsGroup('agent', ct('groupAgent', 'A/B 端协作'), groups.agentOpen, groups.toggleAgent, agentGroup,
+          ct('groupAgentSub', '作为 A 端配对、作为 B 端执行，以及 B 项目文件。')),
+        settingsGroup('feishu', ct('groupFeishu', '通知与集成'), groups.feishuOpen, groups.toggleFeishu, feishuGroup,
+          ct('groupFeishuSub', '飞书长连接、应用凭据与来源名单，以及语音朗读（DeepSeek TTS）。')),
         // 移魂排在诊断之前：它是给人用的功能，不是排障。默认收起，和别的组一致。
         // ⚠️ children 必须是**数组**：settingsGroup 开头有一句 `if (!children.length) return null`，
         // 传单个元素的话 .length 是 undefined，整组会被静默丢掉（2026-11-17 真机上就是这么丢的）。
-        settingsGroup('soul', '移魂大法', groups.soulOpen, groups.toggleSoul,
+        settingsGroup('soul', ct('groupSoul', '移魂大法'), groups.soulOpen, groups.toggleSoul,
           [soulBlock(groups.soul, groups.setSoul)],
-          '把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。'),
-        settingsGroup('diagnostics', '诊断与高级', groups.diagnosticsOpen, groups.toggleDiagnostics, diagnostics,
-          '版本、进程、接口、服务与最近错误。'),
+          ct('groupSoulSub', '把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。')),
+        settingsGroup('diagnostics', ct('groupDiagnostics', '诊断与高级'), groups.diagnosticsOpen, groups.toggleDiagnostics, diagnostics,
+          ct('groupDiagnosticsSub', '版本、进程、接口、服务与最近错误。')),
       ]);
     }
 
@@ -3648,7 +3905,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick: function () { toggle(key); },
             style: styles.groupToggle,
-          }, open ? '收起：' + title : '展开：' + title),
+          }, (open ? ct('collapsePrefix', '收起：') : ct('expandPrefix', '展开：')) + title),
         ),
         open ? h('div', { style: styles.subGroupBody }, child) : null,
       );
@@ -3673,9 +3930,92 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick: toggle,
             style: styles.groupToggle,
-          }, open ? '收起' : '展开') : null,
+          }, open ? ct('collapse', '收起') : ct('expand', '展开')) : null,
         ),
         alwaysOpen || open ? h('div', { style: styles.groupBody }, children) : null,
+      );
+    }
+
+    /** 语音朗读（DeepSeek 流式 TTS）独立配置块：Key 仅保存在电脑端，不自动读取宿主凭据。 */
+    function ttsBlock(status, tts) {
+      var configured = Boolean(status && status.configured);
+      var draft = tts.draft || { apiKey: '', apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' };
+      return h('div', { key: 'tts', style: styles.block },
+        h('div', { style: styles.entryTitle }, ct('ttsTitle', '语音朗读（DeepSeek TTS）')),
+        h('div', { style: styles.muted }, ct('ttsDesc', '使用 DeepSeek 流式语音接口（/v1/tools/tts）朗读手机端 AI 回复。API Key 仅保存在本机，不下发到手机，不读取 DSH 宿主凭据；调用会产生对应账户费用。')),
+        h('div', { style: Object.assign({}, styles.muted, { marginTop: 8, fontWeight: 600 }) },
+          configured
+            ? ct('ttsStatusOn', '已配置 API Key') + ' · ' + (status.apiOrigin || 'https://api.deepseek.com')
+            : ct('ttsStatusOff', '未配置（手机端点击朗读将提示先在此填写）')),
+        h('div', { style: { marginTop: 10 } },
+          h('div', { style: styles.muted }, ct('ttsKeyLabel', 'DeepSeek API Key')),
+          h('input', {
+            type: 'password',
+            value: draft.apiKey || '',
+            placeholder: configured
+              ? ct('ttsKeyPlaceholderSet', '已保存（留空保持不变）')
+              : ct('ttsKeyPlaceholderEmpty', '粘贴 sk-... 格式的 DeepSeek API Key'),
+            spellCheck: false,
+            onChange: function (e) {
+              var v = e.target.value;
+              tts.setDraft(function (d) { return Object.assign({}, d, { apiKey: v }); });
+            },
+            style: Object.assign({}, styles.monoInput, { marginTop: 6, width: '100%' }),
+          }),
+        ),
+        h('div', { style: { marginTop: 10 } },
+          h('div', { style: styles.muted }, ct('ttsOriginLabel', 'API 地址（可选，默认官方地址）')),
+          h('input', {
+            type: 'text',
+            value: draft.apiOrigin || '',
+            placeholder: ct('ttsOriginPlaceholder', 'https://api.deepseek.com'),
+            spellCheck: false,
+            onChange: function (e) {
+              var v = e.target.value;
+              tts.setDraft(function (d) { return Object.assign({}, d, { apiOrigin: v }); });
+            },
+            style: Object.assign({}, styles.monoInput, { marginTop: 6, width: '100%' }),
+          }),
+        ),
+        h('div', { style: { marginTop: 10 } },
+          h('div', { style: styles.muted }, ct('ttsVoiceLabel', '默认朗读音色')),
+          h('div', { style: { display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' } },
+            h('button', {
+              type: 'button',
+              'data-tts-voice': 'stella',
+              style: draft.defaultVoice !== 'tide' ? styles.btnPrimary : styles.btn,
+              onClick: function () { tts.setDraft(function (d) { return Object.assign({}, d, { defaultVoice: 'stella' }); }); },
+            }, ct('ttsVoiceStella', '海星（女声）')),
+            h('button', {
+              type: 'button',
+              'data-tts-voice': 'tide',
+              style: draft.defaultVoice === 'tide' ? styles.btnPrimary : styles.btn,
+              onClick: function () { tts.setDraft(function (d) { return Object.assign({}, d, { defaultVoice: 'tide' }); }); },
+            }, ct('ttsVoiceTide', '暗潮（男声）')),
+          ),
+        ),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' } },
+          h('button', {
+            type: 'button',
+            disabled: Boolean(tts.busy),
+            onClick: tts.save,
+            style: styles.btnPrimary,
+          }, tts.busy ? ct('saving', '保存中…') : ct('save', '保存')),
+          h('button', {
+            type: 'button',
+            disabled: Boolean(tts.busy),
+            onClick: tts.verify,
+            style: styles.btn,
+          }, tts.busy ? ct('ttsVerifying', '验证中…') : ct('ttsVerify', '验证 Key')),
+          configured ? h('button', {
+            type: 'button',
+            disabled: Boolean(tts.busy),
+            onClick: tts.clear,
+            style: styles.btnDanger,
+          }, ct('ttsClear', '清除 Key')) : null,
+        ),
+        tts.note ? h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) }, tts.note) : null,
+        tts.error ? h('div', { style: styles.error }, tts.error) : null,
       );
     }
 
@@ -3703,7 +4043,7 @@ window.__ModuleLoader__.load({
           if (value && typeof o.copy === 'function') o.copy(value);
         },
         style: Object.assign({}, done ? styles.btnCopyDone : styles.btnCopy, o.style || {}),
-      }, done ? '已复制' : (o.label || '复制'));
+      }, done ? ct('copied', '已复制') : (o.label || '复制'));
     }
 
     /** 时间戳 → 「2026-10-16 14:20」。取不到（0/坏值）回 null，由调用方去说「还没有记录」。 */
@@ -5903,8 +6243,8 @@ window.__ModuleLoader__.load({
       var shown = pwd.showPwd ? token : token.replace(/./g, '•');
       var pending = typeof info.pendingToken === 'string' ? info.pendingToken : '';
       return h('div', { key: 'password', style: styles.block },
-        h('div', { style: styles.entryTitle }, '密码'),
-        h('div', { style: styles.muted }, '当前连接密码，扫码时自动携带；也可在此查看或更换。'),
+        h('div', { style: styles.entryTitle }, ct('pwdTitle', '密码')),
+        h('div', { style: styles.muted }, ct('pwdDesc', '当前连接密码，扫码时自动携带；也可在此查看或更换。')),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
           h('input', {
             readOnly: true,
@@ -5918,20 +6258,20 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick: function () { pwd.setShowPwd(!pwd.showPwd); },
             style: styles.btn,
-          }, pwd.showPwd ? '藏起来' : '显示'),
-          copyButton({ value: token, label: '复制密码', copied: copied, copy: copy }),
+          }, pwd.showPwd ? ct('hide', '藏起来') : ct('show', '显示')),
+          copyButton({ value: token, label: ct('copyPwd', '复制密码'), copied: copied, copy: copy }),
         ),
         // 服务端刚存下、但还没重启，所以还没生效的那个。**必须和上面显示的那个分开说**：
         // 上面那串是此刻真正在用的，重启前手机上认的还是它。
         pending ? h('div', { style: styles.warn },
           '新密码已经存好了，但要重启一次 DSH 才会生效。在那之前手机上用的还是上面这个旧的；'
           + '重启之后，手机上要重新扫一次码。') : null,
-        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, '换一个自己记得住的（至少 12 位）：'),
+        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, ct('pwdChangeHint', '换一个自己记得住的（至少 12 位）：')),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
           h('input', {
             type: 'text',
             value: pwd.draft,
-            placeholder: '想一个自己记得住的',
+            placeholder: ct('pwdPlaceholder', '想一个自己记得住的'),
             spellCheck: false,
             onChange: function (e) { pwd.setDraft(e.target.value); },
             style: Object.assign({}, styles.monoInput, { flex: '1 1 240px', width: 'auto' }),
@@ -5941,7 +6281,7 @@ window.__ModuleLoader__.load({
             disabled: Boolean(pwd.busy),
             onClick: pwd.savePassword,
             style: styles.btnPrimary,
-          }, pwd.busy ? '保存中…' : '保存'),
+          }, pwd.busy ? ct('saving', '保存中…') : ct('save', '保存')),
         ),
         pwd.pwdError ? h('div', { style: styles.error }, pwd.pwdError) : null,
       );
@@ -5956,7 +6296,7 @@ window.__ModuleLoader__.load({
           // host 侧二维码画不出来时给的是 null，退化成只显示链接。
           entry.qr
             ? h('img', { src: entry.qr, alt: '手机遥控二维码', style: styles.qr })
-            : h('div', { style: styles.qrFallback }, '二维码没画出来，用右边的链接也能进。'),
+            : h('div', { style: styles.qrFallback }, ct('qrFallback', '二维码没画出来，用右边的链接也能进。')),
           h('div', { style: styles.urlCol },
             h('input', {
               readOnly: true,
@@ -5968,23 +6308,16 @@ window.__ModuleLoader__.load({
               onFocus: function (e) { try { e.target.select(); } catch (err) { /* 忽略 */ } },
               style: Object.assign({}, styles.monoInput, { flex: '1 1 180px', width: 'auto', minWidth: 180 }),
             }),
-            copyButton({ value: url, label: '复制地址', copied: copied, copy: copy }),
+            copyButton({ value: url, label: ct('copyAddr', '复制地址'), copied: copied, copy: copy }),
           ),
         ),
       );
     }
 
-    /**
-     * 那一屏开不成时的整屏内容：**一句人话 + 一个「再试一次」**。
-     *
-     * 这一屏绝对不能是"空白框 + 转圈"——那是这个功能最要防的坏法（方案里记着的前车之鉴：
-     * 宿主回 502 时外壳不会重试，于是永远停在「Loading plugins…」，不自愈）。所以：
-     * 说清是哪一台、为什么没成（宿主那句话原样转述）、下一步点哪儿。
-     */
     function remoteProblemPanel(id, name, problem) {
       // 第一行永远是"哪一台"：连着几台电脑时，只说"连不上"用户不知道该去看哪一台。
       return h('div', { style: styles.panelMsg },
-        h('div', { style: styles.title }, '连不上「' + (name || '那台电脑') + '」'),
+        h('div', { style: styles.title }, ct('remoteConnectErr', '连不上「{name}」', { name: name || ct('remoteOtherPc', '那台电脑') })),
         problem.revoked ? h('div', null, REMOTE_REVOKED_ROW + '。') : null,
         h('div', { style: Object.assign({}, styles.muted, styles.say) }, problem.text),
         h('div', { style: { marginTop: 18 } },
@@ -5992,7 +6325,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick: function () { fetchRemoteTicket(id, name); },
             style: styles.btn,
-          }, '再试一次'),
+          }, ct('retry', '再试一次')),
         ),
       );
     }
@@ -6055,10 +6388,10 @@ window.__ModuleLoader__.load({
           h('div', { style: { marginTop: 18 } }, again),
         );
       }
-      if (list === null) return h('div', { style: styles.panelMsg }, '正在读取「其他电脑」名单…');
+      if (list === null) return h('div', { style: styles.panelMsg }, ct('remoteLoading', '正在读取「其他电脑」名单…'));
       if (!list.length) {
         return h('div', { style: styles.panelMsg },
-          h('div', null, '还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。'),
+          h('div', null, ct('remoteEmpty', '还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。')),
           h('div', { style: { marginTop: 18 } }, again),
         );
       }
@@ -6072,17 +6405,17 @@ window.__ModuleLoader__.load({
           onClick: function () { openRemoteScreen(one); },
         },
           h('div', { style: styles.deviceMain },
-            h('div', { style: styles.deviceName }, one.name ? one.name : '（这台电脑没有名字）'),
+            h('div', { style: styles.deviceName }, one.name ? one.name : ct('remoteUnnamed', '（这台电脑没有名字）')),
             h('div', { style: styles.remoteUrl }, one.baseUrl || ''),
-            h('div', { style: styles.muted }, lastOk ? '最近成功 ' + lastOk : '最近成功 还没有记录'),
+            h('div', { style: styles.muted }, lastOk ? ct('remoteLastOk', '最近成功 {time}', { time: lastOk }) : ct('remoteLastOkNone', '最近成功 还没有记录')),
           ),
-          working ? h('div', { style: styles.muted }, '取票中…') : null,
+          working ? h('div', { style: styles.muted }, ct('remoteTicketing', '取票中…')) : null,
         );
       });
 
       return h('div', { style: styles.listWrap },
-        h('div', { style: styles.listHead }, '其他电脑'),
-        h('div', { style: styles.muted }, '点一台，就把它的界面显示在这儿。'),
+        h('div', { style: styles.listHead }, ct('remoteHead', '其他电脑')),
+        h('div', { style: styles.muted }, ct('remoteSub', '点一台，就把它的界面显示在这儿。')),
         h('div', null, rows),
         h('div', { style: { marginTop: 12 } }, again),
       );
@@ -6916,7 +7249,7 @@ window.__ModuleLoader__.load({
             id: PANEL_ID,
             order: 20,
             // 传函数：外壳用 resolveSlotLabel 求值（字符串也支持），跟设置页那条保持一致。
-            label: () => '远程窗口',
+            label: () => ct('remoteWindowTitle', '远程窗口'),
           },
           MiniRemoteIcon,
         );
@@ -6930,7 +7263,7 @@ window.__ModuleLoader__.load({
             id: 'mini-remote',
             order: 2,
             // 传函数：外壳用 resolveSlotLabel 求值（字符串也支持），函数是更稳的那个。
-            label: () => '遥控设置',
+            label: () => ct('settingsTitle', '遥控设置'),
           },
           MiniRemoteSettingsTab,
         );
@@ -6943,6 +7276,8 @@ window.__ModuleLoader__.load({
     // 给测试用：把「远程窗口」那一趟彻底清干净（见 `resetRemoteSession` 那段说明）。
     // 生产路径上没有调用者——`leaveRemotePanel` 走同一个函数，但不经过这个出口。
     exports.resetRemoteSession = resetRemoteSession;
+    exports.setClientLocale = setClientLocale;
+    exports.resetClientLocale = resetClientLocale;
     return module.exports;
   }
 });

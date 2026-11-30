@@ -1331,12 +1331,15 @@ public final class MainActivity extends Activity {
         }
         prefs.edit().putBoolean("backgroundHintShown", true).apply();
         new AlertDialog.Builder(this)
-                .setTitle("锁屏提醒需要一项系统设置")
-                .setMessage("国产手机默认会冻结后台应用，锁屏后就收不到审批提醒。\n\n"
-                        + "请在系统的「电池 → 应用启动管理」里把「DSH Everywhere」改成"
-                        + "允许后台活动；点「去设置」会打开本应用的详情页。")
-                .setPositiveButton("去设置", (dialog, which) -> openBatterySettings())
-                .setNegativeButton("知道了", null)
+                .setTitle(AppLocale.t(this, "锁屏提醒需要一项系统设置", "Background permission needed for lock-screen alerts"))
+                .setMessage(AppLocale.t(this,
+                        "国产手机默认会冻结后台应用，锁屏后就收不到审批提醒。\n\n"
+                                + "请在系统的「电池 → 应用启动管理」里把「DSH Everywhere」改成"
+                                + "允许后台活动；点「去设置」会打开本应用的详情页。",
+                        "Android OEMs often freeze background apps when locked, preventing approval alerts.\n\n"
+                                + "Allow background activity for DSH Everywhere under Battery / App launch settings. Tap Settings to open App Info."))
+                .setPositiveButton(AppLocale.t(this, "去设置", "Settings"), (dialog, which) -> openBatterySettings())
+                .setNegativeButton(AppLocale.t(this, "知道了", "Got it"), null)
                 .show();
     }
 
@@ -1387,9 +1390,9 @@ public final class MainActivity extends Activity {
             final String text = pendingGuide;
             pendingGuide = null;
             new android.app.AlertDialog.Builder(this)
-                    .setTitle("打开 App 被系统拦住了")
+                    .setTitle(AppLocale.t(this, "打开 App 被系统拦住了", "App launch blocked by system"))
                     .setMessage(text)
-                    .setPositiveButton("知道了", null)
+                    .setPositiveButton(AppLocale.t(this, "知道了", "OK"), null)
                     .show();
         }
         // 回前台：前台轮询接手，长连接让位——两条同时跑只会重复提醒。
@@ -1608,7 +1611,7 @@ public final class MainActivity extends Activity {
                     usedSlots.add(slot);
                     JSONObject item = new JSONObject();
                     item.put("kind", slot);
-                    item.put("label", Connections.labelOf(slot));
+                    item.put("label", Connections.labelOf(MainActivity.this, slot));
                     item.put("url", found == null ? "" : found.baseUrl);
                     item.put("type", found == null ? slot : found.type);
                     item.put("configured", found != null);
@@ -1622,7 +1625,7 @@ public final class MainActivity extends Activity {
                     }
                     JSONObject item = new JSONObject();
                     item.put("kind", Connections.slotOf(entry.type));
-                    item.put("label", Connections.labelOf(entry.type));
+                    item.put("label", Connections.labelOf(MainActivity.this, entry.type));
                     item.put("url", entry.baseUrl);
                     item.put("type", entry.type);
                     item.put("configured", true);
@@ -2249,6 +2252,7 @@ public final class MainActivity extends Activity {
     private static final String[] UI_PREF_KEYS = {
             "dshMiniMode", "dshMiniSound", "dshMiniStreaming",
             "dshMiniTheme", "dshMiniFont", "dshMiniNotify",
+            "dshMiniLocale", "dshMiniTtsVoice",
     };
 
     private static boolean isUiPrefKey(String key) {
@@ -3422,7 +3426,8 @@ public final class MainActivity extends Activity {
                 content.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             }
             try {
-                startActivityForResult(Intent.createChooser(content, "选择文件"), REQUEST_FILE_CHOOSER);
+                startActivityForResult(Intent.createChooser(content,
+                        AppLocale.t(MainActivity.this, "选择文件", "Choose files")), REQUEST_FILE_CHOOSER);
             } catch (Exception err) {
                 fileCallback = null;
                 return false;

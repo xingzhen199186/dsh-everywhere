@@ -34,10 +34,10 @@ public final class Notifier {
         }
         Context appContext = context.getApplicationContext();
         Notification.Builder builder = baseBuilder(appContext, approvalId)
-                .setContentTitle("DSH 有一项待审批")
-                .setContentText("电脑端有一项操作等待你处理。")
-                .addAction(0, "批准", actionIntent(appContext, baseUrl, approvalId, ACTION_APPROVE))
-                .addAction(0, "拒绝", actionIntent(appContext, baseUrl, approvalId, ACTION_REJECT));
+                .setContentTitle(AppLocale.t(appContext, "DSH 有一项待审批", "DSH Approval Needed"))
+                .setContentText(AppLocale.t(appContext, "电脑端有一项操作等待你处理。", "An action on your PC is waiting for your approval."))
+                .addAction(0, AppLocale.t(appContext, "批准", "Approve"), actionIntent(appContext, baseUrl, approvalId, ACTION_APPROVE))
+                .addAction(0, AppLocale.t(appContext, "拒绝", "Deny"), actionIntent(appContext, baseUrl, approvalId, ACTION_REJECT));
         post(appContext, notificationId(approvalId), builder, approvalId);
     }
 
@@ -73,8 +73,8 @@ public final class Notifier {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(context, SERVICE_CHANNEL_ID) : new Notification.Builder(context);
         return builder.setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("DSH 正在连电脑")
-                .setContentText("马上就好")
+                .setContentTitle(AppLocale.t(context, "DSH 正在连电脑", "DSH connecting to PC"))
+                .setContentText(AppLocale.t(context, "马上就好", "Almost ready"))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
@@ -96,7 +96,7 @@ public final class Notifier {
     static void showResult(Context context, String approvalId, String message) {
         Context appContext = context.getApplicationContext();
         Notification.Builder builder = baseBuilder(appContext, approvalId)
-                .setContentTitle("DSH 审批结果")
+                .setContentTitle(AppLocale.t(appContext, "DSH 审批结果", "DSH Approval Result"))
                 .setContentText(message)
                 .setStyle(new Notification.BigTextStyle().bigText(message));
         post(appContext, notificationId(approvalId), builder, approvalId);
@@ -112,8 +112,8 @@ public final class Notifier {
         open.putExtra(MainActivity.EXTRA_BACKGROUND_HINT, true);
         PendingIntent contentIntent = PendingIntent.getActivity(appContext, 0x52, open, pendingIntentFlags());
         Notification.Builder builder = baseBuilder(appContext, "background-hint")
-                .setContentTitle("DSH 后台连接被系统挂起")
-                .setContentText("锁屏提醒可能收不到，点这里检查电池设置。")
+                .setContentTitle(AppLocale.t(appContext, "DSH 后台连接被系统挂起", "DSH background connection suspended"))
+                .setContentText(AppLocale.t(appContext, "锁屏提醒可能收不到，点这里检查电池设置。", "Lock-screen alerts may be missed. Tap to check battery settings."))
                 .setContentIntent(contentIntent);
         post(appContext, notificationId("background-hint"), builder, "background-hint");
     }
@@ -122,11 +122,13 @@ public final class Notifier {
     static void showDone(Context context, String detail) {
         Context appContext = context.getApplicationContext();
         String text = detail == null ? "" : detail.trim();
+        String body = text.isEmpty()
+                ? AppLocale.t(appContext, "可以回到会话里看结果了。", "Return to the chat to view the result.")
+                : text;
         Notification.Builder builder = baseBuilder(appContext, "done")
-                .setContentTitle("DSH 任务完成")
-                .setContentText(text.isEmpty() ? "可以回到会话里看结果了。" : text)
-                .setStyle(new Notification.BigTextStyle()
-                        .bigText(text.isEmpty() ? "可以回到会话里看结果了。" : text));
+                .setContentTitle(AppLocale.t(appContext, "DSH 任务完成", "DSH Task Finished"))
+                .setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body));
         post(appContext, notificationId("done"), builder, "done");
     }
 
@@ -139,8 +141,8 @@ public final class Notifier {
     static void showConfirmHint(Context context) {
         Context appContext = context.getApplicationContext();
         Notification.Builder builder = baseBuilder(appContext, "confirm-hint")
-                .setContentTitle("电脑想操作手机，需要你确认")
-                .setContentText("解锁后打开这个提醒即可看到。");
+                .setContentTitle(AppLocale.t(appContext, "电脑想操作手机，需要你确认", "PC wants to control phone — confirmation needed"))
+                .setContentText(AppLocale.t(appContext, "解锁后打开这个提醒即可看到。", "Unlock and tap this alert to review."));
         post(appContext, notificationId("confirm-hint"), builder, "confirm-hint");
     }
 
@@ -552,8 +554,8 @@ public final class Notifier {
                              java.util.List<String> labels) {
         Context appContext = context.getApplicationContext();
         Notification.Builder builder = baseBuilder(appContext, askId)
-                .setContentTitle("DSH 有一道题等你回答")
-                .setContentText("选一个就行，不用打开应用。");
+                .setContentTitle(AppLocale.t(appContext, "DSH 有一道题等你回答", "DSH has a question for you"))
+                .setContentText(AppLocale.t(appContext, "选一个就行，不用打开应用。", "Pick an option directly from this notification."));
         for (String label : labels) {
             builder.addAction(0, label, answerIntent(appContext, baseUrl, askId, questionId, label));
         }

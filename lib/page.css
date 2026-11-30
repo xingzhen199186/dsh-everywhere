@@ -393,6 +393,16 @@
   }
   .copy:active { transform: scale(.95); }
   .copy.done { color: var(--ice); border-color: var(--ice); }
+  .tts-btn {
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; padding: 0; border-radius: var(--r); cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
+  }
+  .tts-btn svg { width: 15px; height: 15px; display: block; }
+  .tts-btn:active { transform: scale(.95); }
+  .tts-btn.loading { color: var(--muted); border-color: var(--line); }
+  .tts-btn.playing { color: var(--ice); border-color: var(--ice); }
+  .tts-bars .tts-bar { fill: currentColor; }
   .bubble .meta .copy { margin-left: 8px; vertical-align: middle; }
   /* 上面那条只放「已停止」标签——它是给正文打的预防针，得在正文之前出现。
      复制按钮挪到正文下面去了（.reply-foot）。 */
