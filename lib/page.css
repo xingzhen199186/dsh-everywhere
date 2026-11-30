@@ -736,15 +736,16 @@
     50%      { transform: translateY(2.5px) rotate(-7deg); }
   }
   /* 用户要「减少动效」时它就不动——但**忙碌的表示没丢**：
-     按钮此时是禁用态（opacity .4），本来就是「正在进行」的样子。
-     （这一条同时补掉一个遗留缺口：原来那个转圈压根没管减少动效。） */
+     动画关掉，按钮仍保留变淡（opacity .4），一眼看得出有文件正在传。 */
   @media (prefers-reduced-motion: reduce) {
     .attach.busy svg { animation: none; }
+    .attach.busy { opacity: .4; }
   }
 
   /* 附件小条：排在输入框上面，让你发之前看得见自己带了什么。 */
   .attach-bar {
     flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px;
+    max-height: 28vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
     padding: 8px 12px 0; background: var(--glass); border-top: 1px solid var(--line);
     -webkit-backdrop-filter: blur(14px) saturate(1.1);
     backdrop-filter: blur(14px) saturate(1.1);
@@ -764,6 +765,7 @@
     border: none; background: transparent; color: var(--muted);
     font-size: 15px; line-height: 1; cursor: pointer;
   }
+  .chip.uploading { opacity: .72; border-style: dashed; }
   .chip.failed { border-color: var(--danger, #dc2626); }
 
   /* ---------- 指令菜单（在输入框里打 / 时弹出来的那个列表） ----------
@@ -1889,3 +1891,9 @@ html.in-browser body.mini-typing footer {
      若保留渐变，别的浏览器底部反而会多出一段白。 */
   padding-bottom: 8px !important;
 }
+
+/* ---------- 仅网页端：键盘态输入框的最小高度（2026-11-30） ----------
+   字号 16px × 行高 1.5 = 一行 24px，加上内边距 6 + 18 = 24px，一共需要 48px；
+   而键盘态 min-height 只有 34px，装不下就冒出滚动条（空输入框也一样）。
+   这里把最小高度给足，**不碰滚动条样式**（仓库规矩：滚动条外观不许改）。 */
+html.in-browser body.mini-typing #input { min-height: 48px !important; }
