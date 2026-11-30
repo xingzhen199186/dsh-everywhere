@@ -2707,7 +2707,7 @@ test('声明成 volatile 的字段只有那两个：能兑现的才标', async (
     '多标一个是谎话（DSH 就不再重载，而我们手里还是旧值），少标一个就白白多重载一次')
 
   assert.deepEqual(Object.keys(dict).sort(),
-    ["agentAllowManage", "agentAllowShell", "agentAllowWrite", "agentMode", "agentRoots", "agentToken", "agentUrl", "allowAgent", "allowRemoteComputers", "androidApkPath", "bActivationCode", "bHostname", "bRelayEnabled", "bindAddress", "defaultMode", "docParse", "feishu", "manualPublicUrl", "maxHistory", "multiRelayControlUrl", "multiRelayEnabled", "multiRelayHostname", "notify", "ocr", "port", "selfRelay", "sensitiveNoTap", "sensitiveNoTapWords", "sensitivePrivacy", "sensitivePrivacyWords", "tailnetApiToken", "token", "tts", "tunnel"],
+    ["agentAllowManage", "agentAllowShell", "agentAllowWrite", "agentMode", "agentRoots", "agentToken", "agentUrl", "allowAgent", "allowRemoteComputers", "androidApkPath", "bActivationCode", "bHostname", "bRelayEnabled", "bindAddress", "defaultMode", "feishu", "manualPublicUrl", "maxHistory", "multiRelayControlUrl", "multiRelayEnabled", "multiRelayHostname", "notify", "port", "selfRelay", "sensitiveNoTap", "sensitiveNoTapWords", "sensitivePrivacy", "sensitivePrivacyWords", "tailnetApiToken", "token", "tts", "tunnel"],
     '每个设置都该在声明里露面，否则标准通道看不见它')
   // 飞书那一块**故意不标 volatile**：它的长连接是拿 appId/appSecret 建的，改了凭据
   // 就得把连接整个换掉，"就地改一个值"兑现不了。上面那条 volatile 清单因此不该有它。
@@ -4500,7 +4500,7 @@ test('自检：该回答的那几样一样不缺（版本 / 进程 / 接口 / �
   ]) {
     assert.ok(paths.includes(want), `清单里少了 ${want}`)
   }
-  assert.equal(body.routes.length, 58, '五十八条注册就报五十八条（清单和注册同一处发生）')
+  assert.equal(body.routes.length, 57, '五十七条注册就报五十七条（清单和注册同一处发生）')
   assert.ok(body.routes.every((one) => one.mounted === true), '刚起来的这一份，条条都该是"在"')
 
   // ④ 开关：默认关
@@ -4933,23 +4933,3 @@ test('语音朗读路由：本机限定保存/清除/校验 Key，绝不回显�
   assert.equal(JSON.parse(cleared.out.body).tts.configured, false)
 })
 
-test('App 直连 DeepSeek：Key 只在 App 私有目录，网页只能问配没配', async () => {
-  const dir = join(ROOT, 'android/app/src/main/java/com/dsh/miniremote')
-  const cloud = readFileSync(join(dir, 'CloudFiles.java'), 'utf8')
-  const main = readFileSync(join(dir, 'MainActivity.java'), 'utf8')
-
-  // ① Key 存私有目录，不是网页能读的地方
-  assert.match(cloud, /getSharedPreferences\(PREF, Context\.MODE_PRIVATE\)/, 'Key 必须存在 App 私有目录')
-  assert.match(cloud, /\/anthropic\/v1\/files/, '上传要打 DeepSeek 的文件接口')
-  // ② 地址只许 https 或本机回环，避免 Key 明文过网
-  assert.match(cloud, /startsWith\("https:\/\/"\)/, '缺 https 校验')
-  assert.match(cloud, /http:\/\/127\.0\.0\.1/, '缺本机回环放行')
-  // ③ 错误码翻成人话
-  for (const code of ['401', '402', '413', '429']) {
-    assert.ok(cloud.includes('case ' + code + ':'), '缺 ' + code + ' 的提示')
-  }
-  // ④ 网页侧只有"有没有"，没有"读出来"
-  assert.match(main, /addJavascriptInterface\(new CloudBridge\(\), "MiniCloud"\)/, '桥没注册')
-  assert.match(main, /public String hasKey\(\)/, '缺 hasKey')
-  assert.ok(!/public String getKey\(/.test(main), '网页不许有读 Key 的方法')
-})
