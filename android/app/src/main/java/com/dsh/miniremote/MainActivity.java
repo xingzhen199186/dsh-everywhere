@@ -1605,7 +1605,8 @@ public final class MainActivity extends Activity {
                             // 让人去查网络只会白跑（2026-11-29 真机：三路全 401，却一句话都没说清）。
                             if (lastStatus[0] == 401 || lastStatus[0] == 403) {
                                 showPageMessage("这台手机的配对已失效",
-                                        "电脑回应「凭据不认」（HTTP " + lastStatus[0] + "）。"
+                                        AppLocale.pick("电脑回应「凭据不认」（HTTP " + lastStatus[0] + "）。",
+                                        "The computer rejected the credential (HTTP " + lastStatus[0] + ").")
                                                 + "多半是插件改名/搬过配置，旧凭据没跟过来。"
                                                 + "请回电脑上刷新二维码，再在 App 的「连接 → 重新配对」里扫一次。",
                                         true);

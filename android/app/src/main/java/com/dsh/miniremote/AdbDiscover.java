@@ -122,7 +122,8 @@ final class AdbDiscover {
                 }
             });
         } catch (Exception err) {
-            lastError = "解析端口失败：" + (err.getMessage() == null ? "原因未知" : err.getMessage());
+            lastError = AppLocale.pick("解析端口失败：", "Could not read the port: ")
+                    + (err.getMessage() == null ? AppLocale.pick("原因未知", "unknown reason") : err.getMessage());
         }
     }
 

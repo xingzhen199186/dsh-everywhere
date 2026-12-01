@@ -91,7 +91,8 @@ final class AdbPairingWatcher {
                             continue;
                         }
                         phase = "pairing";
-                        message = "正在配对（端口 " + port + "）……";
+                        message = AppLocale.pick("正在配对（端口 " + port + "）……",
+                                "Pairing on port " + port + "…");
                         android.util.Log.i("MiniBridge", "开始配对 端口=" + port + " 码位数=" + code.length());
                         AdbPairing.Result result = AdbPairing.pair(app, host, port, code);
                         android.util.Log.i("MiniBridge", "配对结果 ok=" + result.ok + " " + result.error + result.peer);
