@@ -19,7 +19,9 @@ if (existsSync(dir)) {
     for (const [zh, en] of Object.entries(part)) {
       if (typeof en !== 'string' || !en.trim()) continue
       if (!(zh in table)) { skipped++; continue }
-      table[zh] = en.trim()
+      // **不要 trim**（2026-12-01）：片段类译文靠首尾空格拼接
+      // （如 `" configured"`），裁掉就会粘成 `12configured`。
+      table[zh] = en
       merged++
     }
   }
