@@ -53,6 +53,12 @@ function isUiString(s) {
   if (/[;=]\s*$/.test(t)) return false
   // 日志、异常、命令行的前缀
   if (/^(err|warn|log|stream|echo|debug|trace)\s*[:：]/i.test(t)) return false
+  // 代码碎片：整行 JS/Java 赋值、三元、字符串拼接、属性访问（2026-12-01）
+  if (/[\w.]+\s*[:=]\s*[\w'"+\[]/.test(t)) return false
+  if (/\?[^\s]*'[^']*'\s*:/.test(t)) return false
+  if (/\btextContent\b|\bclassList\b|\bwindow\.|\bdocument\./.test(t)) return false
+  // 测试用的字样（不会出现在界面上）
+  if (/测试|不乱码|占位|示例文本/.test(t)) return false
   if (NOISE.some(re => re.test(t))) return false
   return true
 }
