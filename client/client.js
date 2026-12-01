@@ -62,6 +62,7 @@ window.__ModuleLoader__.load({
      * 取不到就原样显示，绝不因为翻译把界面弄空。
      */
     var HOST_I18N = {};
+    var hostI18nListeners = [];
     var hostI18nStarted = false;
 
     function loadHostI18n() {
@@ -70,7 +71,16 @@ window.__ModuleLoader__.load({
       try {
         fetch('/mini-remote/i18n/table', { headers: { accept: 'application/json' } })
           .then(function (r) { return r.ok ? r.json() : null; })
-          .then(function (b) { if (b && b.ok && b.table) { HOST_I18N = b.table; applyHostI18n(); } })
+          .then(function (b) {
+            if (b && b.ok && b.table) {
+              HOST_I18N = b.table;
+              applyHostI18n();
+              // 词典后到就重画一次：ct() 在渲染时查表，不重画就还用旧结果。
+              for (var i = 0; i < hostI18nListeners.length; i++) {
+                try { hostI18nListeners[i](); } catch (e) { /* 忽略单个订阅者 */ }
+              }
+            }
+          })
           .catch(function () { /* 拿不到就用中文，不影响功能 */ });
       } catch (e) { /* 同上 */ }
     }
@@ -274,6 +284,13 @@ window.__ModuleLoader__.load({
       var tpl = (table && Object.prototype.hasOwnProperty.call(table, key))
         ? table[key]
         : (CLIENT_I18N['zh-CN'][key] || fallback || key);
+      // 英文界面下，词典没这条就等于回落成中文。这时**再查一次宿主词条表**：
+      // 那张表是按界面上真实出现的中文句子建的，命中率比逐处补词典高得多。
+      // （2026-12-02：DOM 替换那条路在真机上没生效，改成在取词这一层兜住。）
+      if (getClientLocale() === 'en-US' && typeof tpl === 'string' && /[\u4e00-\u9fa5]/.test(tpl)) {
+        var mapped = HOST_I18N[tpl];
+        if (typeof mapped === 'string' && mapped) tpl = mapped;
+      }
       if (!params) return tpl;
       return String(tpl).replace(/\{(\w+)\}/g, function (ph, name) {
         return (typeof params[name] === 'string' || typeof params[name] === 'number') ? String(params[name]) : ph;
@@ -790,6 +807,16 @@ window.__ModuleLoader__.load({
      * "点侧栏那枚图标去看"（见 connectRemote）。
      */
     function MiniRemoteSettingsTab(props) {
+      // 词条表晚于首次渲染到达：订阅一次，到货后强制重画，界面才会用上英文。
+      var i18nTick = useState(0);
+      useEffect(function () {
+        var bump = function () { i18nTick[1](function (n) { return n + 1; }); };
+        hostI18nListeners.push(bump);
+        return function () {
+          var i = hostI18nListeners.indexOf(bump);
+          if (i >= 0) hostI18nListeners.splice(i, 1);
+        };
+      }, []);
       var infoState = useState(null);
       var info = infoState[0];
       var setInfo = infoState[1];
