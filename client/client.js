@@ -56,6 +56,33 @@ window.__ModuleLoader__.load({
 
     // ---------------- 桌面端中英双语（zh-CN / en-US） ----------------
     var CLIENT_LOCALE_KEY = 'dshMiniLocale';
+    /**
+     * 宿主给的中文文案（连接方式名称、提示语）不在本文件的词典里——它们是
+     * `lib/index.js` 拼好交给界面的。这里按需取一份词条表，按整句替换（2026-12-01）。
+     * 取不到就原样显示，绝不因为翻译把界面弄空。
+     */
+    var HOST_I18N = {};
+    var hostI18nStarted = false;
+
+    function loadHostI18n() {
+      if (hostI18nStarted) return;
+      hostI18nStarted = true;
+      try {
+        fetch('/mini-remote/i18n/table', { headers: { accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (b) { if (b && b.ok && b.table) HOST_I18N = b.table; })
+          .catch(function () { /* 拿不到就用中文，不影响功能 */ });
+      } catch (e) { /* 同上 */ }
+    }
+
+    /** 英文时把宿主给的中文整句换成英文；没命中就原样返回。 */
+    function ht(text) {
+      if (typeof text !== 'string' || !text) return text;
+      var en = getClientLocale() === 'en-US';
+      if (!en) return text;
+      return HOST_I18N[text] || text;
+    }
+
     var CLIENT_I18N = {
       'zh-CN': {
         settingsTitle: '遥控设置',
@@ -160,6 +187,9 @@ window.__ModuleLoader__.load({
       } catch (err) { /* ignore */ }
       return loc;
     }
+    // 预取宿主词条：只有英文界面才需要，但一次请求很便宜，挂载时就取。
+    loadHostI18n();
+
     function resetClientLocale() {
       clientLocaleCache = null;
       try {
@@ -6291,8 +6321,8 @@ window.__ModuleLoader__.load({
     function entryBlock(entry, index, copied, copy) {
       var url = typeof entry.url === 'string' ? entry.url : '';
       return h('div', { key: entry.kind || String(index), style: styles.block },
-        h('div', { style: styles.entryTitleSub }, entry.label || entry.kind || '手机'),
-        entry.hint ? h('div', { style: styles.muted }, entry.hint) : null,
+        h('div', { style: styles.entryTitleSub }, ht(entry.label || entry.kind || '手机')),
+        entry.hint ? h('div', { style: styles.muted }, ht(entry.hint)) : null,
         h('div', { style: styles.entryRow },
           // host 侧二维码画不出来时给的是 null，退化成只显示链接。
           entry.qr
