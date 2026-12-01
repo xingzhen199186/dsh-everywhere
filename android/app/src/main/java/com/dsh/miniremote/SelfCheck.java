@@ -128,7 +128,9 @@ final class SelfCheck {
             String when = probed == 0 ? "还没探过"
                     : ("上次确认：" + Math.max(0, (System.currentTimeMillis() - probed) / 1000) + " 秒前");
             if ("adb".equals(kind)) {
-                text.append("自连通道：已配对且可用（").append(when).append("）\n\n");
+                text.append(AppLocale.pick("自连通道：已配对且可用（", "Self-connect channel: paired and ready ("))
+                        .append(when)
+                        .append(AppLocale.pick("）\n\n", ")\n\n"));
             } else if (paired) {
                 text.append("自连通道：已配对，但此刻连不上（无线调试没开？），命令会退回 Termux。\n\n");
             } else {

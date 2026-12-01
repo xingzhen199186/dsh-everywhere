@@ -20,19 +20,39 @@ final class AppLocale {
     private AppLocale() {
     }
 
+    /** 缓存当前是否英文（2026-12-01）：线程里没有 Context 时用它，值由 setLocale 维护。 */
+    private static volatile boolean cachedEn = false;
+
+    static boolean isEnCached() {
+        return cachedEn;
+    }
+
+    /** 两句里挑一句：没有 Context 的地方用它把整句英文拼好，避免碎片直译。 */
+    static String pick(String zh, String en) {
+        return cachedEn ? en : zh;
+    }
+
     static boolean isEn(Context context) {
-        if (context != null) {
-            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            String saved = prefs.getString(KEY, null);
-            if (EN.equals(saved)) {
-                return true;
-            }
-            if (ZH.equals(saved)) {
-                return false;
-            }
+        if (context == null) {
+            return cachedEn;
+        }
+        String saved = null;
+        try {
+            saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null);
+        } catch (Exception ignored) {
+            // 读不到就按缓存走，不要因为语言判断把功能弄断
+        }
+        if (EN.equals(saved)) {
+            cachedEn = true;
+            return true;
+        }
+        if (ZH.equals(saved)) {
+            cachedEn = false;
+            return false;
         }
         String lang = Locale.getDefault().getLanguage();
-        return lang != null && lang.toLowerCase(Locale.ROOT).startsWith("en");
+        cachedEn = lang != null && lang.toLowerCase(Locale.ROOT).startsWith("en");
+        return cachedEn;
     }
 
     static void setLocale(Context context, String locale) {
@@ -40,6 +60,7 @@ final class AppLocale {
             return;
         }
         String value = EN.equals(locale) ? EN : ZH;
+        cachedEn = EN.equals(value);
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY, value)
