@@ -17,8 +17,10 @@ test('界面文字：代码里出现的每一句都已登记进翻译表', () =>
     `有 ${missing.length} 句没登记，先跑 node scripts/i18n-extract.mjs --write：\n` + missing.slice(0, 10).join('\n'))
 })
 
-test('界面文字：翻译表里不许有空壳条目以外的垃圾（键必须来自清单）', () => {
+// 清单来自"扫代码"，而有些句子是**运行时才拼出来的**（宿主给的、模板拼的），
+// 扫不到却确实显示在界面上。这类键允许存在，但必须已经翻好——空壳才算问题。
+test('界面文字：清单外的键允许存在，但不许是空壳', () => {
   const all = new Set(Object.values(inv).flat())
-  const stray = Object.keys(table).filter(k => !all.has(k))
-  assert.equal(stray.length, 0, '表里有清单中不存在的键：\n' + stray.slice(0, 10).join('\n'))
+  const stray = Object.keys(table).filter(k => !all.has(k) && !String(table[k] || '').trim())
+  assert.equal(stray.length, 0, '表外键里有没有翻译的：\n' + stray.slice(0, 10).join('\n'))
 })
