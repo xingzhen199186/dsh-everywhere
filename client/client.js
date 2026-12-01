@@ -70,9 +70,69 @@ window.__ModuleLoader__.load({
       try {
         fetch('/mini-remote/i18n/table', { headers: { accept: 'application/json' } })
           .then(function (r) { return r.ok ? r.json() : null; })
-          .then(function (b) { if (b && b.ok && b.table) HOST_I18N = b.table; })
+          .then(function (b) { if (b && b.ok && b.table) { HOST_I18N = b.table; applyHostI18n(); } })
           .catch(function () { /* 拿不到就用中文，不影响功能 */ });
       } catch (e) { /* 同上 */ }
+    }
+
+    /**
+     * 把设置页整块的中文换成英文（2026-12-01）。
+     *
+     * 为什么不是逐处改：这个页面里成百上千的字是直接写在代码里的，
+     * 一处一处包 ct() 既慢又必然漏。改成**按表替换文本节点**，一网打尽；
+     * 表里没有的保持原样，绝不把界面弄空。
+     *
+     * 三个防呆（都是今晚踩过的坑）：
+     *   1. 只在英文界面做，中文界面一个字不动——否则会把中文换成英文再来回翻；
+     *   2. 替换期间摘掉观察器，改完接上，避免自己触发自己（死循环＝白屏）；
+     *   3. 只在文本真的不同时才写，减少无谓的变更通知。
+     */
+    var hostI18nObserver = null;
+
+    function translateHostSubtree(root) {
+      if (!root || !root.childNodes) return;
+      if (getClientLocale() !== 'en-US') return;
+      var walk = function (node) {
+        for (var i = 0; i < node.childNodes.length; i++) {
+          var child = node.childNodes[i];
+          if (child.nodeType === 3) {
+            var raw = child.nodeValue;
+            var key = raw.trim();
+            if (key && Object.prototype.hasOwnProperty.call(HOST_I18N, key)) {
+              var next = raw.replace(key, HOST_I18N[key]);
+              if (next !== raw) child.nodeValue = next;
+            }
+          } else if (child.nodeType === 1) {
+            walk(child);
+          }
+        }
+      };
+      walk(root);
+    }
+
+    function watchHostI18n() {
+      if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return;
+      var root = document.querySelector('[data-mini-i18n="1"]');
+      if (!root) return;
+      translateHostSubtree(root);
+      if (hostI18nObserver) hostI18nObserver.disconnect();
+      hostI18nObserver = new MutationObserver(function () {
+        try {
+          hostI18nObserver.disconnect();
+          translateHostSubtree(root);
+        } finally {
+          if (hostI18nObserver) {
+            hostI18nObserver.observe(root, { childList: true, subtree: true, characterData: true });
+          }
+        }
+      });
+      hostI18nObserver.observe(root, { childList: true, subtree: true, characterData: true });
+    }
+
+    /** 词条到手、以及每次切换语言后都跑一遍。 */
+    function applyHostI18n() {
+      if (!HOST_I18N || !Object.keys(HOST_I18N).length) return;
+      try { watchHostI18n(); } catch (e) { /* 翻不了就保持中文 */ }
     }
 
     /** 英文时把宿主给的中文整句换成英文；没命中就原样返回。 */
@@ -821,6 +881,18 @@ window.__ModuleLoader__.load({
       var switchLocale = function (next) {
         var loc = setClientLocale(next);
         setLocaleState(loc);
+        // 切到中文时得把已经换成英文的句子还原：重载一次页面最省事，
+        // 也避免和"按表替换"打架（2026-12-01）。
+        try {
+          if (typeof setTimeout === 'function') {
+            setTimeout(function () {
+              // 校验环境里没有 location（node 里跑这份文件），必须守住。
+              if (typeof location !== 'undefined' && location && typeof location.reload === 'function') {
+                location.reload();
+              }
+            }, 30);
+          }
+        } catch (e) { /* 重载不了就等下次渲染 */ }
       };
       var ttsDraftState = useState({ apiKey: '', apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' });
       var ttsDraft = ttsDraftState[0];
@@ -2753,7 +2825,7 @@ window.__ModuleLoader__.load({
         copy(AI_SETUP_PROMPT);
       };
 
-      return h('div', { style: styles.card },
+      return h('div', { style: styles.card, 'data-mini-i18n': '1' },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
           h('div', { style: styles.title }, ct('settingsTitle', '遥控设置')),
           h('div', { style: { display: 'inline-flex', gap: 4 }, role: 'group', 'aria-label': 'Language' },
