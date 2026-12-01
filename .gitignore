@@ -143,3 +143,4 @@ keys/
 # 清单见 build-deps.json，取件用 scripts/fetch-build-deps.mjs
 #   appctr.aar 与 libtailscale.so 原本就有规则，这里补齐 frpc
 tools/frpc.exe
+i18n/inventory.json
