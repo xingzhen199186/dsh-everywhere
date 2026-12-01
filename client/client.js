@@ -110,10 +110,22 @@ window.__ModuleLoader__.load({
       walk(root);
     }
 
+    var hostI18nRetries = 0;
+
     function watchHostI18n() {
       if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return;
       var root = document.querySelector('[data-mini-i18n="1"]');
-      if (!root) return;
+      if (!root) {
+        // 词条比界面先到是常态：设置页还没渲染出来时就没有目标。
+        // 原来这里直接 return，于是**永远不再尝试**——整块翻译等于没做（2026-12-02 真机）。
+        // 现在最多重试 40 次（约 6 秒），足够等 React 挂载。
+        if (hostI18nRetries < 40) {
+          hostI18nRetries += 1;
+          if (typeof setTimeout === 'function') setTimeout(function () { applyHostI18n(); }, 150);
+        }
+        return;
+      }
+      hostI18nRetries = 0;
       translateHostSubtree(root);
       if (hostI18nObserver) hostI18nObserver.disconnect();
       hostI18nObserver = new MutationObserver(function () {
@@ -883,16 +895,11 @@ window.__ModuleLoader__.load({
         setLocaleState(loc);
         // 切到中文时得把已经换成英文的句子还原：重载一次页面最省事，
         // 也避免和"按表替换"打架（2026-12-01）。
+        // 语言切换后重跑一次翻译（2026-12-02）：不再整页重载——那会打断用户操作，
+        // 而且中文界面本来就该由 React 重新渲染，不需要我们插手。
         try {
-          if (typeof setTimeout === 'function') {
-            setTimeout(function () {
-              // 校验环境里没有 location（node 里跑这份文件），必须守住。
-              if (typeof location !== 'undefined' && location && typeof location.reload === 'function') {
-                location.reload();
-              }
-            }, 30);
-          }
-        } catch (e) { /* 重载不了就等下次渲染 */ }
+          if (typeof setTimeout === 'function') setTimeout(function () { applyHostI18n(); }, 60);
+        } catch (e) { /* 跑不了就等下次渲染 */ }
       };
       var ttsDraftState = useState({ apiKey: '', apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' });
       var ttsDraft = ttsDraftState[0];
