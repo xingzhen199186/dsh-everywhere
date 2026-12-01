@@ -3212,6 +3212,17 @@ public final class MainActivity extends Activity {
                                 ? String.valueOf((long) totalBytes)
                                 : expectedSha256.substring(0, Math.min(16, expectedSha256.length()));
                         java.io.File out = new java.io.File(dir, "app-" + tag + ".apk");
+                        // 缓存里那份对不上指纹就别用（2026-12-01 真机）：下载器看到
+                        // "文件已经在、长度也对"会直接跳过下载，于是把旧包送去安装——
+                        // 用户看到的就是"点了检查更新，弹出来的是上一次那个包"。
+                        if (out.exists() && expectedSha256 != null && !expectedSha256.isEmpty()) {
+                            String cached = sha256Of(out);
+                            if (!expectedSha256.equalsIgnoreCase(cached)) {
+                                android.util.Log.i("MiniBridge", "缓存包指纹不符，删掉重下");
+                                //noinspection ResultOfMethodCallIgnored
+                                out.delete();
+                            }
+                        }
                         final long total = expectedBytes;
                         // 服务器可能不认分段：那种情况下 total 未知，也照样能下完。
                         Net.DownloadOutcome outcome = Net.downloadPreferWhole(target, remoteSource ? null : cred, out, total, written -> {
