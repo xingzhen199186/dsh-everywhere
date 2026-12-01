@@ -263,7 +263,7 @@
  "重新连接": "Reconnect",
  "问不出来 Tailscale 现在是什么状态。": "Cannot tell what state Tailscale is in right now.",
  "隧道断了，正在恢复，约": "The tunnel dropped and is recovering, about ",
- "项。": " failures.",
+ "项。": " items.",
  "项目名，例如 我的项目": "Project name, for example My project",
  "飞书长连接、应用凭据与来源名单，以及语音朗读（DeepSeek TTS）。": "Feishu long connection, app credential and source list, plus read-aloud (DeepSeek TTS).",
  "验证中…": "Verifying…",
