@@ -2861,7 +2861,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: styles.card, 'data-mini-i18n': '1' },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
-          h('div', { style: styles.title }, ct('settingsTitle', '遥控设置')),
+          h('div', { style: styles.title }, ct('settingsTitle', '遥控设置') + ' ·LOADED-1202'),
           h('div', { style: { display: 'inline-flex', gap: 4 }, role: 'group', 'aria-label': 'Language' },
             h('button', {
               type: 'button',
