@@ -121,6 +121,26 @@ window.__ModuleLoader__.load({
     }
 
     var hostI18nRetries = 0;
+    var hostI18nTimer = null;
+
+    /**
+     * 定时扫一遍（2026-12-02 真机教训）。
+     *
+     * 折叠项在没展开时**根本不在 DOM 里**，展开时才挂进来；而 React 重画还可能
+     * 整块换掉根节点，让 MutationObserver 挂在旧节点上失效。两种情况都让
+     * "一次性替换"什么都抓不到。定时扫当前根最笨，但不受这两件事影响。
+     */
+    function startHostI18nTimer() {
+      if (typeof setInterval !== 'function' || hostI18nTimer) return;
+      var rounds = 0;
+      hostI18nTimer = setInterval(function () {
+        rounds += 1;
+        if (rounds > 600) { clearInterval(hostI18nTimer); hostI18nTimer = null; return; }
+        var root = typeof document !== 'undefined' && document.querySelector
+          ? document.querySelector('[data-mini-i18n="1"]') : null;
+        if (root) translateHostSubtree(root);
+      }, 400);
+    }
 
     function watchHostI18n() {
       if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return;
@@ -137,6 +157,7 @@ window.__ModuleLoader__.load({
       }
       hostI18nRetries = 0;
       translateHostSubtree(root);
+      startHostI18nTimer();
       if (hostI18nObserver) hostI18nObserver.disconnect();
       hostI18nObserver = new MutationObserver(function () {
         try {
@@ -2861,7 +2882,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: styles.card, 'data-mini-i18n': '1' },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
-          h('div', { style: styles.title }, ct('settingsTitle', '遥控设置') + ' ·LOADED-1202'),
+          h('div', { style: styles.title }, ct('settingsTitle', '遥控设置')),
           h('div', { style: { display: 'inline-flex', gap: 4 }, role: 'group', 'aria-label': 'Language' },
             h('button', {
               type: 'button',
