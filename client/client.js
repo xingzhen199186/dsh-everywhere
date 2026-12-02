@@ -74,6 +74,7 @@ window.__ModuleLoader__.load({
           .then(function (b) {
             if (b && b.ok && b.table) {
               HOST_I18N = b.table;
+              startHostI18nTimer();
               applyHostI18n();
               // 词典后到就重画一次：ct() 在渲染时查表，不重画就还用旧结果。
               for (var i = 0; i < hostI18nListeners.length; i++) {
@@ -135,10 +136,15 @@ window.__ModuleLoader__.load({
       var rounds = 0;
       hostI18nTimer = setInterval(function () {
         rounds += 1;
-        if (rounds > 600) { clearInterval(hostI18nTimer); hostI18nTimer = null; return; }
+        // 15 分钟：设置页什么时候被点开都行。原来只等 6 秒就放弃，
+        // 而用户几乎总是几分钟后才点开——这是整件事一直没生效的直接原因
+        // （2026-12-02，浏览器控制台实测：表 1897 条已加载，根节点从未找到）。
+        if (rounds > 2250) { clearInterval(hostI18nTimer); hostI18nTimer = null; return; }
         var root = typeof document !== 'undefined' && document.querySelector
           ? document.querySelector('[data-mini-i18n="1"]') : null;
-        if (root) translateHostSubtree(root);
+        if (root) {
+          translateHostSubtree(root);
+        }
       }, 400);
     }
 
