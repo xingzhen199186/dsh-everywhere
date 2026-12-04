@@ -62,6 +62,19 @@ window.__ModuleLoader__.load({
      * 取不到就原样显示，绝不因为翻译把界面弄空。
      */
     var HOST_I18N = {};
+    var HOST_I18N_KEY = 'dshMiniI18nCache';
+
+    // 先读本地缓存：这样第一次画到屏幕上就已经是对的语言，不会先中文再跳英文。
+    // 缓存过时也没关系——下面会重新拉一次并重画。
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var cachedRaw = localStorage.getItem(HOST_I18N_KEY);
+        if (cachedRaw) {
+          var cachedObj = JSON.parse(cachedRaw);
+          if (cachedObj && typeof cachedObj === 'object') HOST_I18N = cachedObj;
+        }
+      }
+    } catch (e) { /* 缓存不可用就等网络 */ }
     var hostI18nListeners = [];
     var hostI18nStarted = false;
 
@@ -74,8 +87,9 @@ window.__ModuleLoader__.load({
           .then(function (b) {
             if (b && b.ok && b.table) {
               HOST_I18N = b.table;
-              startHostI18nTimer();
-              applyHostI18n();
+              try {
+                if (typeof localStorage !== 'undefined') localStorage.setItem(HOST_I18N_KEY, JSON.stringify(b.table));
+              } catch (e) { /* 存不下就算了，下次再拉 */ }
               // 词典后到就重画一次：ct() 在渲染时查表，不重画就还用旧结果。
               for (var i = 0; i < hostI18nListeners.length; i++) {
                 try { hostI18nListeners[i](); } catch (e) { /* 忽略单个订阅者 */ }
@@ -98,90 +112,18 @@ window.__ModuleLoader__.load({
      *   2. 替换期间摘掉观察器，改完接上，避免自己触发自己（死循环＝白屏）；
      *   3. 只在文本真的不同时才写，减少无谓的变更通知。
      */
-    var hostI18nObserver = null;
-
-    function translateHostSubtree(root) {
-      if (!root || !root.childNodes) return;
-      if (getClientLocale() !== 'en-US') return;
-      var walk = function (node) {
-        for (var i = 0; i < node.childNodes.length; i++) {
-          var child = node.childNodes[i];
-          if (child.nodeType === 3) {
-            var raw = child.nodeValue;
-            var key = raw.trim();
-            if (key && Object.prototype.hasOwnProperty.call(HOST_I18N, key)) {
-              var next = raw.replace(key, HOST_I18N[key]);
-              if (next !== raw) child.nodeValue = next;
-            }
-          } else if (child.nodeType === 1) {
-            walk(child);
-          }
-        }
-      };
-      walk(root);
-    }
-
-    var hostI18nRetries = 0;
-    var hostI18nTimer = null;
-
     /**
-     * 定时扫一遍（2026-12-02 真机教训）。
+     * 取词即翻译（2026-12-04）。
      *
-     * 折叠项在没展开时**根本不在 DOM 里**，展开时才挂进来；而 React 重画还可能
-     * 整块换掉根节点，让 MutationObserver 挂在旧节点上失效。两种情况都让
-     * "一次性替换"什么都抓不到。定时扫当前根最笨，但不受这两件事影响。
+     * 行业常规做法：文案不写死中文，而是经过这个函数取出来，它在**渲染之前**
+     * 就按当前语言返回结果——所以屏幕上不会出现"先中文再跳英文"。
+     * 表里没有就返回原文，宁可显示中文也不显示空白。
      */
-    function startHostI18nTimer() {
-      if (typeof setInterval !== 'function' || hostI18nTimer) return;
-      var rounds = 0;
-      hostI18nTimer = setInterval(function () {
-        rounds += 1;
-        // 15 分钟：设置页什么时候被点开都行。原来只等 6 秒就放弃，
-        // 而用户几乎总是几分钟后才点开——这是整件事一直没生效的直接原因
-        // （2026-12-02，浏览器控制台实测：表 1897 条已加载，根节点从未找到）。
-        if (rounds > 2250) { clearInterval(hostI18nTimer); hostI18nTimer = null; return; }
-        var root = typeof document !== 'undefined' && document.querySelector
-          ? document.querySelector('[data-mini-i18n="1"]') : null;
-        if (root) {
-          translateHostSubtree(root);
-        }
-      }, 400);
-    }
-
-    function watchHostI18n() {
-      if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return;
-      var root = document.querySelector('[data-mini-i18n="1"]');
-      if (!root) {
-        // 词条比界面先到是常态：设置页还没渲染出来时就没有目标。
-        // 原来这里直接 return，于是**永远不再尝试**——整块翻译等于没做（2026-12-02 真机）。
-        // 现在最多重试 40 次（约 6 秒），足够等 React 挂载。
-        if (hostI18nRetries < 40) {
-          hostI18nRetries += 1;
-          if (typeof setTimeout === 'function') setTimeout(function () { applyHostI18n(); }, 150);
-        }
-        return;
-      }
-      hostI18nRetries = 0;
-      translateHostSubtree(root);
-      startHostI18nTimer();
-      if (hostI18nObserver) hostI18nObserver.disconnect();
-      hostI18nObserver = new MutationObserver(function () {
-        try {
-          hostI18nObserver.disconnect();
-          translateHostSubtree(root);
-        } finally {
-          if (hostI18nObserver) {
-            hostI18nObserver.observe(root, { childList: true, subtree: true, characterData: true });
-          }
-        }
-      });
-      hostI18nObserver.observe(root, { childList: true, subtree: true, characterData: true });
-    }
-
-    /** 词条到手、以及每次切换语言后都跑一遍。 */
-    function applyHostI18n() {
-      if (!HOST_I18N || !Object.keys(HOST_I18N).length) return;
-      try { watchHostI18n(); } catch (e) { /* 翻不了就保持中文 */ }
+    function L(text) {
+      if (typeof text !== 'string' || !text) return text;
+      if (getClientLocale() !== 'en-US') return text;
+      var mapped = HOST_I18N[text];
+      return typeof mapped === 'string' && mapped ? mapped : text;
     }
 
     /** 英文时把宿主给的中文整句换成英文；没命中就原样返回。 */
@@ -194,45 +136,45 @@ window.__ModuleLoader__.load({
 
     var CLIENT_I18N = {
       'zh-CN': {
-        settingsTitle: '遥控设置',
-        remoteWindowTitle: '远程窗口',
-        topSub: '手机扫码即可连接，密码已编入二维码。',
-        topWarn: '本页包含连接密码，请勿截图或转发。',
-        aiSetupBtn: '让 AI 带我配置',
-        aiSetupCopied: '提示词已复制；打开一个新会话粘贴即可。',
-        aiSetupHint: '会打开新会话并填好提示词，按发送即可。',
-        loadingPairing: '正在读取配对信息…',
-        expand: '展开', collapse: '收起', expandPrefix: '展开：', collapsePrefix: '收起：',
-        groupMobile: '手机连接', groupMobileSub: '二维码、连接地址与密码始终显示。',
-        groupExternal: '连接与固定地址', groupExternalSub: '公网隧道、A/B 固定地址、自建中继，以及 Tailscale HTTPS。',
-        groupComputers: '电脑与设备', groupComputersSub: '允许哪些电脑连接、已登记的设备，以及你能连的电脑。',
-        groupAgent: 'A/B 端协作', groupAgentSub: '作为 A 端配对、作为 B 端执行，以及 B 项目文件。',
-        groupFeishu: '通知与集成', groupFeishuSub: '飞书长连接、应用凭据与来源名单，以及语音朗读与识别（DeepSeek TTS / ASR）。',
-        groupSoul: '移魂大法', groupSoulSub: '把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。',
-        groupDiagnostics: '诊断与高级', groupDiagnosticsSub: '版本、进程、接口、服务与最近错误。',
-        subTailscale: 'Tailscale 提示', subTunnel: '公网访问', subManualUrl: '手动公网地址',
-        connMethods: '连接方式',
-        subBRelay: '专属固定地址', subSelfRelay: '自建中继（单用户）', subMultiRelay: '自建多用户中继', subServe: 'Tailscale HTTPS',
-        pwdTitle: '密码', pwdDesc: '当前连接密码，扫码时自动携带；也可在此查看或更换。',
-        show: '显示', hide: '藏起来', copyPwd: '复制密码', copyAddr: '复制地址', copied: '已复制',
-        pwdChangeHint: '换一个自己记得住的（至少 12 位）：', pwdPlaceholder: '想一个自己记得住的',
-        saving: '保存中…', save: '保存',
-        qrFallback: '二维码没画出来，用右边的链接也能进。',
-        ttsTitle: '语音朗读与识别（DeepSeek TTS / ASR）',
-        ttsDesc: '使用 DeepSeek 语音接口（/v1/tools/tts 与 /v1/tools/asr）支持手机端朗读 AI 回复与语音识别输入。API Key 仅保存在本机，不下发到手机，不读取 DSH 宿主凭据；调用会产生对应账户费用。',
-        ttsStatusOn: '已配置 API Key', ttsStatusOff: '未配置（手机端朗读或语音输入将提示先在此填写）',
+        settingsTitle: L('遥控设置'),
+        remoteWindowTitle: L('远程窗口'),
+        topSub: L('手机扫码即可连接，密码已编入二维码。'),
+        topWarn: L('本页包含连接密码，请勿截图或转发。'),
+        aiSetupBtn: L('让 AI 带我配置'),
+        aiSetupCopied: L('提示词已复制；打开一个新会话粘贴即可。'),
+        aiSetupHint: L('会打开新会话并填好提示词，按发送即可。'),
+        loadingPairing: L('正在读取配对信息…'),
+        expand: L('展开'), collapse: L('收起'), expandPrefix: L('展开：'), collapsePrefix: L('收起：'),
+        groupMobile: L('手机连接'), groupMobileSub: L('二维码、连接地址与密码始终显示。'),
+        groupExternal: L('连接与固定地址'), groupExternalSub: L('公网隧道、A/B 固定地址、自建中继，以及 Tailscale HTTPS。'),
+        groupComputers: L('电脑与设备'), groupComputersSub: L('允许哪些电脑连接、已登记的设备，以及你能连的电脑。'),
+        groupAgent: L('A/B 端协作'), groupAgentSub: L('作为 A 端配对、作为 B 端执行，以及 B 项目文件。'),
+        groupFeishu: L('通知与集成'), groupFeishuSub: L('飞书长连接、应用凭据与来源名单，以及语音朗读与识别（DeepSeek TTS / ASR）。'),
+        groupSoul: L('移魂大法'), groupSoulSub: L('把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。'),
+        groupDiagnostics: L('诊断与高级'), groupDiagnosticsSub: L('版本、进程、接口、服务与最近错误。'),
+        subTailscale: L('Tailscale 提示'), subTunnel: L('公网访问'), subManualUrl: L('手动公网地址'),
+        connMethods: L('连接方式'),
+        subBRelay: L('专属固定地址'), subSelfRelay: L('自建中继（单用户）'), subMultiRelay: L('自建多用户中继'), subServe: 'Tailscale HTTPS',
+        pwdTitle: L('密码'), pwdDesc: L('当前连接密码，扫码时自动携带；也可在此查看或更换。'),
+        show: L('显示'), hide: L('藏起来'), copyPwd: L('复制密码'), copyAddr: L('复制地址'), copied: L('已复制'),
+        pwdChangeHint: L('换一个自己记得住的（至少 12 位）：'), pwdPlaceholder: L('想一个自己记得住的'),
+        saving: L('保存中…'), save: L('保存'),
+        qrFallback: L('二维码没画出来，用右边的链接也能进。'),
+        ttsTitle: L('语音朗读与识别（DeepSeek TTS / ASR）'),
+        ttsDesc: L('使用 DeepSeek 语音接口（/v1/tools/tts 与 /v1/tools/asr）支持手机端朗读 AI 回复与语音识别输入。API Key 仅保存在本机，不下发到手机，不读取 DSH 宿主凭据；调用会产生对应账户费用。'),
+        ttsStatusOn: L('已配置 API Key'), ttsStatusOff: L('未配置（手机端朗读或语音输入将提示先在此填写）'),
         ttsKeyLabel: 'DeepSeek API Key',
-        ttsKeyPlaceholderSet: '已保存（留空保持不变）', ttsKeyPlaceholderEmpty: '粘贴 sk-... 格式的 DeepSeek API Key',
-        ttsOriginLabel: 'API 地址（可选，默认官方地址）', ttsOriginPlaceholder: 'https://api.deepseek.com',
-        ttsVoiceLabel: '默认朗读音色', ttsVoiceStella: '海星（女声）', ttsVoiceTide: '暗潮（男声）',
-        ttsVerify: '验证 Key', ttsVerifying: '验证中…', ttsVerifyOk: 'API Key 有效，手机端可直接朗读回复与语音输入。',
-        ttsClear: '清除 Key', ttsSaved: '已保存语音配置。', ttsCleared: '已清除 API Key。',
-        remoteLoading: '正在读取「其他电脑」名单…',
-        remoteEmpty: '还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。',
-        remoteHead: '其他电脑', remoteSub: '点一台，就把它的界面显示在这儿。',
-        remoteUnnamed: '（这台电脑没有名字）', remoteLastOk: '最近成功 {time}', remoteLastOkNone: '最近成功 还没有记录',
-        remoteTicketing: '取票中…', remoteConnectErr: '连不上「{name}」', remoteOtherPc: '那台电脑',
-        retry: '再试一次', reloadList: '重新读一遍', backToList: '← 返回列表',
+        ttsKeyPlaceholderSet: L('已保存（留空保持不变）'), ttsKeyPlaceholderEmpty: L('粘贴 sk-... 格式的 DeepSeek API Key'),
+        ttsOriginLabel: L('API 地址（可选，默认官方地址）'), ttsOriginPlaceholder: 'https://api.deepseek.com',
+        ttsVoiceLabel: L('默认朗读音色'), ttsVoiceStella: L('海星（女声）'), ttsVoiceTide: L('暗潮（男声）'),
+        ttsVerify: L('验证 Key'), ttsVerifying: L('验证中…'), ttsVerifyOk: L('API Key 有效，手机端可直接朗读回复与语音输入。'),
+        ttsClear: L('清除 Key'), ttsSaved: L('已保存语音配置。'), ttsCleared: L('已清除 API Key。'),
+        remoteLoading: L('正在读取「其他电脑」名单…'),
+        remoteEmpty: L('还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。'),
+        remoteHead: L('其他电脑'), remoteSub: L('点一台，就把它的界面显示在这儿。'),
+        remoteUnnamed: L('（这台电脑没有名字）'), remoteLastOk: L('最近成功 {time}'), remoteLastOkNone: L('最近成功 还没有记录'),
+        remoteTicketing: L('取票中…'), remoteConnectErr: L('连不上「{name}」'), remoteOtherPc: L('那台电脑'),
+        retry: L('再试一次'), reloadList: L('重新读一遍'), backToList: L('← 返回列表'),
       },
       'en-US': {
         settingsTitle: 'Remote Settings',
@@ -328,7 +270,7 @@ window.__ModuleLoader__.load({
     // （还在 lib/index.js 上，跨机那条路复用的取票/嵌框/过门也照旧），只是界面上没人走它了。
     // 「允许别的电脑连接」那个开关（宿主侧路由，只允许本机调用，见 lib/index.js）。
     // 它收 `{ enabled }`，回的也是整份配对信息（和公网那个开关同形状）。
-    // 关着的时候，配对和跨机取票两条路由一条都不接——这是用户能读懂的"关"。
+    // 关着的时候，配对和跨机取票两条路由一条都不接——这是用户能读懂的L("关")。
     var REMOTE_ACCESS_PATH = '/mini-remote/remote-access';
     var AGENT_ACCESS_PATH = '/mini-remote/agent-access';
     var AGENT_LIST_PATH = '/mini-remote/agent-list';
@@ -474,7 +416,7 @@ window.__ModuleLoader__.load({
       frameWrap: { position: 'relative', boxSizing: 'border-box', width: '100%', flex: '1 1 auto', minHeight: 320 },
       frame: { position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, display: 'block', background: 'var(--dsw-alias-bg-base,#fff)' },
       // 自动重取那一次（2026-10-17 补）：**框上面先摆一条看得见的说明**，框还是照旧铺满下面。
-      // 为什么非得有这一条：重试期间那一块本来就是白的/空的，不说话就等于"无声地又转一圈"，
+      // 为什么非得有这一条：重试期间那一块本来就是白的/空的，不说话就等于L("无声地又转一圈")，
       // 用户会以为界面卡住了（见 REMOTE_AUTO_RETRY_TEXT）。
       frameBox: { display: 'flex', flexDirection: 'column', boxSizing: 'border-box', width: '100%', flex: '1 1 auto', minHeight: 0 },
       frameNote: { flex: 'none', padding: '6px 12px', fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-tertiary,#8b93a1)', borderBottom: '1px solid var(--dsw-alias-border-l2,#e5e7eb)' },
@@ -578,13 +520,13 @@ window.__ModuleLoader__.load({
      *
      * 只有 20 秒兜底到点那一下会花掉它（每花一次就自动重取一张票、再给框一次机会）。
      * **每一次人主动发起的取票都会把它重置**（名单上点一台 / 设置页点「重连」/ 那一屏的
-     * 「再试一次」，都不带 `auto`，见 `fetchRemoteTicket`）——所以"自动重试"永远跟着一次
-     * 人的动作，最多一次，**绝不会变成"每 20 秒自己转一圈"那种新的无界行为**。
+     * 「再试一次」，都不带 `auto`，见 `fetchRemoteTicket`）——所以L("自动重试")永远跟着一次
+     * 人的动作，最多一次，**绝不会变成L("每 20 秒自己转一圈")那种新的无界行为**。
      */
     var remoteAutoRetrySpent = false;
 
     /**
-     * 屏幕上这一趟正在转的圈 / 立着的框，是不是"第一次没打开、自动再试一次"那一次。
+     * 屏幕上这一趟正在转的圈 / 立着的框，是不是L("第一次没打开、自动再试一次")那一次。
      *
      * 由自动那一次取票置起（`{ auto: true }`），由框真正 load 回来那一下放下。
      * 界面照它换一句话说（见 `REMOTE_AUTO_RETRY_TEXT`）——**不许无声地又转一圈**。
@@ -613,8 +555,8 @@ window.__ModuleLoader__.load({
     /**
      * 对面把这条记录撤销了时，界面上那句话。
      *
-     * 它和宿主写的那句（`REMOTE_REVOKED_HINT`，"那台电脑已经不认这枚凭据了……"）**同时**
-     * 出现：这一句说的是"现在是什么状况"，宿主那一句说的是"接下来怎么办"。用户手上真正
+     * 它和宿主写的那句（`REMOTE_REVOKED_HINT`，L("那台电脑已经不认这枚凭据了……")）**同时**
+     * 出现：这一句说的是L("现在是什么状况")，宿主那一句说的是L("接下来怎么办")。用户手上真正
      * 能做的只有一件事——拿对面的口令重新配一次，所以这一句必须摆在这一行上。
      */
     var REMOTE_REVOKED_ROW = '这台电脑已经被对方撤销了，要重新配对';
@@ -624,23 +566,23 @@ window.__ModuleLoader__.load({
      *
      * 宿主那一半把对面回的 **401 翻成了 502**，并且换成自己写的那句话（见 lib/index.js 的
      * `REMOTE_REVOKED_HINT`）——**401 本身到不了界面**。所以那句话是界面上唯一能认出
-     * "对面撤销了"的信号，认它最独特的那半句。认不出（对面换了说法、或者是别的错）就
+     * L("对面撤销了")的信号，认它最独特的那半句。认不出（对面换了说法、或者是别的错）就
      * 照原话显示，**绝不猜**：猜错的代价是让人去重新配对一台其实好着的电脑。
      */
     var REMOTE_REVOKED_MARK = '已经不认这枚凭据';
 
     /**
-     * 那一屏等多久还没打开，就算"框没打开"：先自动重取一张票再试一次，第二次到点才给人话。
+     * 那一屏等多久还没打开，就算L("框没打开")：先自动重取一张票再试一次，第二次到点才给人话。
      *
      * 为什么需要它：框里是**另一个源**（那台电脑的地址），我们一个字节都读不到
      * （2026-10-16 在无头 Edge 上量过：跨源的 `contentDocument` 是 null）。能等的只有
-     * "框自己有没有 load"。量出来的事实是——**502、端口上没人应答都会照常 load**
-     * （浏览器把错误页也算一次成功的文档），只有"连上了却一直不回话"这种才是真等不到。
-     * 所以这一条**不是**用来判"对面坏了没有"的，它兜的是"一个空白框永远挂在那儿"。
+     * L("框自己有没有 load")。量出来的事实是——**502、端口上没人应答都会照常 load**
+     * （浏览器把错误页也算一次成功的文档），只有L("连上了却一直不回话")这种才是真等不到。
+     * 所以这一条**不是**用来判L("对面坏了没有")的，它兜的是L("一个空白框永远挂在那儿")。
      *
      * 到点之后做什么（2026-10-17 补的那条约束）：
      *   · 这一次人的动作**还没用过**自动重取 → 先自动重取一张票、再给框一次机会
-     *     ——票是一次性的、30 秒就作废，"第一次加载被拖过 30 秒"那个洞就靠这一下救回来
+     *     ——票是一次性的、30 秒就作废，L("第一次加载被拖过 30 秒")那个洞就靠这一下救回来
      *     （见 `remoteAutoRetrySpent`）；
      *   · 自动那一趟也没成、又到点 → 才把框换成一句人话 + 「再试一次」，**不能是个转不完的圈**。
      */
@@ -650,7 +592,7 @@ window.__ModuleLoader__.load({
      * 自动重取那一次在屏幕上写的那句话（2026-10-17 补）。
      *
      * 为什么非有不可：换票那一刻和重试那个框的这 20 秒里，那一块本来就是白的/空的
-     * （`MiniRemotePanel` 里那两处渲染用它顶着）。不说话就等于"无声地又转一圈"，
+     * （`MiniRemotePanel` 里那两处渲染用它顶着）。不说话就等于L("无声地又转一圈")，
      * 用户会以为界面卡住了——这正是这一条补丁自己要防的坏法。
      */
     var REMOTE_AUTO_RETRY_TEXT = '第一次没打开，正在再试一次…';
@@ -662,11 +604,11 @@ window.__ModuleLoader__.load({
      * （lib/index.js 的 `REMOTE_CALL_TIMEOUT_MS` 与 `callRemote` 里那个 `AbortSignal.timeout`），
      * 所以正常情况下最坏 ~8 秒就会带着一句人话回来。15 秒 = 那条上限 + 一段余量
      * （宿主进程正忙、本机这一跳排在长任务后面）。**比 8 秒小是不对的**：那会把
-     * "慢一点但会成"的正当请求掐掉，用户白点一次。
+     * L("慢一点但会成")的正当请求掐掉，用户白点一次。
      *
      * 这一条防的是**另一个形状**的坏：宿主整个不回话（本机这个服务卡住、这一跳根本没被处理）
-     * ——那种情况下请求不会自己失败，界面就永远停在"正在向那台电脑换一张通行证…"，
-     * 那正是这个功能最要防的"转不完的圈"。到点主动掐掉，换成一句人话 + 「再试一次」。
+     * ——那种情况下请求不会自己失败，界面就永远停在L("正在向那台电脑换一张通行证…")，
+     * 那正是这个功能最要防的L("转不完的圈")。到点主动掐掉，换成一句人话 + 「再试一次」。
      */
     var REMOTE_TICKET_WAIT_MS = 15000;
 
@@ -675,7 +617,7 @@ window.__ModuleLoader__.load({
      * **一句人话 + 「再试一次」+ 顶上那条「← 返回列表」**，见 remoteProblemPanel 与 remoteScreen）。
      */
     var REMOTE_TIMEOUT_TEXT = '等这台电脑上的遥控服务回话，等了 ' + Math.round(REMOTE_TICKET_WAIT_MS / 1000) + ' 秒还没等到。\n'
-      + '它可能正忙，或者这会儿本机的服务卡住了。点下面的「再试一次」再换一张通行证。';
+      + L('它可能正忙，或者这会儿本机的服务卡住了。点下面的「再试一次」再换一张通行证。');
 
     /**
      * 去宿主那儿换一张票（**「重连」就是再调一次它**）。返回 `Promise<{ok,error?}>`。
@@ -697,8 +639,8 @@ window.__ModuleLoader__.load({
      *
      * ## 等不到回话：这一条请求**自己带一个超时**
      *
-     * 见 `REMOTE_TICKET_WAIT_MS`。到点我们主动掐掉这一趟，而且**认得出是"我们等不及了"**
-     * ——那不是网络自己断的，给的人话也必须是另一句（"等了 15 秒还没等到"）。
+     * 见 `REMOTE_TICKET_WAIT_MS`。到点我们主动掐掉这一趟，而且**认得出是L("我们等不及了")**
+     * ——那不是网络自己断的，给的人话也必须是另一句（L("等了 15 秒还没等到")）。
      *
      * ## 三个入口 + 一个自动入口（2026-10-17 补）
      *
@@ -707,7 +649,7 @@ window.__ModuleLoader__.load({
      * 两者的差别只有一处：自动那一次**不重置**那份预算，所以自动重取绝不会自己接着自己转。
      */
     function fetchRemoteTicket(id, name, opts) {
-      // **是不是"框没打开"那一下的自动重取**（2026-10-17 补，见 remoteAutoRetrySpent/remoteAutoRetry）。
+      // **是不是L("框没打开")那一下的自动重取**（2026-10-17 补，见 remoteAutoRetrySpent/remoteAutoRetry）。
       // 人按的每一次（不带 auto）都把那份预算重置：自动重取于是**永远跟着一次人的动作、最多一次**；
       // 而「再试一次」是人按的，所以它照旧可以一直点下去（无限次）。
       var auto = !!(opts && opts.auto);
@@ -726,7 +668,7 @@ window.__ModuleLoader__.load({
       var stopper = typeof AbortController === 'function' ? new AbortController() : null;
       var timer = null;
       /**
-       * 这一趟落地成"没成"：一句人话进 `remoteProblems[id]`，并清掉"正在换票"。
+       * 这一趟落地成L("没成")：一句人话进 `remoteProblems[id]`，并清掉L("正在换票")。
        * 和别的失败走的是**同一条路**——那一屏照旧是人话 + 「再试一次」+ 「← 返回列表」。
        */
       var fail = function (text) {
@@ -768,7 +710,7 @@ window.__ModuleLoader__.load({
             url: b.url,
             at: Date.now(),
             // 票的寿命（宿主说了算，真机上是 30 秒）。**界面不再照它定期重取**：票只在
-            // "开这一台"那一刻用一次（进门那一下兑成窗口会话 cookie），地址一旦交给框就不再变。
+            // L("开这一台")那一刻用一次（进门那一下兑成窗口会话 cookie），地址一旦交给框就不再变。
             // 留着这两个字段是如实记下宿主回执的形状，也方便出事时对时间。
             expiresIn: Number(b.expiresIn) || 0,
           };
@@ -776,16 +718,16 @@ window.__ModuleLoader__.load({
           return { ok: true };
         }
         var text = (b && b.error)
-          || ('「' + (name || '那台电脑') + '」回了一个 HTTP ' + r.status + '，也没说原因。'
-            + '看看那边 DSH 的控制台有没有报错，再点「再试一次」。');
+          || ('「' + (name || L('那台电脑')) + L('」回了一个 HTTP ') + r.status + L('，也没说原因。')
+            + L('看看那边 DSH 的控制台有没有报错，再点「再试一次」。'));
         remoteProblems[id] = { text: text, revoked: text.indexOf(REMOTE_REVOKED_MARK) >= 0 };
         notifyRemote();
         return { ok: false, error: text, revoked: remoteProblems[id].revoked };
       }).catch(function (err) {
         if (spent) return { ok: false, error: REMOTE_TIMEOUT_TEXT, revoked: false };
-        return fail('这台机器到「' + (name || '那台电脑') + '」的网络不通，没拿到回应。\n'
+        return fail(L('这台机器到「') + (name || L('那台电脑')) + '」的网络不通，没拿到回应。\n'
           + '常见原因：两台不在同一个网络、那台电脑关了或没开 DSH、地址或端口变了。\n'
-          + '先确认那台电脑开着 DSH，再点下面的「再试一次」。'
+          + L('先确认那台电脑开着 DSH，再点下面的「再试一次」。')
           + (err && err.message ? '\n（技术细节：' + err.message + '）' : ''));
       });
     }
@@ -794,7 +736,7 @@ window.__ModuleLoader__.load({
      * 从「某一台的界面」**退回名单**：手上这一趟放下，人还留在我们这一屏里（2026-10-17）。
      *
      * 和下面的 `leaveRemotePanel` 是两件事：那个是**离开这一屏**（回到进来之前那一屏），
-     * 这个是**只上一层**。两处都用到它：界面顶上那枚「← 返回列表」，和"再点一下侧栏那一条"
+     * 这个是**只上一层**。两处都用到它：界面顶上那枚「← 返回列表」，和L("再点一下侧栏那一条")
      * （见 onDocumentClick）。
      */
     function leaveRemoteScreen() {
@@ -807,7 +749,7 @@ window.__ModuleLoader__.load({
     /**
      * 从名单上点开一台：**先记住是哪一台**，再去换一张票（那一下的成败都落在这一份状态里）。
      *
-     * 顺序是刻意的：先写 `remoteTarget` 再取票，取票失败时那一屏才说得清"是哪一台没成"
+     * 顺序是刻意的：先写 `remoteTarget` 再取票，取票失败时那一屏才说得清L("是哪一台没成")
      * ——照票去画的话，屏幕上会出现上一台电脑的界面（见 `remoteTarget` 那段）。
      * 设置页那一块（`connectRemote`）走的是同一条路的前两步，第三步它自己接（切到这一屏 + 关掉设置页）。
      */
@@ -829,9 +771,9 @@ window.__ModuleLoader__.load({
      *
      * `props.close` 是**设置页外壳递进来的**（dsh-client-ui-settings-general 的
      * `renderSlot("settings.section", { close: onClose })`）：设置页是一个盖在整个界面
-     * 上的浮层，要"整屏显示别的电脑"就得先把它关掉——不关的话切过去的那一屏在它后面，
-     * 用户看到的是"点了没反应"。拿不到（极简假壳里）也不要紧：那一块会如实说清
-     * "点侧栏那枚图标去看"（见 connectRemote）。
+     * 上的浮层，要L("整屏显示别的电脑")就得先把它关掉——不关的话切过去的那一屏在它后面，
+     * 用户看到的是L("点了没反应")。拿不到（极简假壳里）也不要紧：那一块会如实说清
+     * L("点侧栏那枚图标去看")（见 connectRemote）。
      */
     function MiniRemoteSettingsTab(props) {
       // 词条表晚于首次渲染到达：订阅一次，到货后强制重画，界面才会用上英文。
@@ -952,7 +894,6 @@ window.__ModuleLoader__.load({
         // 语言切换后重跑一次翻译（2026-12-02）：不再整页重载——那会打断用户操作，
         // 而且中文界面本来就该由 React 重新渲染，不需要我们插手。
         try {
-          if (typeof setTimeout === 'function') setTimeout(function () { applyHostI18n(); }, 60);
         } catch (e) { /* 跑不了就等下次渲染 */ }
       };
       var ttsDraftState = useState({ apiKey: '', apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' });
@@ -1244,11 +1185,11 @@ window.__ModuleLoader__.load({
                 setBAllowShell(Boolean(r.body.bAgent.allowShell));
                 setBAllowManage(Boolean(r.body.bAgent.allowManage));
               }
-            } else setFailure('读不到配对信息：这台电脑上的服务返回了 HTTP ' + r.status + '。');
+            } else setFailure(L('读不到配对信息：这台电脑上的服务返回了 HTTP ') + r.status + '。');
           })
           .catch(function (err) {
             if (!alive) return;
-            setFailure('连不上这台电脑上的遥控服务：' + ((err && err.message) || String(err)));
+            setFailure(L('连不上这台电脑上的遥控服务：') + ((err && err.message) || String(err)));
           });
         return function () {
           alive = false;
@@ -1453,13 +1394,13 @@ window.__ModuleLoader__.load({
           .then(function (r) {
             if (r.body && r.body.selfRelay) setRelayInfo(r.body.selfRelay);
             if (r.body && r.body.ok) {
-              setRelayNote(action === 'test' ? '公网测试通过。' : (action === 'stop' ? '已停止。' : '已保存。'));
+              setRelayNote(action === 'test' ? L('公网测试通过。') : (action === 'stop' ? L('已停止。') : L('已保存。')));
             } else {
-              setRelayError((r.body && r.body.error) || ('操作失败：HTTP ' + r.status));
+              setRelayError((r.body && r.body.error) || (L('操作失败：HTTP ') + r.status));
             }
           })
           .catch(function (err) {
-            setRelayError('操作失败：' + ((err && err.message) || String(err)));
+            setRelayError(L('操作失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -1490,11 +1431,11 @@ window.__ModuleLoader__.load({
             }
             if (payload && payload.ok && (action === 'start' || action === 'retry' || action === 'purge' || action === 'purge-local')) setBActivation('');
             if (!payload || !payload.ok) {
-              setBRelayError((payload && payload.error) || ('专属固定地址操作失败：HTTP ' + r.status));
+              setBRelayError((payload && payload.error) || (L('专属固定地址操作失败：HTTP ') + r.status));
             }
           })
           .catch(function (err) {
-            setBRelayError('专属固定地址操作失败：' + ((err && err.message) || String(err)));
+            setBRelayError(L('专属固定地址操作失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -1546,12 +1487,12 @@ window.__ModuleLoader__.load({
             if (!payload || !payload.ok) {
               setMultiRelayError(
                 (payload && (payload.error || (payload.multiRelay && payload.multiRelay.lastError)))
-                  || ('自建多用户中继操作失败：HTTP ' + r.status)
+                  || (L('自建多用户中继操作失败：HTTP ') + r.status)
               );
             }
           })
           .catch(function (err) {
-            setMultiRelayError('自建多用户中继操作失败：' + ((err && err.message) || String(err)));
+            setMultiRelayError(L('自建多用户中继操作失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -1573,7 +1514,7 @@ window.__ModuleLoader__.load({
        *
        * 每次动作之后都**重新读一遍服务端那份**，而不是在本地改一改数组（改名就把
        * 名字换掉、撤销就把那一行删掉）：屏幕上显示的必须就是服务端此刻认的那份名册。
-       * 本地拼一份"看起来对"的列表，迟早和真名册分叉——而分叉的表现正是这一节最不能
+       * 本地拼一份L("看起来对")的列表，迟早和真名册分叉——而分叉的表现正是这一节最不能
        * 出的那种错：「界面上删了，那台手机还能进」。
        */
       var loadDevices = function () {
@@ -1593,20 +1534,20 @@ window.__ModuleLoader__.load({
               // **这条路不在这儿**（宿主那一半是旧版，或者设置页没走到我们那台服务器）。
               // 这一支单独写，是因为那种情况下服务端回的是一句给程序看的「not found」——
               // 原样摆在设置页上，用户看到的就是一条外星文，而下一步其实只有一句话：重启。
-              setDevicesError('读设备名单失败：这台电脑上的服务没有这个接口（HTTP ' + r.status + '）。重启一次 DSH 再试。');
+              setDevicesError(L('读设备名单失败：这台电脑上的服务没有这个接口（HTTP ') + r.status + L('）。重启一次 DSH 再试。'));
             } else {
-              setDevicesError((b && b.error) || ('读设备名单失败：服务返回了 HTTP ' + r.status + '。'));
+              setDevicesError((b && b.error) || (L('读设备名单失败：服务返回了 HTTP ') + r.status + '。'));
             }
           })
           .catch(function (err) {
-            setDevicesError('读设备名单失败：' + ((err && err.message) || String(err)));
+            setDevicesError(L('读设备名单失败：') + ((err && err.message) || String(err)));
           });
       };
 
       /**
        * 名单在**配对信息到了之后**才拉。
        *
-       * 判据只看"配对信息回来没有"，**不看它的 ok**：`ok:false` 说的是"这台电脑现在
+       * 判据只看L("配对信息回来没有")，**不看它的 ok**：`ok:false` 说的是"这台电脑现在
        * 没有手机连得上的地址"（比如只绑了回环），而设备名册跟那件事一点关系都没有——
        * 地址连不上的时候，用户恰恰更需要看到名单、把旧设备撤掉。三条路由只要有
        * webServer 就在，和手机服务绑了哪个地址无关。
@@ -1636,11 +1577,11 @@ window.__ModuleLoader__.load({
             );
           })
           .then(function (r) {
-            if (!r.body || !r.body.ok) throw new Error((r.body && r.body.error) || ('清理失败：HTTP ' + r.status));
+            if (!r.body || !r.body.ok) throw new Error((r.body && r.body.error) || (L('清理失败：HTTP ') + r.status));
             setCleanupAsk(false);
             setCleanupNote(r.body.removed > 0
-              ? ('清掉了 ' + r.body.removed + ' 台 30 天没用过的设备。')
-              : '没有 30 天没用过的设备，名单没动。');
+              ? (L('清掉了 ') + r.body.removed + L(' 台 30 天没用过的设备。'))
+              : L('没有 30 天没用过的设备，名单没动。'));
             return loadDevices();
           })
           .catch(function (err) { setDevicesError((err && err.message) || String(err)); })
@@ -1679,7 +1620,7 @@ window.__ModuleLoader__.load({
         if (!renaming) return;
         var next = (renaming.draft || '').trim();
         if (!next) {
-          setDevicesError('名字不能是空的。');
+          setDevicesError(L('名字不能是空的。'));
           return;
         }
         setBusy(true);
@@ -1687,7 +1628,7 @@ window.__ModuleLoader__.load({
           .then(function (r) {
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
             if (!b || b.ok !== true) {
-              setDevicesError((b && b.error) || ('改名失败：服务返回了 HTTP ' + r.status + '。'));
+              setDevicesError((b && b.error) || (L('改名失败：服务返回了 HTTP ') + r.status + '。'));
               return undefined;
             }
             setDevicesError(null);
@@ -1696,7 +1637,7 @@ window.__ModuleLoader__.load({
             return loadDevices();
           })
           .catch(function (err) {
-            setDevicesError('改名失败：' + ((err && err.message) || String(err)));
+            setDevicesError(L('改名失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -1714,7 +1655,7 @@ window.__ModuleLoader__.load({
           .then(function (r) {
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
             if (!b || b.ok !== true) {
-              setDevicesError((b && b.error) || ('撤销失败：服务返回了 HTTP ' + r.status + '。'));
+              setDevicesError((b && b.error) || (L('撤销失败：服务返回了 HTTP ') + r.status + '。'));
               return undefined;
             }
             setDevicesError(null);
@@ -1722,7 +1663,7 @@ window.__ModuleLoader__.load({
             return loadDevices();
           })
           .catch(function (err) {
-            setDevicesError('撤销失败：' + ((err && err.message) || String(err)));
+            setDevicesError(L('撤销失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -1759,13 +1700,13 @@ window.__ModuleLoader__.load({
             } else if (r.status === 404 || r.status === 405) {
               // 这条路不在这儿：宿主那一半是旧版。服务端回的是给程序看的 `not found`，
               // 原样摆出来用户读不懂，而下一步只有一句话：重启。
-              setRemotesError('读「其他电脑」名单失败：这台电脑上的服务没有这个接口（HTTP ' + r.status + '）。重启一次 DSH 再试。');
+              setRemotesError(L('读「其他电脑」名单失败：这台电脑上的服务没有这个接口（HTTP ') + r.status + L('）。重启一次 DSH 再试。'));
             } else {
-              setRemotesError((b && b.error) || ('读「其他电脑」名单失败：服务返回了 HTTP ' + r.status + '。'));
+              setRemotesError((b && b.error) || (L('读「其他电脑」名单失败：服务返回了 HTTP ') + r.status + '。'));
             }
           })
           .catch(function (err) {
-            setRemotesError('读「其他电脑」名单失败：' + ((err && err.message) || String(err)));
+            setRemotesError(L('读「其他电脑」名单失败：') + ((err && err.message) || String(err)));
           });
       };
 
@@ -1795,14 +1736,14 @@ window.__ModuleLoader__.load({
               setSelfcheck(b);
               setSelfError(null);
             } else if (r.status === 404 || r.status === 405) {
-              setSelfError('这台电脑上的服务没有「自检」这个接口（HTTP ' + r.status + '）。'
-                + '装上的是新版、跑的却可能是旧版——重启一次 DSH 才会加载新版本。');
+              setSelfError(L('这台电脑上的服务没有「自检」这个接口（HTTP ') + r.status + '）。'
+                + L('装上的是新版、跑的却可能是旧版——重启一次 DSH 才会加载新版本。'));
             } else {
-              setSelfError((b && b.error) || ('读自检失败：服务返回了 HTTP ' + r.status + '。'));
+              setSelfError((b && b.error) || (L('读自检失败：服务返回了 HTTP ') + r.status + '。'));
             }
           })
           .catch(function (err) {
-            setSelfError('读自检失败：' + ((err && err.message) || String(err)));
+            setSelfError(L('读自检失败：') + ((err && err.message) || String(err)));
           });
       };
 
@@ -1817,7 +1758,7 @@ window.__ModuleLoader__.load({
       /**
        * 添加一台电脑：拿它的**口令**换一枚自己的凭据（换到了才落盘，见 lib/index.js）。
        *
-       * 前端这两道拦的只是"太明显了"的空格（当场说清，不用等一趟网络）；真正的门在宿主
+       * 前端这两道拦的只是L("太明显了")的空格（当场说清，不用等一趟网络）；真正的门在宿主
        * 那一边，这里改了那边不改照样进不去——和改密码那一块同一条口径。
        */
       /**
@@ -1829,7 +1770,7 @@ window.__ModuleLoader__.load({
        * 窗口会话 cookie，它是 `SameSite=None; Secure`（跨站子框架里非这样不可），而浏览器
        * 在非 https 的地址上会把这枚 cookie **直接丢掉**，之后每个请求都过不去。
        *
-       * 这个失败**不在配对的时刻发生**，而是延后到"点开那一行"——用户会以为是界面坏了。
+       * 这个失败**不在配对的时刻发生**，而是延后到L("点开那一行")——用户会以为是界面坏了。
        * 所以宁可当场拒绝，把原因说在源头。
        *
        * ## 回环地址例外
@@ -1844,10 +1785,10 @@ window.__ModuleLoader__.load({
         var text = String(raw || '').trim();
         if (!text) return null;   // 空地址有它自己那一句提示
         var m = /^([a-z][a-z0-9+.-]*):\/\//i.exec(text);
-        if (!m) return '地址要以 http:// 或 https:// 开头——就是那台电脑「遥控设置」页里那条。';
+        if (!m) return L('地址要以 http:// 或 https:// 开头——就是那台电脑「遥控设置」页里那条。');
         var scheme = m[1].toLowerCase();
         if (scheme === 'https') return null;
-        if (scheme !== 'http') return '只支持 http:// 和 https:// 两种地址。';
+        if (scheme !== 'http') return L('只支持 http:// 和 https:// 两种地址。');
         // 拆出主机看是不是回环（`[::1]:3090` 这种要先把方括号里的整段取出来）
         var rest = text.slice(m[0].length);
         var hostPort = rest.split('/')[0];
@@ -1856,9 +1797,9 @@ window.__ModuleLoader__.load({
           : hostPort.split(':')[0];
         host = host.toLowerCase();
         if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]') return null;
-        return '这台电脑的地址要用 https://（Tailscale 那条就是）。'
+        return L('这台电脑的地址要用 https://（Tailscale 那条就是）。')
           + 'http:// 能配对、也能取票，但打开那一屏会是白的——进门要种的那枚会话凭据，'
-          + '浏览器在非 https 的地址上会直接丢掉。';
+          + L('浏览器在非 https 的地址上会直接丢掉。');
       }
 
       var saveAdd = function () {
@@ -1866,8 +1807,8 @@ window.__ModuleLoader__.load({
         var baseUrl = (addDraft.baseUrl || '').trim();
         var token = (addDraft.token || '').trim();
         if (!baseUrl) {
-          setAddError('要填那台电脑的地址——就是它的「遥控设置」页那条（必须是 https://；'
-            + '只有填本机回环地址时才可以用 http://）。不要带 /mini 和它后面的参数。');
+          setAddError(L('要填那台电脑的地址——就是它的「遥控设置」页那条（必须是 https://；')
+            + L('只有填本机回环地址时才可以用 http://）。不要带 /mini 和它后面的参数。'));
           return;
         }
         var rejected = baseUrlRejection(baseUrl);
@@ -1876,7 +1817,7 @@ window.__ModuleLoader__.load({
           return;
         }
         if (!token) {
-          setAddError('要填那台电脑的口令（在它的「遥控设置」里能复制到）。');
+          setAddError(L('要填那台电脑的口令（在它的「遥控设置」里能复制到）。'));
           return;
         }
         setAddError(null);
@@ -1889,7 +1830,7 @@ window.__ModuleLoader__.load({
           .then(function (r) {
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
             if (!b || b.ok !== true) {
-              setAddError((b && b.error) || ('添加失败：服务返回了 HTTP ' + r.status + '。'));
+              setAddError((b && b.error) || (L('添加失败：服务返回了 HTTP ') + r.status + '。'));
               return undefined;
             }
             setAddDraft(null);
@@ -1898,7 +1839,7 @@ window.__ModuleLoader__.load({
             return loadRemotes();
           })
           .catch(function (err) {
-            setAddError('添加失败：' + ((err && err.message) || String(err)));
+            setAddError(L('添加失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -1907,7 +1848,7 @@ window.__ModuleLoader__.load({
        * 真的断开一台电脑：**只删这台电脑上的那一条**（对面那份记录照旧在，见 lib/remotes.js）。
        *
        * 只有二次确认之后才会走到这儿。成功之后把宿主给的那句话（`note`）摆出来——
-       * 它说的是"对面还留着这条记录，要彻底收回得去那边撤销"。这是最容易留下的误会：
+       * 它说的是L("对面还留着这条记录，要彻底收回得去那边撤销")。这是最容易留下的误会：
        * 用户以为断开等于收回了权限。
        */
       var forgetRemote = function (id) {
@@ -1916,7 +1857,7 @@ window.__ModuleLoader__.load({
           .then(function (r) {
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
             if (!b || b.ok !== true) {
-              setRemotesError((b && b.error) || ('断开失败：服务返回了 HTTP ' + r.status + '。'));
+              setRemotesError((b && b.error) || (L('断开失败：服务返回了 HTTP ') + r.status + '。'));
               return undefined;
             }
             setRemotesError(null);
@@ -1928,7 +1869,7 @@ window.__ModuleLoader__.load({
             return loadRemotes();
           })
           .catch(function (err) {
-            setRemotesError('断开失败：' + ((err && err.message) || String(err)));
+            setRemotesError(L('断开失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -1946,7 +1887,7 @@ window.__ModuleLoader__.load({
        *
        * 切那一屏要两样东西：官方布局服务的把手（`layoutFace`），和设置页外壳递进来的
        * `close`（设置页是一个盖在界面上的浮层，不关掉它，切过去的那一屏还在它后面，
-       * 用户看到的是"什么都没发生"）。两样缺一，就把"去侧栏那枚图标点一下"这条路指给他
+       * 用户看到的是L("什么都没发生")）。两样缺一，就把L("去侧栏那枚图标点一下")这条路指给他
        * ——票已经在手上了，那一下照旧打开。
        */
       var connectRemote = function (one) {
@@ -1957,8 +1898,8 @@ window.__ModuleLoader__.load({
           if (!r.ok) return;
           if (goToRemotePanel()) return;
           remoteProblems[one.id] = {
-            text: '票已经换到了，但这个界面没能自己切到那一屏。关掉设置页，点侧栏那枚「远程窗口」，'
-              + '就能看到那台电脑的界面。',
+            text: L('票已经换到了，但这个界面没能自己切到那一屏。关掉设置页，点侧栏那枚「远程窗口」，')
+              + L('就能看到那台电脑的界面。'),
             revoked: false,
           };
           notifyRemote();
@@ -2011,19 +1952,19 @@ window.__ModuleLoader__.load({
               setTailnetResult(r.body);
               setTailnetToken('');
             } else {
-              setTailnetError((r.body && r.body.error) || '生成失败：服务端没有给出原因。');
+              setTailnetError((r.body && r.body.error) || L('生成失败：服务端没有给出原因。'));
             }
           })
           .catch(function () {
             setTailnetBusy(false);
-            setTailnetError('生成失败：连不上本机服务，稍后再试。');
+            setTailnetError(L('生成失败：连不上本机服务，稍后再试。'));
           });
       };
 
       var savePassword = function () {
         var next = (draft || '').trim();
         if (next.length < MIN_PASSWORD_LEN) {
-          setPwdError('密码至少要 ' + MIN_PASSWORD_LEN + ' 位，现在这串只有 ' + next.length + ' 位。');
+          setPwdError(L('密码至少要 ') + MIN_PASSWORD_LEN + L(' 位，现在这串只有 ') + next.length + L(' 位。'));
           return;
         }
         setPwdError(null);
@@ -2044,11 +1985,11 @@ window.__ModuleLoader__.load({
               setDraft('');
               setInfo(r.body);
             } else {
-              setPwdError((r.body && r.body.error) || ('改密码失败：服务返回了 HTTP ' + r.status + '。'));
+              setPwdError((r.body && r.body.error) || (L('改密码失败：服务返回了 HTTP ') + r.status + '。'));
             }
           })
           .catch(function (err) {
-            setPwdError('改密码失败：' + ((err && err.message) || String(err)));
+            setPwdError(L('改密码失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2077,10 +2018,10 @@ window.__ModuleLoader__.load({
                 var submittedInvite = extra.relayInviteCode;
                 setARelayInvite(function (current) { return current === submittedInvite ? '' : current; });
               }
-            } else setFailure('切换公网访问失败：服务返回了 HTTP ' + r.status + '。');
+            } else setFailure(L('切换公网访问失败：服务返回了 HTTP ') + r.status + '。');
           })
           .catch(function (err) {
-            setFailure('切换公网访问失败：' + ((err && err.message) || String(err)));
+            setFailure(L('切换公网访问失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2101,10 +2042,10 @@ window.__ModuleLoader__.load({
           })
           .then(function (r) {
             if (r.body && typeof r.body === 'object') { setInfo(r.body); setFailure(null); }
-            else setFailure('共享固定地址操作失败：服务返回了 HTTP ' + r.status + '。');
+            else setFailure(L('共享固定地址操作失败：服务返回了 HTTP ') + r.status + '。');
           })
           .catch(function (err) {
-            setFailure('共享固定地址操作失败：' + ((err && err.message) || String(err)));
+            setFailure(L('共享固定地址操作失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2136,10 +2077,10 @@ window.__ModuleLoader__.load({
           })
           .then(function (r) {
             if (r.body && typeof r.body === 'object') { setInfo(r.body); setFailure(null); }
-            else setFailure('切换「允许别的电脑连接」失败：服务返回了 HTTP ' + r.status + '。');
+            else setFailure(L('切换「允许别的电脑连接」失败：服务返回了 HTTP ') + r.status + '。');
           })
           .catch(function (err) {
-            setFailure('切换「允许别的电脑连接」失败：' + ((err && err.message) || String(err)));
+            setFailure(L('切换「允许别的电脑连接」失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2162,10 +2103,10 @@ window.__ModuleLoader__.load({
           })
           .then(function (r) {
             if (r.body && typeof r.body === 'object') { setInfo(r.body); setFailure(null); }
-            else setAgentError('切换「作为 A 端」失败：服务返回了 HTTP ' + r.status + '。');
+            else setAgentError(L('切换「作为 A 端」失败：服务返回了 HTTP ') + r.status + '。');
           })
           .catch(function (err) {
-            setAgentError('切换「作为 A 端」失败：' + ((err && err.message) || String(err)));
+            setAgentError(L('切换「作为 A 端」失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2184,10 +2125,10 @@ window.__ModuleLoader__.load({
           })
           .then(function (r) {
             if (r.body && r.body.ok) setAgentCode(r.body);
-            else setAgentError((r.body && r.body.error) || ('生成配对码失败：HTTP ' + r.status));
+            else setAgentError((r.body && r.body.error) || (L('生成配对码失败：HTTP ') + r.status));
           })
           .catch(function (err) {
-            setAgentError('生成配对码失败：' + ((err && err.message) || String(err)));
+            setAgentError(L('生成配对码失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2219,10 +2160,10 @@ window.__ModuleLoader__.load({
           })
           .then(function (r) {
             if (r.body && typeof r.body === 'object' && r.body.agents) { setInfo(r.body); setFailure(null); }
-            else setAgentError((r.body && r.body.error) || ('撤销失败：HTTP ' + r.status));
+            else setAgentError((r.body && r.body.error) || (L('撤销失败：HTTP ') + r.status));
           })
           .catch(function (err) {
-            setAgentError('撤销失败：' + ((err && err.message) || String(err)));
+            setAgentError(L('撤销失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2251,11 +2192,11 @@ window.__ModuleLoader__.load({
               setBUrl(r.body.bAgent.url || bUrl);
               setBRoots((r.body.bAgent.roots || []).join('\n'));
             } else {
-              setBError((r.body && r.body.error) || ('配对失败：HTTP ' + r.status));
+              setBError((r.body && r.body.error) || (L('配对失败：HTTP ') + r.status));
             }
           })
           .catch(function (err) {
-            setBError('配对失败：' + ((err && err.message) || String(err)));
+            setBError(L('配对失败：') + ((err && err.message) || String(err)));
           })
           .then(function () {
             bPairingRef.current = false;
@@ -2276,7 +2217,7 @@ window.__ModuleLoader__.load({
         fetch(B_BROWSE_PATH)
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '列不出 B 的目录');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('列不出 B 的目录'));
             setBBrowse({
               open: true, path: '', roots: body.roots || [], entries: [],
               error: null, busy: false, mkdirOpen: false, mkdirName: '',
@@ -2298,7 +2239,7 @@ window.__ModuleLoader__.load({
         fetch(B_BROWSE_PATH + '?path=' + encodeURIComponent(path))
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '列不出这个目录');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('列不出这个目录'));
             setBBrowse(function (cur) {
               return Object.assign({}, cur || {}, {
                 open: true, path: body.path || path, roots: body.roots || [],
@@ -2343,7 +2284,7 @@ window.__ModuleLoader__.load({
         })
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '建不了文件夹');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('建不了文件夹'));
             browseBTo(target);
           })
           .catch(function (err) {
@@ -2365,7 +2306,7 @@ window.__ModuleLoader__.load({
         })
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '建不了 B 会话');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('建不了 B 会话'));
             setBProjectCreated({ projectId: project.id, sessionId: body.sessionId });
             // 创建和打开分两步：服务端只建，客户端拿 id 再打开。直接 startSession
             // 在这个宿主上会把 DSH 带崩，拆开更稳。
@@ -2373,7 +2314,7 @@ window.__ModuleLoader__.load({
               try {
                 uiWorkspaceFace.openSession(body.sessionId);
               } catch (err) {
-                setBProjectError('会话建好了，但打开失败：' + ((err && err.message) || String(err)));
+                setBProjectError(L('会话建好了，但打开失败：') + ((err && err.message) || String(err)));
               }
             }
           })
@@ -2389,7 +2330,7 @@ window.__ModuleLoader__.load({
         fetch(B_PROJECT_PATH + '?action=list&id=' + encodeURIComponent(project.id))
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '列不出 B 的文件');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('列不出 B 的文件'));
             setBProjectView({
               project: project, path: body.listing.path || project.bRoot,
               entries: body.listing.entries || [], file: null, error: null, loading: false,
@@ -2411,7 +2352,7 @@ window.__ModuleLoader__.load({
         fetch(B_PROJECT_PATH + '?action=list&id=' + encodeURIComponent(view.project.id) + '&path=' + encodeURIComponent(dirPath))
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '列不出这个目录');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('列不出这个目录'));
             setBProjectView({
               project: view.project, path: body.listing.path || dirPath,
               entries: body.listing.entries || [], file: null, error: null, loading: false,
@@ -2430,7 +2371,7 @@ window.__ModuleLoader__.load({
         fetch(B_PROJECT_PATH + '?action=read&id=' + encodeURIComponent(view.project.id) + '&path=' + encodeURIComponent(filePath))
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '读不了这个文件');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('读不了这个文件'));
             setBProjectView({
               project: view.project, path: view.path, entries: view.entries,
               file: body.file, error: null, loading: false,
@@ -2454,7 +2395,7 @@ window.__ModuleLoader__.load({
         })
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '建不了 B 项目');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('建不了 B 项目'));
             setInfo(function (prev) {
               if (!prev || !prev.agent) return prev;
               return Object.assign({}, prev, { agent: Object.assign({}, prev.agent, { projects: body.projects || [] }) });
@@ -2483,7 +2424,7 @@ window.__ModuleLoader__.load({
         })
           .then(function (res) { return res.json(); })
           .then(function (body) {
-            if (!body || !body.ok) throw new Error((body && body.error) || '移除失败');
+            if (!body || !body.ok) throw new Error((body && body.error) || L('移除失败'));
             setInfo(function (prev) {
               if (!prev || !prev.agent) return prev;
               return Object.assign({}, prev, { agent: Object.assign({}, prev.agent, { projects: body.projects || [] }) });
@@ -2515,11 +2456,11 @@ window.__ModuleLoader__.load({
               setInfo(function (prev) { return Object.assign({}, prev || {}, { bAgent: r.body.bAgent }); });
               if (r.body.bAgent.error) setBError(r.body.bAgent.error);
             } else {
-              setBError((r.body && r.body.error) || ('切换失败：HTTP ' + r.status));
+              setBError((r.body && r.body.error) || (L('切换失败：HTTP ') + r.status));
             }
           })
           .catch(function (err) {
-            setBError('切换失败：' + ((err && err.message) || String(err)));
+            setBError(L('切换失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2547,11 +2488,11 @@ window.__ModuleLoader__.load({
               setBAllowWrite(Boolean(r.body.bAgent.allowWrite));
               if (r.body.bAgent.error) setBError(r.body.bAgent.error);
             } else {
-              setBError((r.body && r.body.error) || ('切换写文件失败：HTTP ' + r.status));
+              setBError((r.body && r.body.error) || (L('切换写文件失败：HTTP ') + r.status));
             }
           })
           .catch(function (err) {
-            setBError('切换写文件失败：' + ((err && err.message) || String(err)));
+            setBError(L('切换写文件失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2577,11 +2518,11 @@ window.__ModuleLoader__.load({
               setInfo(function (prev) { return Object.assign({}, prev || {}, { bAgent: r.body.bAgent }); });
               setBName(String(r.body.bAgent.name || ''));
             } else {
-              setBError((r.body && r.body.error) || ('保存名字失败：HTTP ' + r.status));
+              setBError((r.body && r.body.error) || (L('保存名字失败：HTTP ') + r.status));
             }
           })
           .catch(function (err) {
-            setBError('保存名字失败：' + ((err && err.message) || String(err)));
+            setBError(L('保存名字失败：') + ((err && err.message) || String(err)));
           });
       };
 
@@ -2637,11 +2578,11 @@ window.__ModuleLoader__.load({
               setBAllowShell(Boolean(r.body.bAgent.allowShell));
               if (r.body.bAgent.error) setBError(r.body.bAgent.error);
             } else {
-              setBError((r.body && r.body.error) || ('切换执行命令失败：HTTP ' + r.status));
+              setBError((r.body && r.body.error) || (L('切换执行命令失败：HTTP ') + r.status));
             }
           })
           .catch(function (err) {
-            setBError('切换执行命令失败：' + ((err && err.message) || String(err)));
+            setBError(L('切换执行命令失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2669,11 +2610,11 @@ window.__ModuleLoader__.load({
               setBAllowManage(Boolean(r.body.bAgent.allowManage));
               if (r.body.bAgent.error) setBError(r.body.bAgent.error);
             } else {
-              setBError((r.body && r.body.error) || ('切换文件夹管理失败：HTTP ' + r.status));
+              setBError((r.body && r.body.error) || (L('切换文件夹管理失败：HTTP ') + r.status));
             }
           })
           .catch(function (err) {
-            setBError('切换文件夹管理失败：' + ((err && err.message) || String(err)));
+            setBError(L('切换文件夹管理失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2708,13 +2649,13 @@ window.__ModuleLoader__.load({
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
             if (!b) {
               setServeError({
-                error: '切换 HTTPS 地址失败：服务返回了 HTTP ' + r.status + '。',
+                error: L('切换 HTTPS 地址失败：服务返回了 HTTP ') + r.status + '。',
                 enableLink: null,
               });
               return;
             }
             if (b.reason) {
-              setServeError({ error: b.error || '开 HTTPS 地址失败了。', enableLink: b.enableLink || null });
+              setServeError({ error: b.error || L('开 HTTPS 地址失败了。'), enableLink: b.enableLink || null });
               return;
             }
             setInfo(b);
@@ -2722,7 +2663,7 @@ window.__ModuleLoader__.load({
           })
           .catch(function (err) {
             setServeError({
-              error: '切换 HTTPS 地址失败：' + ((err && err.message) || String(err)),
+              error: L('切换 HTTPS 地址失败：') + ((err && err.message) || String(err)),
               enableLink: null,
             });
           })
@@ -2763,7 +2704,7 @@ window.__ModuleLoader__.load({
           .then(function (r) {
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
             if (!b) {
-              setFeishuError('保存飞书配置失败：服务返回了 HTTP ' + r.status + '。');
+              setFeishuError(L('保存飞书配置失败：服务返回了 HTTP ') + r.status + '。');
               return;
             }
             setInfo(b);
@@ -2771,7 +2712,7 @@ window.__ModuleLoader__.load({
             setFeishuDraft(function (d) { return (d ? Object.assign({}, d, { appSecret: '' }) : d); });
           })
           .catch(function (err) {
-            setFeishuError('保存飞书配置失败：' + ((err && err.message) || String(err)));
+            setFeishuError(L('保存飞书配置失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setBusy(false); });
       };
@@ -2807,7 +2748,7 @@ window.__ModuleLoader__.load({
             }
             setInfo(function (prev) { return prev ? Object.assign({}, prev, { tts: b.tts }) : b; });
             setTtsDraft(function (d) { return Object.assign({}, d, { apiKey: '' }); });
-            setTtsNote(clearApiKey ? ct('ttsCleared', '已清除 API Key。') : ct('ttsSaved', '已保存语音朗读配置。'));
+            setTtsNote(clearApiKey ? ct('ttsCleared', L('已清除 API Key。')) : ct('ttsSaved', L('已保存语音朗读配置。')));
           })
           .catch(function (err) {
             setTtsError((err && err.message) || String(err));
@@ -2839,7 +2780,7 @@ window.__ModuleLoader__.load({
               setTtsError((b && b.error) || ('HTTP ' + r.status));
               return;
             }
-            setTtsNote(ct('ttsVerifyOk', 'API Key 有效，手机端可直接朗读回复。'));
+            setTtsNote(ct('ttsVerifyOk', L('API Key 有效，手机端可直接朗读回复。')));
           })
           .catch(function (err) {
             setTtsError((err && err.message) || String(err));
@@ -2870,7 +2811,7 @@ window.__ModuleLoader__.load({
             setManualPublicUrl(typeof r.body.manualPublicUrl === 'string' ? r.body.manualPublicUrl : '');
           })
           .catch(function (err) {
-            setManualError('保存手动公网地址失败：' + ((err && err.message) || String(err)));
+            setManualError(L('保存手动公网地址失败：') + ((err && err.message) || String(err)));
           })
           .then(function () { setManualBusy(false); });
       };
@@ -2888,14 +2829,14 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: styles.card, 'data-mini-i18n': '1' },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
-          h('div', { style: styles.title }, ct('settingsTitle', '遥控设置')),
+          h('div', { style: styles.title }, ct('settingsTitle', L('遥控设置'))),
           h('div', { style: { display: 'inline-flex', gap: 4 }, role: 'group', 'aria-label': 'Language' },
             h('button', {
               type: 'button',
               'data-locale-btn': 'zh-CN',
               style: locale === 'zh-CN' ? styles.btnPrimary : styles.btn,
               onClick: function () { switchLocale('zh-CN'); },
-            }, '中文'),
+            }, L('中文')),
             h('button', {
               type: 'button',
               'data-locale-btn': 'en-US',
@@ -2904,18 +2845,18 @@ window.__ModuleLoader__.load({
             }, 'English'),
           ),
         ),
-        h('div', { style: styles.muted }, ct('topSub', '手机扫码即可连接，密码已编入二维码。')),
-        h('div', { style: styles.warn }, ct('topWarn', '本页包含连接密码，请勿截图或转发。')),
+        h('div', { style: styles.muted }, ct('topSub', L('手机扫码即可连接，密码已编入二维码。'))),
+        h('div', { style: styles.warn }, ct('topWarn', L('本页包含连接密码，请勿截图或转发。'))),
         h('div', { style: { marginTop: 10 } },
           h('button', {
             type: 'button',
             style: styles.btnPrimary,
             onClick: startAiSetup,
-          }, ct('aiSetupBtn', '让 AI 带我配置')),
+          }, ct('aiSetupBtn', L('让 AI 带我配置'))),
           h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) },
             copied === AI_SETUP_PROMPT
-              ? ct('aiSetupCopied', '提示词已复制；打开一个新会话粘贴即可。')
-              : ct('aiSetupHint', '会打开新会话并填好提示词，按发送即可。')),
+              ? ct('aiSetupCopied', L('提示词已复制；打开一个新会话粘贴即可。'))
+              : ct('aiSetupHint', L('会打开新会话并填好提示词，按发送即可。'))),
         ),
         content(info, failure, copied, copy, busy, toggleTunnel, {
           showPwd: showPwd,
@@ -2988,7 +2929,7 @@ window.__ModuleLoader__.load({
                 var origin = entry && entry.url ? new URL(entry.url).origin : '';
                 if (!origin || seen[origin]) return;
                 seen[origin] = true;
-                out.push({ label: entry.label || entry.kind || '地址', url: origin });
+                out.push({ label: entry.label || entry.kind || L('地址'), url: origin });
               } catch (err) { /* 跳过坏地址 */ }
             });
             return out;
@@ -3050,7 +2991,7 @@ window.__ModuleLoader__.load({
           newSession: newBProjectSession,
         }, {
           // 「其他电脑」那一块：名单 + 添加 + 两个动作，以及只属于那一块的两句话
-          // （读名单失败的原因、断开之后那句"对面还留着"）。
+          // （读名单失败的原因、断开之后那句L("对面还留着")）。
           list: remotes,
           error: remotesError,
           note: remoteNote,
@@ -3128,7 +3069,7 @@ window.__ModuleLoader__.load({
           },
           stop: function () { runRelayAction('relay-stop'); },
           reset: function () {
-            if (window.confirm('会停止共享固定地址，并删除本机共享身份；下次需要重新填邀请码。云端旧身份不会自动撤销。确定继续？')) runRelayAction('relay-reset');
+            if (window.confirm(L('会停止共享固定地址，并删除本机共享身份；下次需要重新填邀请码。云端旧身份不会自动撤销。确定继续？'))) runRelayAction('relay-reset');
           },
         }, {
           activationCode: bActivation,
@@ -3183,7 +3124,7 @@ window.__ModuleLoader__.load({
 
     function content(info, failure, copied, copy, busy, toggle, pwd, serve, feishu, dev, remote, agent, bAgent, bProject, rmt, self, groups, relay, named, manual, aRelay, bRelay, multiRelay, tailnet, tts) {
       if (failure) return h('div', { style: styles.error }, failure);
-      if (!info) return h('div', { style: styles.loading }, ct('loadingPairing', '正在读取配对信息…'));
+      if (!info) return h('div', { style: styles.loading }, ct('loadingPairing', L('正在读取配对信息…')));
 
       var mobile = [];
       var external = [];
@@ -3207,13 +3148,13 @@ window.__ModuleLoader__.load({
         reset: aRelay ? aRelay.reset : function () {},
       };
       if (info.ok === false) {
-        mobile.push(h('div', { key: 'err', style: styles.error }, info.error || '读取配对信息失败。'));
+        mobile.push(h('div', { key: 'err', style: styles.error }, info.error || L('读取配对信息失败。')));
       } else {
         var entries = Array.isArray(info.entries) ? info.entries : [];
         if (!entries.length) {
-          mobile.push(h('div', { key: 'none', style: styles.muted }, '这台电脑暂时没有手机能连上的地址。'));
+          mobile.push(h('div', { key: 'none', style: styles.muted }, L('这台电脑暂时没有手机能连上的地址。')));
         } else {
-          mobile.push(h('div', { key: 'conn', style: Object.assign({}, styles.entryTitle, { marginTop: 24 }) }, ct('connMethods', '连接方式')));
+          mobile.push(h('div', { key: 'conn', style: Object.assign({}, styles.entryTitle, { marginTop: 24 }) }, ct('connMethods', L('连接方式'))));
           for (var i = 0; i < entries.length; i += 1) mobile.push(entryBlock(entries[i], i, copied, copy));
         }
         // 密码紧跟在那几条二维码后面：它是这些链接背后的钥匙，放在一起才讲得通。
@@ -3223,10 +3164,10 @@ window.__ModuleLoader__.load({
       // Tailscale 那一行：**没探到的时候也要出现**。原来它是直接不显示的，
       // 用户看到的不是「你没有 Tailscale」，而是「这里什么都没有」——他不知道
       // 自己缺了什么，也就不会去装。而他恰恰是最需要这条路的人。
-      if (info.tailscale) external.push(collapsibleSub('tailscale', ct('subTailscale', 'Tailscale 提示'), groups.externalSubs.tailscale, groups.toggleExternalSub, tailscaleBlock(info.tailscale)));
+      if (info.tailscale) external.push(collapsibleSub('tailscale', ct('subTailscale', L('Tailscale 提示')), groups.externalSubs.tailscale, groups.toggleExternalSub, tailscaleBlock(info.tailscale)));
       // 出错时也要把开关露出来：不然「隧道起不来」会让整个面板变成一条报错，
       // 用户连关掉它的地方都找不到。
-      if (info.tunnel) external.push(collapsibleSub('tunnel', ct('subTunnel', '公网访问'), groups.externalSubs.tunnel, groups.toggleExternalSub, tunnelBlock(info.tunnel, busy, toggle, {
+      if (info.tunnel) external.push(collapsibleSub('tunnel', ct('subTunnel', L('公网访问')), groups.externalSubs.tunnel, groups.toggleExternalSub, tunnelBlock(info.tunnel, busy, toggle, {
         token: named.token,
         publicUrl: named.publicUrl,
         setToken: named.setToken,
@@ -3239,10 +3180,10 @@ window.__ModuleLoader__.load({
         },
         stop: function () { toggle(false, { mode: 'named' }); },
       }, relayUi, info.proxyCompat)));
-      external.push(collapsibleSub('manualUrl', ct('subManualUrl', '手动公网地址'), groups.externalSubs.manualUrl, groups.toggleExternalSub, manualBlock(manual)));
-      if (info.bRelay && bRelay) external.push(collapsibleSub('bRelay', ct('subBRelay', '专属固定地址'), groups.externalSubs.bRelay, groups.toggleExternalSub, bRelayBlock(info.bRelay, bRelay, busy, copied)));
+      external.push(collapsibleSub('manualUrl', ct('subManualUrl', L('手动公网地址')), groups.externalSubs.manualUrl, groups.toggleExternalSub, manualBlock(manual)));
+      if (info.bRelay && bRelay) external.push(collapsibleSub('bRelay', ct('subBRelay', L('专属固定地址')), groups.externalSubs.bRelay, groups.toggleExternalSub, bRelayBlock(info.bRelay, bRelay, busy, copied)));
       if (info.selfRelay && relay) {
-        external.push(collapsibleSub('selfRelay', ct('subSelfRelay', '自建中继（单用户）'), groups.externalSubs.selfRelay, groups.toggleExternalSub, selfRelayBlock({
+        external.push(collapsibleSub('selfRelay', ct('subSelfRelay', L('自建中继（单用户）')), groups.externalSubs.selfRelay, groups.toggleExternalSub, selfRelayBlock({
           draft: relay.draft,
           info: relay.info || info.selfRelay,
           note: relay.note,
@@ -3260,7 +3201,7 @@ window.__ModuleLoader__.load({
         }, copied, copy)));
       }
       if (info.multiRelay && multiRelay) {
-        external.push(collapsibleSub('multiRelay', ct('subMultiRelay', '自建多用户中继'), groups.externalSubs.multiRelay, groups.toggleExternalSub, multiRelayBlock(info.multiRelay, multiRelay, busy, copied)));
+        external.push(collapsibleSub('multiRelay', ct('subMultiRelay', L('自建多用户中继')), groups.externalSubs.multiRelay, groups.toggleExternalSub, multiRelayBlock(info.multiRelay, multiRelay, busy, copied)));
       }
       // HTTPS 那一块：**不管配对信息成功还是失败都要出现**。失败时尤其要出现——
       // tailnet 没开 Serve 的时候，用户需要的正是那条开启链接，而那时候面板上
@@ -3286,24 +3227,24 @@ window.__ModuleLoader__.load({
 
       return h('div', null, [
         // 顶部链接与二维码常显，不提供折叠按钮。
-        settingsGroup('mobile', ct('groupMobile', '手机连接'), true, null, mobile,
-          ct('groupMobileSub', '二维码、连接地址与密码始终显示。'), true),
-        settingsGroup('external', ct('groupExternal', '连接与固定地址'), groups.externalOpen, groups.toggleExternal, external,
-          ct('groupExternalSub', '公网隧道、A/B 固定地址、自建中继，以及 Tailscale HTTPS。')),
-        settingsGroup('computers', ct('groupComputers', '电脑与设备'), groups.computersOpen, groups.toggleComputers, computers,
-          ct('groupComputersSub', '允许哪些电脑连接、已登记的设备，以及你能连的电脑。')),
-        settingsGroup('agent', ct('groupAgent', 'A/B 端协作'), groups.agentOpen, groups.toggleAgent, agentGroup,
-          ct('groupAgentSub', '作为 A 端配对、作为 B 端执行，以及 B 项目文件。')),
-        settingsGroup('feishu', ct('groupFeishu', '通知与集成'), groups.feishuOpen, groups.toggleFeishu, feishuGroup,
-          ct('groupFeishuSub', '飞书长连接、应用凭据与来源名单，以及语音朗读（DeepSeek TTS）。')),
+        settingsGroup('mobile', ct('groupMobile', L('手机连接')), true, null, mobile,
+          ct('groupMobileSub', L('二维码、连接地址与密码始终显示。')), true),
+        settingsGroup('external', ct('groupExternal', L('连接与固定地址')), groups.externalOpen, groups.toggleExternal, external,
+          ct('groupExternalSub', L('公网隧道、A/B 固定地址、自建中继，以及 Tailscale HTTPS。'))),
+        settingsGroup('computers', ct('groupComputers', L('电脑与设备')), groups.computersOpen, groups.toggleComputers, computers,
+          ct('groupComputersSub', L('允许哪些电脑连接、已登记的设备，以及你能连的电脑。'))),
+        settingsGroup('agent', ct('groupAgent', L('A/B 端协作')), groups.agentOpen, groups.toggleAgent, agentGroup,
+          ct('groupAgentSub', L('作为 A 端配对、作为 B 端执行，以及 B 项目文件。'))),
+        settingsGroup('feishu', ct('groupFeishu', L('通知与集成')), groups.feishuOpen, groups.toggleFeishu, feishuGroup,
+          ct('groupFeishuSub', L('飞书长连接、应用凭据与来源名单，以及语音朗读（DeepSeek TTS）。'))),
         // 移魂排在诊断之前：它是给人用的功能，不是排障。默认收起，和别的组一致。
         // ⚠️ children 必须是**数组**：settingsGroup 开头有一句 `if (!children.length) return null`，
         // 传单个元素的话 .length 是 undefined，整组会被静默丢掉（2026-11-17 真机上就是这么丢的）。
-        settingsGroup('soul', '移魂大法', groups.soulOpen, groups.toggleSoul,
+        settingsGroup('soul', L('移魂大法'), groups.soulOpen, groups.toggleSoul,
           [soulBlock(groups.soul, groups.setSoul)],
-          ct('groupSoulSub', '把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。')),
-        settingsGroup('diagnostics', ct('groupDiagnostics', '诊断与高级'), groups.diagnosticsOpen, groups.toggleDiagnostics, diagnostics,
-          ct('groupDiagnosticsSub', '版本、进程、接口、服务与最近错误。')),
+          ct('groupSoulSub', L('把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。'))),
+        settingsGroup('diagnostics', ct('groupDiagnostics', L('诊断与高级')), groups.diagnosticsOpen, groups.toggleDiagnostics, diagnostics,
+          ct('groupDiagnosticsSub', L('版本、进程、接口、服务与最近错误。'))),
       ]);
     }
 
@@ -3311,8 +3252,8 @@ window.__ModuleLoader__.load({
      * 移魂面板（2026-11-17）。
      *
      * 它把命令行那一套五步搬到界面上：导出 → 体检 → 计划 → 执行 → 回滚。
-     * **中间结果都留在页面上**，不用弹窗——用户要能对照"计划说会装 3 个包"和
-     * "实际装了 3 个包"，弹一下就没了的东西对照不了。
+     * **中间结果都留在页面上**，不用弹窗——用户要能对照L("计划说会装 3 个包")和
+     * L("实际装了 3 个包")，弹一下就没了的东西对照不了。
      *
      * 三步只读（体检、计划）与两步写入（执行、回滚）在按钮文案上就分开：写入的两个
      * 都要再点一次才真的发请求。
@@ -3355,8 +3296,8 @@ window.__ModuleLoader__.load({
                 // 404 与 405 在这里是同一件事：新接口还没注册上（405 是"路径认得出、方法不认"，
                 // 对未注册的 POST 路由，DSH 就是这么回的）。
                 error: (r.status === 404 || r.status === 405)
-                  ? '这个功能需要新版本的插件接口，但当前宿主还是旧的：请重启一次 DSH 再试。'
-                  : (r.body && (r.body.error || r.body.reason || r.body.verdict)) || ('请求失败（HTTP ' + r.status + '）'),
+                  ? L('这个功能需要新版本的插件接口，但当前宿主还是旧的：请重启一次 DSH 再试。')
+                  : (r.body && (r.body.error || r.body.reason || r.body.verdict)) || (L('请求失败（HTTP ') + r.status + '）'),
               });
               return null;
             }
@@ -3383,7 +3324,7 @@ window.__ModuleLoader__.load({
         patch({ error: null });
         post('/mini-remote/soul/open-folder', { path: dir }).then(function (r) {
           if (!r.body || r.body.ok === false) {
-            patch({ error: (r.body && r.body.error) || '打不开这个目录，请手动去资源管理器里找。' });
+            patch({ error: (r.body && r.body.error) || L('打不开这个目录，请手动去资源管理器里找。') });
           }
         }).catch(function (err) {
           patch({ error: (err && err.message) || String(err) });
@@ -3396,7 +3337,7 @@ window.__ModuleLoader__.load({
           type: 'button',
           onClick: function () { openFolder(dir); },
           style: Object.assign({}, styles.link, { font: 'inherit', fontSize: 12, padding: 0, border: 0, background: 'none', cursor: 'pointer', textAlign: 'left', wordBreak: 'break-all' }),
-          title: '在这台电脑上打开这个目录',
+          title: L('在这台电脑上打开这个目录'),
         }, (label || dir) + ' ↗');
       };
 
@@ -3405,7 +3346,7 @@ window.__ModuleLoader__.load({
        *
        * **不能用 useState / useEffect**：这段代码住在一个普通函数里，不是组件——
        * 在普通函数里调钩子会让钩子数量随渲染变化，直接把设置页挂成白屏
-       * （2026-11-17 真机就是这么白的）。改成"第一次展开时读一次"。
+       * （2026-11-17 真机就是这么白的）。改成L("第一次展开时读一次")。
        */
       var loadPrefs = function () {
         // 旗标放**状态里**：模块级旗标在"关掉设置页再打开"时不会重置，
@@ -3436,10 +3377,10 @@ window.__ModuleLoader__.load({
         };
       };
       /**
-       * 存选项。`overrides` 是"这次刚改的那几项"。
+       * 存选项。`overrides` 是L("这次刚改的那几项")。
        *
        * 为什么必须显式传进来：延迟到下一拍再存，执行的是**这一次渲染的闭包**，
-       * `soul` 还是改之前的值——那会把上一次的选项存进去，用户看起来就是"点了没保存"
+       * `soul` 还是改之前的值——那会把上一次的选项存进去，用户看起来就是L("点了没保存")
        * （2026-11-17 真机就是这个症状）。
        *
        * 另外：失败要说出来。静默吞掉的保存等于没有保存。
@@ -3457,11 +3398,11 @@ window.__ModuleLoader__.load({
           patch({
             prefsStatus: 'failed',
             errorAt: 'export',
-            error: '选项没保存：' + ((r.body && r.body.error) || ('HTTP ' + r.status)),
+            error: L('选项没保存：') + ((r.body && r.body.error) || ('HTTP ' + r.status)),
           });
           return false;
         }).catch(function (err) {
-          patch({ prefsStatus: 'failed', errorAt: 'export', error: '选项没保存：' + ((err && err.message) || String(err)) });
+          patch({ prefsStatus: 'failed', errorAt: 'export', error: L('选项没保存：') + ((err && err.message) || String(err)) });
           return false;
         });
       };
@@ -3486,7 +3427,7 @@ window.__ModuleLoader__.load({
       /** 弹系统框选一个目录，选到的路径写进 state 里的哪个字段。 */
       var pickInto = function (field) {
         var section = field === 'syncDir' ? 'sync' : 'import';
-        patch({ busy: '选择中', error: null, errorAt: null });
+        patch({ busy: L('选择中'), error: null, errorAt: null });
         post('/mini-remote/soul/pick-folder', {}).then(function (r) {
           patch({ busy: '' });
           var body = r.body || {};
@@ -3507,8 +3448,8 @@ window.__ModuleLoader__.load({
           patch({
             errorAt: section,
             error: (r.status === 404 || r.status === 405)
-              ? '这个功能需要新版本的插件接口，但当前宿主还是旧的：请重启一次 DSH 再试。'
-              : (body.reason || '没能打开选择框，请手动填目录。'),
+              ? L('这个功能需要新版本的插件接口，但当前宿主还是旧的：请重启一次 DSH 再试。')
+              : (body.reason || L('没能打开选择框，请手动填目录。')),
           });
         }).catch(function (err) {
           patch({ busy: '', errorAt: section, error: (err && err.message) || String(err) });
@@ -3532,7 +3473,7 @@ window.__ModuleLoader__.load({
         patch({ picker: Object.assign({}, soul.picker || {}, { busy: true, error: null }) });
         getJson('/mini-remote/soul/browse-list?path=' + encodeURIComponent(dir)).then(function (r) {
           if (!r.body || r.body.ok === false) {
-            patch({ picker: Object.assign({}, soul.picker || {}, { busy: false, error: (r.body && r.body.error) || '读不到这个目录' }) });
+            patch({ picker: Object.assign({}, soul.picker || {}, { busy: false, error: (r.body && r.body.error) || L('读不到这个目录') }) });
             return;
           }
           patch({ picker: Object.assign({}, soul.picker || {}, {
@@ -3568,11 +3509,11 @@ window.__ModuleLoader__.load({
             }),
           ));
         }
-        rows.push(h('div', { key: 'cur', style: Object.assign({}, styles.muted, { marginTop: 8, wordBreak: 'break-all' }) }, pk.path || '（还没选目录）'));
-        if (pk.busy) rows.push(h('div', { key: 'busy', style: styles.loading }, '正在读目录…'));
+        rows.push(h('div', { key: 'cur', style: Object.assign({}, styles.muted, { marginTop: 8, wordBreak: 'break-all' }) }, pk.path || L('（还没选目录）')));
+        if (pk.busy) rows.push(h('div', { key: 'busy', style: styles.loading }, L('正在读目录…')));
         if (pk.error) rows.push(h('div', { key: 'err', style: styles.error }, pk.error));
         if (pk.parent) {
-          rows.push(h('button', { key: 'up', type: 'button', onClick: function () { browseTo(pk.parent); }, style: Object.assign({}, styles.btn, { marginTop: 6 }) }, '上一级'));
+          rows.push(h('button', { key: 'up', type: 'button', onClick: function () { browseTo(pk.parent); }, style: Object.assign({}, styles.btn, { marginTop: 6 }) }, L('上一级')));
         }
         if (pk.entries && pk.entries.length) {
           rows.push(h('div', { key: 'list', style: { marginTop: 6, maxHeight: 200, overflow: 'auto' } },
@@ -3586,22 +3527,22 @@ window.__ModuleLoader__.load({
             }),
           ));
         } else if (!pk.busy) {
-          rows.push(h('div', { key: 'empty', style: Object.assign({}, styles.muted, { marginTop: 6 }) }, '这个目录下面没有子文件夹。'));
+          rows.push(h('div', { key: 'empty', style: Object.assign({}, styles.muted, { marginTop: 6 }) }, L('这个目录下面没有子文件夹。')));
         }
         rows.push(h('div', { key: 'actions', style: { marginTop: 8, display: 'flex', gap: 8 } },
-          h('button', { type: 'button', disabled: !pk.path, onClick: choosePickerPath, style: styles.btnPrimary }, '用这个目录'),
-          h('button', { type: 'button', onClick: function () { patch({ picker: null }); }, style: styles.btn }, '取消'),
+          h('button', { type: 'button', disabled: !pk.path, onClick: choosePickerPath, style: styles.btnPrimary }, L('用这个目录')),
+          h('button', { type: 'button', onClick: function () { patch({ picker: null }); }, style: styles.btn }, L('取消')),
         ));
         return h('div', { key: 'picker', style: styles.subGroup }, rows);
       };
 
       /**
        * 缺少前置条件时**说话**，不要禁用按钮。禁用是一声不响的，用户会以为按钮坏了
-       * （2026-11-17 用户反馈"点推送一点反馈都没有"就是这么来的）。
+       * （2026-11-17 用户反馈L("点推送一点反馈都没有")就是这么来的）。
        */
       var needSyncTarget = function () {
         if (!soul.syncDir || !String(soul.syncDir).trim()) {
-          patch({ errorAt: 'sync', error: '先填一个目标目录（或点右边「选择…」挑一个），再点这个按钮。' });
+          patch({ errorAt: 'sync', error: L('先填一个目标目录（或点右边「选择…」挑一个），再点这个按钮。') });
           return false;
         }
         return true;
@@ -3611,8 +3552,8 @@ window.__ModuleLoader__.load({
           patch({
             errorAt: section,
             error: section === 'sync'
-              ? '还没有可推送的包：先在上面点「开始导出」，包目录会自动填进来。'
-              : '先填灵魂包目录（或点「选择…」挑一个）。',
+              ? L('还没有可推送的包：先在上面点「开始导出」，包目录会自动填进来。')
+              : L('先填灵魂包目录（或点「选择…」挑一个）。'),
           });
           return false;
         }
@@ -3621,7 +3562,7 @@ window.__ModuleLoader__.load({
 
       var doSyncStatus = function () {
         if (!needSyncTarget()) return;
-        run('比对中', '/mini-remote/soul/sync/status', { targetDir: soul.syncDir, packDir: soul.packDir })
+        run(L('比对中'), '/mini-remote/soul/sync/status', { targetDir: soul.syncDir, packDir: soul.packDir })
           .then(function (body) { if (body) patch({ syncStage: { kind: 'status', body: body } }); });
       };
       /**
@@ -3632,7 +3573,7 @@ window.__ModuleLoader__.load({
        */
       var doSyncPush = function () {
         if (!needSyncTarget()) return;
-        run('推送中', '/mini-remote/soul/sync/push-live', {
+        run(L('推送中'), '/mini-remote/soul/sync/push-live', {
           targetDir: soul.syncDir,
           sessions: soul.sessions,
           sessionLimit: 20,
@@ -3644,12 +3585,12 @@ window.__ModuleLoader__.load({
       };
       var doSyncPull = function () {
         if (!needSyncTarget()) return;
-        run('拉取中', '/mini-remote/soul/sync/pull', { targetDir: soul.syncDir })
+        run(L('拉取中'), '/mini-remote/soul/sync/pull', { targetDir: soul.syncDir })
           .then(function (body) { if (body) patch({ syncStage: { kind: 'pull', body: body } }); });
       };
 
       var doExport = function () {
-        run('导出中', '/mini-remote/soul/export', {
+        run(L('导出中'), '/mini-remote/soul/export', {
           sessions: soul.sessions,
           sessionLimit: 20,
           attachments: soul.attachments,
@@ -3664,7 +3605,7 @@ window.__ModuleLoader__.load({
       };
       var doInspect = function () {
         if (!needPack('import')) return;
-        run('体检中', '/mini-remote/soul/inspect', { packDir: soul.packDir }).then(function (body) {
+        run(L('体检中'), '/mini-remote/soul/inspect', { packDir: soul.packDir }).then(function (body) {
           if (body) patch({ stage: { kind: 'inspect', body: body }, plan: null, error: null });
         });
       };
@@ -3675,7 +3616,7 @@ window.__ModuleLoader__.load({
       };
       var doPlan = function () {
         if (!needPack('import')) return;
-        run('生成计划', '/mini-remote/soul/plan', {
+        run(L('生成计划'), '/mini-remote/soul/plan', {
           packDir: soul.packDir,
           pathMap: pathMapOf(),
           acceptPluginVersions: Boolean(soul.acceptPluginVersions),
@@ -3685,7 +3626,7 @@ window.__ModuleLoader__.load({
       };
       var doApply = function () {
         var planId = soul.stage && soul.stage.kind === 'plan' ? soul.stage.body.planId : '';
-        run('执行中', '/mini-remote/soul/apply', {
+        run(L('执行中'), '/mini-remote/soul/apply', {
           packDir: soul.packDir,
           planId: planId,
           confirm: true,
@@ -3693,12 +3634,12 @@ window.__ModuleLoader__.load({
           password: soul.applyPassword || '',
           acceptPluginVersions: Boolean(soul.acceptPluginVersions),
         }, 'import').then(function (body) {
-          if (body) patch({ stage: { kind: 'apply', body: body }, confirmApply: false, errorAt: body.ok === false ? 'import' : null, error: body.ok === false ? (body.error || '有项失败') : null });
+          if (body) patch({ stage: { kind: 'apply', body: body }, confirmApply: false, errorAt: body.ok === false ? 'import' : null, error: body.ok === false ? (body.error || L('有项失败')) : null });
         });
       };
       var doRollback = function () {
         var dir = soul.stage && soul.stage.kind === 'apply' ? soul.stage.body.snapshotDir : '';
-        run('回滚中', '/mini-remote/soul/rollback', { snapshotDir: dir }).then(function (body) {
+        run(L('回滚中'), '/mini-remote/soul/rollback', { snapshotDir: dir }).then(function (body) {
           if (body) patch({ stage: { kind: 'rollback', body: body }, confirmRollback: false });
         });
       };
@@ -3733,11 +3674,11 @@ window.__ModuleLoader__.load({
       if (stage && stage.kind === 'export') {
         var b = stage.body;
         exportRows.push(h('div', { key: 'r-export', style: styles.block },
-          h('div', { style: styles.entryTitle }, '导出完成'),
-          h('div', { style: styles.muted }, '导出到：'),
+          h('div', { style: styles.entryTitle }, L('导出完成')),
+          h('div', { style: styles.muted }, L('导出到：')),
           dirLink(b.outDir),
-          h('div', { style: styles.muted }, (b.fileCount || 0) + ' 个文件，约 ' + Math.round((b.bytes || 0) / 1024) + ' KB'),
-          h('div', { style: styles.muted }, '插件 ' + (b.bundles || 0) + ' 个；配置条目 ' + (b.settingsNamespaces || 0) + ' 条；会话 ' + (b.sessions || 0) + ' 个；附件 ' + (b.attachments || 0) + ' 个。'),
+          h('div', { style: styles.muted }, (b.fileCount || 0) + L(' 个文件，约 ') + Math.round((b.bytes || 0) / 1024) + ' KB'),
+          h('div', { style: styles.muted }, L('插件 ') + (b.bundles || 0) + L(' 个；配置条目 ') + (b.settingsNamespaces || 0) + L(' 条；会话 ') + (b.sessions || 0) + L(' 个；附件 ') + (b.attachments || 0) + L(' 个。')),
           (b.notes && b.notes.length)
             ? h('div', { style: styles.detail }, '要注意：\n' + b.notes.join('\n'))
             : null,
@@ -3748,51 +3689,51 @@ window.__ModuleLoader__.load({
         var st = syncStage.body;
         var remote = st.remote || {};
         syncRows.push(h('div', { key: 'r-sync-status', style: styles.block },
-          h('div', { style: styles.entryTitle }, '远端现状'),
-          h('div', { style: styles.muted }, '共 ' + (remote.count || 0) + ' 份；最新一份：' + ((remote.latest && remote.latest.createdAt) || '（还没有）')),
+          h('div', { style: styles.entryTitle }, L('远端现状')),
+          h('div', { style: styles.muted }, L('共 ') + (remote.count || 0) + L(' 份；最新一份：') + ((remote.latest && remote.latest.createdAt) || L('（还没有）'))),
           st.local && st.local.ok
             ? h('div', { style: st.local.same ? styles.muted : styles.warn },
-                st.local.same ? '本地这份和远端一致，不需要推。' : ('本地和远端不一致：' + (st.local.reason || '') + '。需要的话点「推送」。'))
+                st.local.same ? L('本地这份和远端一致，不需要推。') : (L('本地和远端不一致：') + (st.local.reason || '') + '。需要的话点「推送」。'))
             : null,
         ));
       }
       if (syncStage && syncStage.kind === 'push') {
         var pu = syncStage.body;
         syncRows.push(h('div', { key: 'r-sync-push', style: styles.block },
-          h('div', { style: styles.entryTitle }, pu.skipped ? '远端已是最新' : '推送完成'),
+          h('div', { style: styles.entryTitle }, pu.skipped ? L('远端已是最新') : L('推送完成')),
           h('div', { style: styles.muted }, pu.skipped ? (pu.reason || '') : ('新增一份：' + (pu.id || '') + '，约 ' + Math.round((pu.bytes || 0) / 1024) + ' KB')),
-          (pu.dropped && pu.dropped.length) ? h('div', { style: styles.muted }, '按保留份数清掉了 ' + pu.dropped.length + ' 份旧快照：' + pu.dropped.join('、')) : null,
+          (pu.dropped && pu.dropped.length) ? h('div', { style: styles.muted }, L('按保留份数清掉了 ') + pu.dropped.length + L(' 份旧快照：') + pu.dropped.join('、')) : null,
           (pu.notes && pu.notes.length) ? h('div', { style: styles.detail }, '要注意：\n' + pu.notes.join('\n')) : null,
-          (pu.rootResolved && pu.root) ? h('div', { style: styles.muted }, '你选的是快照那一层，已自动改用同步根目录：' + pu.root) : null,
+          (pu.rootResolved && pu.root) ? h('div', { style: styles.muted }, L('你选的是快照那一层，已自动改用同步根目录：') + pu.root) : null,
         ));
       }
       if (syncStage && syncStage.kind === 'pull') {
         var pl2 = syncStage.body;
         syncRows.push(h('div', { key: 'r-sync-pull', style: styles.block },
-          h('div', { style: styles.entryTitle }, '拉取完成'),
-          h('div', { style: styles.muted }, '落在：'),
+          h('div', { style: styles.entryTitle }, L('拉取完成')),
+          h('div', { style: styles.muted }, L('落在：')),
           dirLink(pl2.dir),
-          h('div', { style: styles.muted }, '接下来把这个目录填进上面的包目录，点「体检」看看里面是什么。'),
+          h('div', { style: styles.muted }, L('接下来把这个目录填进上面的包目录，点「体检」看看里面是什么。')),
         ));
       }
 
       if (stage && stage.kind === 'inspect') {
         var ins = stage.body;
         importRows.push(h('div', { key: 'r-inspect', style: styles.block },
-          h('div', { style: styles.entryTitle }, '体检结果'),
+          h('div', { style: styles.entryTitle }, L('体检结果')),
           h('div', { style: styles.warn }, ins.verdict || ''),
-          h('div', { style: styles.muted }, '校验和：' + (ins.integrity && ins.integrity.ok ? '通过' : '没通过——不要执行')),
-          h('div', { style: styles.muted }, '包来自 DSH ' + ((ins.manifest.source && ins.manifest.source.dshVersion) || '未知')
-            + '；本机是 ' + ((ins.target && ins.target.liveDshVersion) || '未知')
-            + (ins.target && ins.target.versionMatches ? '（一致）' : '（不一致）')),
-          h('div', { style: styles.muted }, '包里有：插件 ' + (ins.content.bundles || 0) + ' 个、配置 ' + (ins.content.settingsNamespaces || 0) + ' 条、会话 ' + (ins.content.sessions || 0) + ' 个、附件 ' + (ins.content.attachments || 0) + ' 个。'),
+          h('div', { style: styles.muted }, L('校验和：') + (ins.integrity && ins.integrity.ok ? L('通过') : L('没通过——不要执行'))),
+          h('div', { style: styles.muted }, L('包来自 DSH ') + ((ins.manifest.source && ins.manifest.source.dshVersion) || L('未知'))
+            + L('；本机是 ') + ((ins.target && ins.target.liveDshVersion) || L('未知'))
+            + (ins.target && ins.target.versionMatches ? L('（一致）') : L('（不一致）'))),
+          h('div', { style: styles.muted }, L('包里有：插件 ') + (ins.content.bundles || 0) + L(' 个、配置 ') + (ins.content.settingsNamespaces || 0) + L(' 条、会话 ') + (ins.content.sessions || 0) + L(' 个、附件 ') + (ins.content.attachments || 0) + L(' 个。')),
           (ins.target && ins.target.missingBundles && ins.target.missingBundles.length)
-            ? h('div', { style: styles.detail }, '目标机缺这些插件（执行时会自动安装）：' + ins.target.missingBundles.slice(0, 8).join('、') + (ins.target.missingBundles.length > 8 ? ' 等' : ''))
+            ? h('div', { style: styles.detail }, L('目标机缺这些插件（执行时会自动安装）：') + ins.target.missingBundles.slice(0, 8).join('、') + (ins.target.missingBundles.length > 8 ? L(' 等') : ''))
             : null,
           // 下一步直接给按钮：只读那一步走完，人应该知道接下来点哪儿。
           h('div', { style: { marginTop: 10 } },
             h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doPrepareApply, style: styles.btnPrimary },
-              soul.busy === '生成计划' ? '正在算…' : '下一步：执行注入'),
+              soul.busy === '生成计划' ? L('正在算…') : L('下一步：执行注入')),
           ),
         ));
       }
@@ -3801,9 +3742,9 @@ window.__ModuleLoader__.load({
         // 版本不一致：**不给确认按钮**。跨版本注入可能损坏本机 DSH，这不是"少搬一点"的问题。
         if (pl.blocked) {
           importRows.push(h('div', { key: 'r-plan-blocked', style: styles.block },
-            h('div', { style: styles.entryTitle }, '不能注入：版本不一致'),
+            h('div', { style: styles.entryTitle }, L('不能注入：版本不一致')),
             h('div', { style: styles.error }, pl.blocked.reason),
-            h('div', { style: styles.muted }, '没有写入任何东西。把两台机器的 DSH 统一到同一版本后，重新体检。'),
+            h('div', { style: styles.muted }, L('没有写入任何东西。把两台机器的 DSH 统一到同一版本后，重新体检。')),
             h('div', { style: { marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' } },
               // 软门禁（插件版本差异）给一次显式放行：看清楚之后可以按源版本重装。
               pl.blocked.soft
@@ -3812,19 +3753,19 @@ window.__ModuleLoader__.load({
                     disabled: Boolean(soul.busy),
                     onClick: function () { patch({ acceptPluginVersions: true }); doPlan(); },
                     style: styles.btnPrimary,
-                  }, '仍然按源版本重装')
+                  }, L('仍然按源版本重装'))
                 : null,
               h('button', {
                 type: 'button',
                 onClick: function () { patch({ stage: null, error: null, errorAt: null, acceptPluginVersions: false }); },
                 style: styles.btn,
-              }, '知道了'),
+              }, L('知道了')),
             ),
           ));
         } else {
         importRows.push(h('div', { key: 'r-plan', style: styles.block },
-          h('div', { style: styles.entryTitle }, '计划：会做这些事'),
-          h('div', { style: styles.muted }, '装包 ' + (pl.summary.install || 0) + '、换版本 ' + (pl.summary.reinstall || 0) + '、启用 ' + (pl.summary.enable || 0) + '、改配置 ' + (pl.summary.replace || 0) + '、新建 ' + (pl.summary.create || 0) + '、跳过 ' + (pl.summary.skip || 0) + '。'),
+          h('div', { style: styles.entryTitle }, L('计划：会做这些事')),
+          h('div', { style: styles.muted }, L('装包 ') + (pl.summary.install || 0) + L('、换版本 ') + (pl.summary.reinstall || 0) + L('、启用 ') + (pl.summary.enable || 0) + L('、改配置 ') + (pl.summary.replace || 0) + L('、新建 ') + (pl.summary.create || 0) + L('、跳过 ') + (pl.summary.skip || 0) + '。'),
           // 待批准的构建脚本：单独拎出来说，别混在二十行清单里
           (function () {
             var wait = (pl.items || []).filter(function (one) { return one.kind === 'builds' })[0];
@@ -3837,15 +3778,15 @@ window.__ModuleLoader__.load({
                   disabled: Boolean(soul.busy),
                   style: styles.btn,
                   onClick: function () {
-                    run('批准中', '/mini-remote/soul/approve-builds', { packDir: soul.packDir }).then(function (body) {
+                    run(L('批准中'), '/mini-remote/soul/approve-builds', { packDir: soul.packDir }).then(function (body) {
                       if (!body) return;
                       toast((body.approved && body.approved.length)
-                        ? ('已批准：' + body.approved.join('、'))
-                        : '没有需要批准的项');
+                        ? (L('已批准：') + body.approved.join('、'))
+                        : L('没有需要批准的项'));
                       doPlan();
                     });
                   },
-                }, soul.busy === '批准中' ? '批准中…' : '批准这几个，然后重算计划'),
+                }, soul.busy === '批准中' ? L('批准中…') : L('批准这几个，然后重算计划')),
               ),
             );
           })(),
@@ -3857,52 +3798,52 @@ window.__ModuleLoader__.load({
           // 清单出来了，就地问一句：确认执行还是取消。不再让人回头找按钮。
           h('div', { style: { marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' } },
             h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doApply, style: styles.btnPrimary },
-              soul.busy === '执行中' ? '执行中…' : '确认执行'),
+              soul.busy === '执行中' ? L('执行中…') : L('确认执行')),
             h('button', {
               type: 'button',
               onClick: function () { patch({ stage: null, confirmApply: false, error: null, errorAt: null }); },
               style: styles.btn,
-            }, '取消'),
+            }, L('取消')),
           ),
-          h('div', { style: styles.muted }, '执行会改配置、装插件、替换补丁与文件。执行前会自动快照。'),
+          h('div', { style: styles.muted }, L('执行会改配置、装插件、替换补丁与文件。执行前会自动快照。')),
         ));
         }
       }
       if (stage && stage.kind === 'apply') {
         var ap = stage.body;
         importRows.push(h('div', { key: 'r-apply', style: styles.block },
-          h('div', { style: styles.entryTitle }, ap.ok ? '注入完成' : '注入有问题'),
-          ap.failed ? h('div', { style: styles.error }, '有 ' + ap.failed + ' 项失败。') : null,
-          ap.snapshotDir ? h('div', { style: styles.muted }, '快照（点开可以看到备份了什么）：') : null,
+          h('div', { style: styles.entryTitle }, ap.ok ? L('注入完成') : L('注入有问题')),
+          ap.failed ? h('div', { style: styles.error }, L('有 ') + ap.failed + L(' 项失败。')) : null,
+          ap.snapshotDir ? h('div', { style: styles.muted }, L('快照（点开可以看到备份了什么）：')) : null,
           ap.snapshotDir ? dirLink(ap.snapshotDir) : null,
           (ap.notes && ap.notes.length) ? h('div', { style: styles.detail }, ap.notes.join('\n')) : null,
           soul.confirmRollback
             ? h('div', { style: { marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doRollback, style: styles.btnDanger }, soul.busy === '回滚中' ? '回滚中…' : '确认回滚'),
-                h('button', { type: 'button', onClick: function () { patch({ confirmRollback: false }); }, style: styles.btn }, '取消'),
+                h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doRollback, style: styles.btnDanger }, soul.busy === '回滚中' ? L('回滚中…') : L('确认回滚')),
+                h('button', { type: 'button', onClick: function () { patch({ confirmRollback: false }); }, style: styles.btn }, L('取消')),
               )
             : h('div', { style: { marginTop: 10 } },
-                h('button', { type: 'button', disabled: !ap.snapshotDir, onClick: function () { patch({ confirmRollback: true }); }, style: styles.btnDanger }, '回滚这次注入…'),
+                h('button', { type: 'button', disabled: !ap.snapshotDir, onClick: function () { patch({ confirmRollback: true }); }, style: styles.btnDanger }, L('回滚这次注入…')),
               ),
         ));
       }
       if (stage && stage.kind === 'rollback') {
         var rb = stage.body;
         importRows.push(h('div', { key: 'r-rollback', style: styles.block },
-          h('div', { style: styles.entryTitle }, rb.ok ? '已回滚' : '回滚部分失败'),
-          (rb.restored && rb.restored.length) ? h('div', { style: styles.muted }, '退回 ' + rb.restored.length + ' 项。') : null,
+          h('div', { style: styles.entryTitle }, rb.ok ? L('已回滚') : L('回滚部分失败')),
+          (rb.restored && rb.restored.length) ? h('div', { style: styles.muted }, L('退回 ') + rb.restored.length + L(' 项。')) : null,
           (rb.failed && rb.failed.length) ? h('div', { style: styles.error }, rb.failed.join('\n')) : null,
         ));
       }
 
         // ── 导出 ──
       rows.push(h('div', { key: 'soul-export', style: styles.block },
-        h('div', { style: styles.entryTitle }, '导出这台电脑的灵魂'),
-        h('div', { style: styles.muted }, '带走：插件组合与版本、各插件生效配置、两层补丁、AGENTS.md、技能、预设。插件本身按记录重装；本地源插件打成包一起走。'),
+        h('div', { style: styles.entryTitle }, L('导出这台电脑的灵魂')),
+        h('div', { style: styles.muted }, L('带走：插件组合与版本、各插件生效配置、两层补丁、AGENTS.md、技能、预设。插件本身按记录重装；本地源插件打成包一起走。')),
         h('div', { style: { marginTop: 6 } },
-          modeRow('none', '不带会话（只有配置和插件）'),
-          modeRow('recent', '带最近 20 个会话'),
-          modeRow('all', '带全部会话（可能几个 GB）'),
+          modeRow('none', L('不带会话（只有配置和插件）')),
+          modeRow('recent', L('带最近 20 个会话')),
+          modeRow('all', L('带全部会话（可能几个 GB）')),
         ),
         h('label', { style: styles.toggleRow },
           h('input', {
@@ -3910,7 +3851,7 @@ window.__ModuleLoader__.load({
             checked: Boolean(soul.attachments),
             onChange: function (e) { patch({ attachments: e.target.checked }); savePrefs({ attachments: e.target.checked }); },
           }),
-          '连附件一起带（图片等，可能几百 MB）',
+          L('连附件一起带（图片等，可能几百 MB）'),
         ),
         h('label', { style: styles.toggleRow },
           h('input', {
@@ -3918,7 +3859,7 @@ window.__ModuleLoader__.load({
             checked: Boolean(soul.pluginData),
             onChange: function (e) { patch({ pluginData: e.target.checked }); savePrefs({ pluginData: e.target.checked }); },
           }),
-          '连插件私有数据一起带（记忆库等；白名单制，缓存不带）',
+          L('连插件私有数据一起带（记忆库等；白名单制，缓存不带）'),
         ),
         h('label', { style: styles.toggleRow },
           h('input', {
@@ -3926,18 +3867,18 @@ window.__ModuleLoader__.load({
             checked: Boolean(soul.includeSecrets),
             onChange: function (e) { patch({ includeSecrets: e.target.checked }); },
           }),
-          '连凭据一起带（API Key 等，需要你自己设一个密码）',
+          L('连凭据一起带（API Key 等，需要你自己设一个密码）'),
         ),
         soul.includeSecrets
           ? h('div', { style: { marginTop: 6 } },
               h('input', {
                 type: 'password',
                 value: soul.exportPassword || '',
-                placeholder: '设一个密码（至少 6 位），到新电脑上要用同一串',
+                placeholder: L('设一个密码（至少 6 位），到新电脑上要用同一串'),
                 onChange: function (e) { patch({ exportPassword: e.target.value }); },
                 style: styles.input,
               }),
-              h('div', { style: styles.muted }, '密码只在这台电脑的内存里过一道：不写进包、不写进日志。忘了就解不开，只能重新填。'),
+              h('div', { style: styles.muted }, L('密码只在这台电脑的内存里过一道：不写进包、不写进日志。忘了就解不开，只能重新填。')),
             )
           : null,
         // 选项是自动记住的，但得让人**看得见**这件事发生过；也给一个明确的"记住"按钮，
@@ -3949,7 +3890,7 @@ window.__ModuleLoader__.load({
             disabled: Boolean(soul.busy),
             onClick: doExport,
             style: styles.btnPrimary,
-          }, soul.busy === '导出中' ? '导出中…' : '开始导出'),
+          }, soul.busy === '导出中' ? L('导出中…') : L('开始导出')),
           h('div', { style: { flex: '1 1 auto' } }),
           // 反馈就在按钮里：和这一页「复制 → 已复制」同一套做法与节奏。
           h('button', {
@@ -3957,9 +3898,9 @@ window.__ModuleLoader__.load({
             disabled: Boolean(soul.busy) || soul.prefsStatus === 'saving',
             onClick: function () { savePrefs(); },
             style: soul.prefsStatus === 'saved' ? styles.btnCopyDone : styles.btnCopy,
-          }, soul.prefsStatus === 'saving' ? '保存中…' : (soul.prefsStatus === 'saved' ? '已保存' : '保存')),
+          }, soul.prefsStatus === 'saving' ? L('保存中…') : (soul.prefsStatus === 'saved' ? L('已保存') : L('保存'))),
           soul.prefsStatus === 'failed'
-            ? h('div', { style: styles.muted }, '没保存成功，原因见下方红字。')
+            ? h('div', { style: styles.muted }, L('没保存成功，原因见下方红字。'))
             : null,
         ),
         // 结果就近显示：谁点的按钮，结果就在谁下面。
@@ -3969,37 +3910,37 @@ window.__ModuleLoader__.load({
 
       // ── 导入 ──
       rows.push(h('div', { key: 'soul-import', style: styles.block },
-        h('div', { style: styles.entryTitle }, '把一份灵魂包注入到这台电脑'),
-        h('div', { style: styles.muted }, '先「体检」看看包里有什么；「执行注入」会先列出要做什么，确认后才真的写。写入前会自动快照，能整笔退回。'),
+        h('div', { style: styles.entryTitle }, L('把一份灵魂包注入到这台电脑')),
+        h('div', { style: styles.muted }, L('先「体检」看看包里有什么；「执行注入」会先列出要做什么，确认后才真的写。写入前会自动快照，能整笔退回。')),
         h('div', { style: { marginTop: 8 } },
           h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
             h('input', {
               value: soul.packDir || '',
-              placeholder: '点右边「选择…」弹出系统的文件夹选择框',
+              placeholder: L('点右边「选择…」弹出系统的文件夹选择框'),
               onChange: function (e) { patch({ packDir: e.target.value }); },
               style: styles.input,
             }),
-            h('button', { type: 'button', onClick: chooseFolder, style: Object.assign({}, styles.btn, { flex: 'none' }) }, '选择…'),
+            h('button', { type: 'button', onClick: chooseFolder, style: Object.assign({}, styles.btn, { flex: 'none' }) }, L('选择…')),
           ),
           pickerBlock(),
         ),
         h('div', { style: { marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' } },
           h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doInspect, style: styles.btn },
-            soul.busy === '体检中' ? '体检中…' : '体检（只读）'),
+            soul.busy === '体检中' ? L('体检中…') : L('体检（只读）')),
           h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doPrepareApply, style: styles.btnPrimary },
-            soul.busy === '生成计划' ? '正在算…' : '执行注入'),
+            soul.busy === '生成计划' ? L('正在算…') : L('执行注入')),
         ),
         h('div', { style: { marginTop: 8 } },
           h('input', {
             type: 'password',
             value: soul.applyPassword || '',
-            placeholder: '如果这个包带了凭据，在这里输入导出时设的密码',
+            placeholder: L('如果这个包带了凭据，在这里输入导出时设的密码'),
             onChange: function (e) { patch({ applyPassword: e.target.value }); },
             style: styles.input,
           }),
         ),
         // 路径映射：只在会话 cwd 需要换盘符/换目录时用。
-        h('div', { style: styles.muted }, '路径映射（可选）：旧目录 → 新目录。只用在工作区与会话的 cwd 上，正文里提到的旧路径不会改。'),
+        h('div', { style: styles.muted }, L('路径映射（可选）：旧目录 → 新目录。只用在工作区与会话的 cwd 上，正文里提到的旧路径不会改。')),
         [1, 2, 3].map(function (i) {
           return h('div', { key: 'map' + i, style: { display: 'flex', gap: 6, marginTop: 6 } },
             h('input', {
@@ -4022,8 +3963,8 @@ window.__ModuleLoader__.load({
 
       // ── 同步：本地/网盘目录 ──
       rows.push(h('div', { key: 'soul-sync', style: styles.block },
-        h('div', { style: styles.entryTitle }, '同步到目录（网盘也行）'),
-        h('div', { style: styles.muted }, '把一个目录当同步盘用：OneDrive、坚果云这类会自己带到其它电脑。推上去的是完整灵魂包，拉下来落在 DSH 自己的目录里，不会覆盖现有包。'),
+        h('div', { style: styles.entryTitle }, L('同步到目录（网盘也行）')),
+        h('div', { style: styles.muted }, L('把一个目录当同步盘用：OneDrive、坚果云这类会自己带到其它电脑。推上去的是完整灵魂包，拉下来落在 DSH 自己的目录里，不会覆盖现有包。')),
         h('div', { style: { marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' } },
           h('input', {
             value: soul.syncDir || '',
@@ -4031,20 +3972,20 @@ window.__ModuleLoader__.load({
             onChange: function (e) { patch({ syncDir: e.target.value }); savePrefs({ syncDir: e.target.value }); },
             style: styles.input,
           }),
-          h('button', { type: 'button', onClick: function () { pickInto('syncDir'); }, style: Object.assign({}, styles.btn, { flex: 'none' }) }, '选择…'),
+          h('button', { type: 'button', onClick: function () { pickInto('syncDir'); }, style: Object.assign({}, styles.btn, { flex: 'none' }) }, L('选择…')),
         ),
         // 选完就把**具体路径**写出来：输入框会截断长路径，核对时看不全。
         soul.syncDir
           ? h('div', { style: Object.assign({}, styles.muted, { marginTop: 4, wordBreak: 'break-all' }) },
-              '目标目录：' + soul.syncDir + (soul.prefsStatus === 'saved' ? '（已保存）' : ''))
+              L('目标目录：') + soul.syncDir + (soul.prefsStatus === 'saved' ? L('（已保存）') : ''))
           : null,
         h('div', { style: { marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' } },
           h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doSyncStatus, style: styles.btn },
-            soul.busy === '比对中' ? '比对中…' : '比对'),
+            soul.busy === '比对中' ? L('比对中…') : L('比对')),
           h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doSyncPush, style: styles.btnPrimary },
-            soul.busy === '推送中' ? '推送中…' : '推送'),
+            soul.busy === '推送中' ? L('推送中…') : L('推送')),
           h('button', { type: 'button', disabled: Boolean(soul.busy), onClick: doSyncPull, style: styles.btn },
-            soul.busy === '拉取中' ? '拉取中…' : '拉取最新'),
+            soul.busy === '拉取中' ? L('拉取中…') : L('拉取最新')),
         ),
         errorNode('sync'),
         syncRows.length ? h('div', { key: 'soul-sync-result', style: styles.block }, syncRows) : null,
@@ -4068,7 +4009,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick: function () { toggle(key); },
             style: styles.groupToggle,
-          }, (open ? ct('collapsePrefix', '收起：') : ct('expandPrefix', '展开：')) + title),
+          }, (open ? ct('collapsePrefix', L('收起：')) : ct('expandPrefix', L('展开：'))) + title),
         ),
         open ? h('div', { style: styles.subGroupBody }, child) : null,
       );
@@ -4094,7 +4035,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick: toggle,
             style: styles.groupToggle,
-          }, open ? ct('collapse', '收起') : ct('expand', '展开')) : null,
+          }, open ? ct('collapse', L('收起')) : ct('expand', L('展开'))) : null,
         ),
         alwaysOpen || open ? h('div', { style: styles.groupBody }, children) : null,
       );
@@ -4105,20 +4046,20 @@ window.__ModuleLoader__.load({
       var configured = Boolean(status && status.configured);
       var draft = tts.draft || { apiKey: '', apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' };
       return h('div', { key: 'tts', style: styles.block },
-        h('div', { style: styles.entryTitle }, ct('ttsTitle', '语音朗读（DeepSeek TTS）')),
-        h('div', { style: styles.muted }, ct('ttsDesc', '使用 DeepSeek 流式语音接口（/v1/tools/tts）朗读手机端 AI 回复。API Key 仅保存在本机，不下发到手机，不读取 DSH 宿主凭据；调用会产生对应账户费用。')),
+        h('div', { style: styles.entryTitle }, ct('ttsTitle', L('语音朗读（DeepSeek TTS）'))),
+        h('div', { style: styles.muted }, ct('ttsDesc', L('使用 DeepSeek 流式语音接口（/v1/tools/tts）朗读手机端 AI 回复。API Key 仅保存在本机，不下发到手机，不读取 DSH 宿主凭据；调用会产生对应账户费用。'))),
         h('div', { style: Object.assign({}, styles.muted, { marginTop: 8, fontWeight: 600 }) },
           configured
-            ? ct('ttsStatusOn', '已配置 API Key') + ' · ' + (status.apiOrigin || 'https://api.deepseek.com')
-            : ct('ttsStatusOff', '未配置（手机端点击朗读将提示先在此填写）')),
+            ? ct('ttsStatusOn', L('已配置 API Key')) + ' · ' + (status.apiOrigin || 'https://api.deepseek.com')
+            : ct('ttsStatusOff', L('未配置（手机端点击朗读将提示先在此填写）'))),
         h('div', { style: { marginTop: 10 } },
           h('div', { style: styles.muted }, ct('ttsKeyLabel', 'DeepSeek API Key')),
           h('input', {
             type: 'password',
             value: draft.apiKey || '',
             placeholder: configured
-              ? ct('ttsKeyPlaceholderSet', '已保存（留空保持不变）')
-              : ct('ttsKeyPlaceholderEmpty', '粘贴 sk-... 格式的 DeepSeek API Key'),
+              ? ct('ttsKeyPlaceholderSet', L('已保存（留空保持不变）'))
+              : ct('ttsKeyPlaceholderEmpty', L('粘贴 sk-... 格式的 DeepSeek API Key')),
             spellCheck: false,
             onChange: function (e) {
               var v = e.target.value;
@@ -4128,7 +4069,7 @@ window.__ModuleLoader__.load({
           }),
         ),
         h('div', { style: { marginTop: 10 } },
-          h('div', { style: styles.muted }, ct('ttsOriginLabel', 'API 地址（可选，默认官方地址）')),
+          h('div', { style: styles.muted }, ct('ttsOriginLabel', L('API 地址（可选，默认官方地址）'))),
           h('input', {
             type: 'text',
             value: draft.apiOrigin || '',
@@ -4142,20 +4083,20 @@ window.__ModuleLoader__.load({
           }),
         ),
         h('div', { style: { marginTop: 10 } },
-          h('div', { style: styles.muted }, ct('ttsVoiceLabel', '默认朗读音色')),
+          h('div', { style: styles.muted }, ct('ttsVoiceLabel', L('默认朗读音色'))),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' } },
             h('button', {
               type: 'button',
               'data-tts-voice': 'stella',
               style: draft.defaultVoice !== 'tide' ? styles.btnPrimary : styles.btn,
               onClick: function () { tts.setDraft(function (d) { return Object.assign({}, d, { defaultVoice: 'stella' }); }); },
-            }, ct('ttsVoiceStella', '海星（女声）')),
+            }, ct('ttsVoiceStella', L('海星（女声）'))),
             h('button', {
               type: 'button',
               'data-tts-voice': 'tide',
               style: draft.defaultVoice === 'tide' ? styles.btnPrimary : styles.btn,
               onClick: function () { tts.setDraft(function (d) { return Object.assign({}, d, { defaultVoice: 'tide' }); }); },
-            }, ct('ttsVoiceTide', '暗潮（男声）')),
+            }, ct('ttsVoiceTide', L('暗潮（男声）'))),
           ),
         ),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' } },
@@ -4164,19 +4105,19 @@ window.__ModuleLoader__.load({
             disabled: Boolean(tts.busy),
             onClick: tts.save,
             style: styles.btnPrimary,
-          }, tts.busy ? ct('saving', '保存中…') : ct('save', '保存')),
+          }, tts.busy ? ct('saving', L('保存中…')) : ct('save', L('保存'))),
           h('button', {
             type: 'button',
             disabled: Boolean(tts.busy),
             onClick: tts.verify,
             style: styles.btn,
-          }, tts.busy ? ct('ttsVerifying', '验证中…') : ct('ttsVerify', '验证 Key')),
+          }, tts.busy ? ct('ttsVerifying', L('验证中…')) : ct('ttsVerify', L('验证 Key'))),
           configured ? h('button', {
             type: 'button',
             disabled: Boolean(tts.busy),
             onClick: tts.clear,
             style: styles.btnDanger,
-          }, ct('ttsClear', '清除 Key')) : null,
+          }, ct('ttsClear', L('清除 Key'))) : null,
         ),
         tts.note ? h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) }, tts.note) : null,
         tts.error ? h('div', { style: styles.error }, tts.error) : null,
@@ -4207,7 +4148,7 @@ window.__ModuleLoader__.load({
           if (value && typeof o.copy === 'function') o.copy(value);
         },
         style: Object.assign({}, done ? styles.btnCopyDone : styles.btnCopy, o.style || {}),
-      }, done ? ct('copied', '已复制') : (o.label || '复制'));
+      }, done ? ct('copied', L('已复制')) : (o.label || L('复制')));
     }
 
     /** 时间戳 → 「2026-10-16 14:20」。取不到（0/坏值）回 null，由调用方去说「还没有记录」。 */
@@ -4225,18 +4166,18 @@ window.__ModuleLoader__.load({
      * 一台设备那一行里那句小字：**类型 · 创建时间 · 最近使用时间**。
      *
      * `lastSeen` 为 0 时说「还没有记录」而不是编一个时间：老记录（第三步之前写下的
-     * 那几条）本来就没有这个字段，编成"创建时间"等于凭空造一次使用。
+     * 那几条）本来就没有这个字段，编成L("创建时间")等于凭空造一次使用。
      */
     function deviceMeta(one) {
       // 类型只影响这一句小字（认人从不看它，见 lib/devices.js）。认得的两种说人话；
-      // **认不出的不吞**——原样打出来，比一律写成"设备"容易查。
-      var kind = one.kind === 'phone' ? '手机'
-        : (one.kind === 'desktop' ? '另一台电脑' : String(one.kind || '设备'));
+      // **认不出的不吞**——原样打出来，比一律写成L("设备")容易查。
+      var kind = one.kind === 'phone' ? L('手机')
+        : (one.kind === 'desktop' ? L('另一台电脑') : String(one.kind || L('设备')));
       var made = formatTime(one.createdAt);
       var seen = formatTime(one.lastSeen);
       var parts = [kind];
-      parts.push(made ? '创建于 ' + made : '创建时间读不到');
-      parts.push(seen ? '最近使用 ' + seen : '最近使用 还没有记录');
+      parts.push(made ? L('创建于 ') + made : L('创建时间读不到'));
+      parts.push(seen ? L('最近使用 ') + seen : L('最近使用 还没有记录'));
       return parts.join(' · ');
     }
 
@@ -4245,7 +4186,7 @@ window.__ModuleLoader__.load({
      *
      * ## 为什么撤销的入口在电脑上（用户拍板的）
      *
-     * 手机页上"删掉自己"有个死结：删完当场进不去，而下一步正是要在那台手机上做什么。
+     * 手机页上L("删掉自己")有个死结：删完当场进不去，而下一步正是要在那台手机上做什么。
      * 电脑这边没这个问题——撤销的就是别人（或者手上这台的旧记录）。
      *
      * ## 撤销为什么要点两下
@@ -4273,39 +4214,39 @@ window.__ModuleLoader__.load({
                 type: 'text',
                 value: d.renaming.draft,
                 spellCheck: false,
-                placeholder: '给这台设备起个名字',
+                placeholder: L('给这台设备起个名字'),
                 disabled: Boolean(d.busy),
                 onChange: function (e) { d.setRenaming({ id: one.id, draft: e.target.value }); },
                 style: styles.input,
               })
-              : h('div', { style: styles.deviceName }, one.name ? one.name : '（这台设备没有名字）'),
+              : h('div', { style: styles.deviceName }, one.name ? one.name : L('（这台设备没有名字）')),
             h('div', { style: styles.muted }, deviceMeta(one)),
           ),
           h('div', { style: styles.deviceActs },
             editing
               ? h('button', {
                 type: 'button', disabled: Boolean(d.busy), onClick: function () { d.saveRename(); }, style: styles.btn,
-              }, d.busy ? '保存中…' : '保存')
+              }, d.busy ? L('保存中…') : L('保存'))
               : h('button', {
                 type: 'button', disabled: Boolean(d.busy), onClick: function () { d.startRename(one); }, style: styles.btn,
-              }, '改名'),
+              }, L('改名')),
             editing
               ? h('button', {
                 type: 'button', disabled: Boolean(d.busy), onClick: function () { d.cancelRename(); }, style: styles.btn,
-              }, '取消')
+              }, L('取消'))
               : h('button', {
                 type: 'button', disabled: Boolean(d.busy), onClick: function () { d.askRevoke(one.id); }, style: styles.btn,
-              }, '撤销'),
+              }, L('撤销')),
           ),
           // 二次确认：**把后果写在按钮旁边**，不是写一句"确定吗"。
           asking ? h('div', { style: styles.deviceConfirm },
-            h('div', { style: styles.warn }, '撤销后，这台设备要重新扫码才能再用。'),
+            h('div', { style: styles.warn }, L('撤销后，这台设备要重新扫码才能再用。')),
             h('button', {
               type: 'button', disabled: Boolean(d.busy), onClick: function () { d.revoke(one.id); }, style: styles.btnDanger,
-            }, d.busy ? '撤销中…' : '确认撤销'),
+            }, d.busy ? L('撤销中…') : L('确认撤销')),
             h('button', {
               type: 'button', disabled: Boolean(d.busy), onClick: function () { d.cancelRevoke(); }, style: styles.btn,
-            }, '取消'),
+            }, L('取消')),
           ) : null,
         );
       });
@@ -4314,27 +4255,27 @@ window.__ModuleLoader__.load({
       var cleanup = Boolean(d.cleanupAsk);
       return h('div', { key: 'devices', style: styles.block },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-          h('div', { style: Object.assign({}, styles.entryTitle, { margin: 0 }) }, '设备' + (list.length ? '（' + list.length + '）' : '')),
-          h('button', { type: 'button', style: styles.btn, onClick: d.toggleOpen }, open ? '收起' : '展开'),
+          h('div', { style: Object.assign({}, styles.entryTitle, { margin: 0 }) }, L('设备') + (list.length ? '（' + list.length + '）' : '')),
+          h('button', { type: 'button', style: styles.btn, onClick: d.toggleOpen }, open ? L('收起') : L('展开')),
           open && list.length
-            ? h('button', { type: 'button', style: styles.btn, onClick: d.askCleanup }, '清理 30 天未使用')
+            ? h('button', { type: 'button', style: styles.btn, onClick: d.askCleanup }, L('清理 30 天未使用'))
             : null,
         ),
         open ? h('div', { style: styles.muted },
-          '设备首次扫码时自动登记，之后无需重复扫码；撤销后需重新扫码。') : null,
+          L('设备首次扫码时自动登记，之后无需重复扫码；撤销后需重新扫码。')) : null,
         d.error ? h('div', { style: styles.error }, d.error) : null,
         d.cleanupNote ? h('div', { style: styles.detail }, d.cleanupNote) : null,
         cleanup ? h('div', null,
-          h('div', { style: styles.warn }, '仅清理创建时间和最近使用时间均早于 30 天的设备；清理后需重新扫码。'),
+          h('div', { style: styles.warn }, L('仅清理创建时间和最近使用时间均早于 30 天的设备；清理后需重新扫码。')),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
-            h('button', { type: 'button', style: styles.btnDanger, disabled: Boolean(d.busy), onClick: d.cleanup }, d.busy ? '清理中…' : '确认清理'),
-            h('button', { type: 'button', style: styles.btn, disabled: Boolean(d.busy), onClick: d.cancelCleanup }, '取消'),
+            h('button', { type: 'button', style: styles.btnDanger, disabled: Boolean(d.busy), onClick: d.cleanup }, d.busy ? L('清理中…') : L('确认清理')),
+            h('button', { type: 'button', style: styles.btn, disabled: Boolean(d.busy), onClick: d.cancelCleanup }, L('取消')),
           ),
         ) : null,
         open
           ? (rows.length
             ? h('div', null, rows)
-            : (d.error ? null : h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, '这台电脑上还没有登记过的设备。')))
+            : (d.error ? null : h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, L('这台电脑上还没有登记过的设备。'))))
           : null,
       );
     }
@@ -4352,20 +4293,20 @@ window.__ModuleLoader__.load({
      * 点那一行 = 打开那台电脑的界面（先取票，见 `connectRemote`）：取票 → 把地址交给框 →
      * 切到「远程窗口」那一屏 → 把设置页这个浮层关掉。**2026-10-17 起那一屏点开的第一层
      * 也是同一份名单**（见 MiniRemotePanel）：在这儿点，就跳过名单直接进那一台。
-     * 行里另给两个动作：「重连」（票是一次性的、30 秒就过期，"再换一张"总得有个明确入口）
+     * 行里另给两个动作：「重连」（票是一次性的、30 秒就过期，L("再换一张")总得有个明确入口）
      * 和「断开」。
-     * **「重连」和"点这一行"是同一件事**（重连 = 再取一次票，见 lib/index.js 那一段）。
+     * **「重连」和L("点这一行")是同一件事**（重连 = 再取一次票，见 lib/index.js 那一段）。
      *
      * ## 「断开」要点两下
      *
      * 照上面「撤销」的做法（这个文件里没有弹窗，全站都是页内两步）：第一下只把后果摊在
-     * 那一行下面。**而且要说清"对面还留着"**——断开只动这台电脑，用户很容易以为它等于
+     * 那一行下面。**而且要说清L("对面还留着")**——断开只动这台电脑，用户很容易以为它等于
      * 收回了对面的权限。
      *
-     * ## 这一块上没有"转圈"
+     * ## 这一块上没有L("转圈")
      *
      * 正在换票时那一行写「取票中…」，失败了就写一句人能照着做的话（`remoteProblems`；
-     * 对面撤销了另有专门的一句）。**没有任何一格会永远停在"加载中"**——见 fetchRemoteTicket。
+     * 对面撤销了另有专门的一句）。**没有任何一格会永远停在L("加载中")**——见 fetchRemoteTicket。
      */
     function remotesBlock(r) {
       var list = Array.isArray(r.list) ? r.list : [];
@@ -4378,7 +4319,7 @@ window.__ModuleLoader__.load({
         return h('div', {
           key: one.id,
           style: Object.assign({}, styles.deviceRow, { cursor: 'pointer' }),
-          // 点这一行 = 打开那台电脑的界面。**点在行里的按钮上不算"点这一行"**——
+          // 点这一行 = 打开那台电脑的界面。**点在行里的按钮上不算L("点这一行")**——
           // 不然一按「断开」就会顺手去取票（那是两件相反的事）。
           onClick: function (e) {
             var t = e && e.target;
@@ -4387,9 +4328,9 @@ window.__ModuleLoader__.load({
           },
         },
           h('div', { style: styles.deviceMain },
-            h('div', { style: styles.deviceName }, one.name ? one.name : '（这台电脑没有名字）'),
+            h('div', { style: styles.deviceName }, one.name ? one.name : L('（这台电脑没有名字）')),
             h('div', { style: styles.remoteUrl }, one.baseUrl || ''),
-            h('div', { style: styles.muted }, lastOk ? '最近成功 ' + lastOk : '最近成功 还没有记录'),
+            h('div', { style: styles.muted }, lastOk ? L('最近成功 ') + lastOk : L('最近成功 还没有记录')),
           ),
           h('div', { style: styles.deviceActs },
             h('button', {
@@ -4397,15 +4338,15 @@ window.__ModuleLoader__.load({
               disabled: Boolean(r.busy || working),
               onClick: function () { r.connect(one); },
               style: styles.btn,
-            }, working ? '取票中…' : '重连'),
+            }, working ? L('取票中…') : L('重连')),
             h('button', {
               type: 'button',
               disabled: Boolean(r.busy),
               onClick: function () { r.askForget(one.id); },
               style: styles.btn,
-            }, '断开'),
+            }, L('断开')),
           ),
-          working ? h('div', { style: styles.muted }, '正在向那台电脑换一张通行证…') : null,
+          working ? h('div', { style: styles.muted }, L('正在向那台电脑换一张通行证…')) : null,
           // 上一次为什么没成。**另起一行**（`deviceConfirm` 那个 `flex:1 1 100%`），不然这句话
           // 会挤在按钮旁边，断成两截。对面撤销了这一条**单独一句**摆在最前面：用户下一步该做的
           // 是重新配对，而不是反复点「重连」；宿主那两行原文照登，里面写着"拿口令重新添加"。
@@ -4418,14 +4359,14 @@ window.__ModuleLoader__.load({
             style: Object.assign({}, styles.muted, styles.say, styles.deviceConfirm),
           }, problem.text) : null,
           asking ? h('div', { style: styles.deviceConfirm },
-            h('div', { style: styles.warn }, '断开之后，这台电脑就不再连它了：这条记录和本地存的那枚凭据一起删掉。'
-              + '对面那台电脑上还留着「这台电脑」这条记录——要彻底收回，得去它那边撤销那一台。'),
+            h('div', { style: styles.warn }, L('断开之后，这台电脑就不再连它了：这条记录和本地存的那枚凭据一起删掉。')
+              + L('对面那台电脑上还留着「这台电脑」这条记录——要彻底收回，得去它那边撤销那一台。')),
             h('button', {
               type: 'button', disabled: Boolean(r.busy), onClick: function () { r.forget(one.id); }, style: styles.btnDanger,
-            }, r.busy ? '断开中…' : '确认断开'),
+            }, r.busy ? L('断开中…') : L('确认断开')),
             h('button', {
               type: 'button', disabled: Boolean(r.busy), onClick: function () { r.cancelForget(); }, style: styles.btn,
-            }, '取消'),
+            }, L('取消')),
           ) : null,
         );
       });
@@ -4433,39 +4374,39 @@ window.__ModuleLoader__.load({
       // 添加那一块：两个框（地址、口令）+ 一个可选的名字，**一次确认**才发出去
       // （口令是密码性质的，打字打到一半就发一趟不合适）。口令打码，和别处一致。
       var addUi = r.add ? h('div', null,
-        field('那台电脑的地址（它「遥控设置」页那条，不带 /mini）', r.add.baseUrl, 'http://…', function (v) {
+        field(L('那台电脑的地址（它「遥控设置」页那条，不带 /mini）'), r.add.baseUrl, 'http://…', function (v) {
           r.setAddDraft(Object.assign({}, r.add, { baseUrl: v }));
         }, 'text', true),
-        field('那台电脑的口令（在它的「遥控设置」-连接方式内复制【密码】）', r.add.token, '', function (v) {
+        field(L('那台电脑的口令（在它的「遥控设置」-连接方式内复制【密码】）'), r.add.token, '', function (v) {
           r.setAddDraft(Object.assign({}, r.add, { token: v }));
         }, 'password', true),
-        field('给它起个名字（可留空，留空就用地址当名字）', r.add.name, '', function (v) {
+        field(L('给它起个名字（可留空，留空就用地址当名字）'), r.add.name, '', function (v) {
           r.setAddDraft(Object.assign({}, r.add, { name: v }));
         }, 'text'),
         h('div', { style: { marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' } },
           h('button', {
             type: 'button', disabled: Boolean(r.busy), onClick: r.saveAdd, style: styles.btn,
-          }, r.busy ? '配对中…' : '确认添加'),
+          }, r.busy ? L('配对中…') : L('确认添加')),
           h('button', {
             type: 'button', disabled: Boolean(r.busy), onClick: r.cancelAdd, style: styles.btn,
-          }, '取消'),
+          }, L('取消')),
         ),
         r.addError ? h('div', { style: Object.assign({}, styles.error, styles.say) }, r.addError) : null,
       ) : null;
 
       return h('div', { key: 'remotes', style: styles.block },
-        h('div', { style: styles.entryTitle }, '其他电脑'),
-        h('div', { style: styles.muted }, '本机可以连接的电脑。配对完成后，点击某一台即可在「远程窗口」面板中打开它的界面。'),
-        h('div', { style: styles.warn }, '对方电脑需先开启「允许别的电脑连接」，且双方网络可达（同一局域网或同一 Tailscale 网络）。'),
+        h('div', { style: styles.entryTitle }, L('其他电脑')),
+        h('div', { style: styles.muted }, L('本机可以连接的电脑。配对完成后，点击某一台即可在「远程窗口」面板中打开它的界面。')),
+        h('div', { style: styles.warn }, L('对方电脑需先开启「允许别的电脑连接」，且双方网络可达（同一局域网或同一 Tailscale 网络）。')),
         r.error ? h('div', { style: Object.assign({}, styles.error, styles.say) }, r.error) : null,
-        // 断开之后宿主给的那句话：说清"对面还留着"（最容易留下的误会）。
+        // 断开之后宿主给的那句话：说清L("对面还留着")（最容易留下的误会）。
         r.note ? h('div', { style: Object.assign({}, styles.muted, styles.say) }, r.note) : null,
         rows.length
           ? h('div', null, rows)
-          : (r.error ? null : h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, '这台电脑还没连过别的电脑。')),
+          : (r.error ? null : h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, L('这台电脑还没连过别的电脑。'))),
         h('div', { style: { marginTop: 12 } },
           h('button', { type: 'button', onClick: r.openAdd, style: styles.btn },
-            r.add ? '收起这一块' : '添加一台电脑'),
+            r.add ? L('收起这一块') : L('添加一台电脑')),
         ),
         addUi,
       );
@@ -4477,7 +4418,7 @@ window.__ModuleLoader__.load({
      * ## 为什么值得摆在设置页上
      *
      * 那天排两台真机的故障都卡在同一件事上——**看不见那台机器在跑什么**：一台的桌面端
-     * 连开了一整天，加载的是"新功能写下来之前"的代码；另一台装的插件是旧版本，新接口
+     * 连开了一整天，加载的是L("新功能写下来之前")的代码；另一台装的插件是旧版本，新接口
      * 根本没出现。当时只能靠用户来回反馈、靠一个个地址去敲。这一块把那些答案摆在一处：
      * 哪一版、宿主进程什么时候起的、哪些接口在、开关什么状态、服务听哪儿、数据在哪。
      *
@@ -4489,9 +4430,9 @@ window.__ModuleLoader__.load({
      *
      * ## 读不到也要出现
      *
-     * 这一块**没有"读不到就不显示"这一档**：读不到（宿主是旧版、服务没起来）时，
+     * 这一块**没有L("读不到就不显示")这一档**：读不到（宿主是旧版、服务没起来）时，
      * 那句原因就摆在这儿，下面照样有一个「重新自检」。整块消失的话，用户看到的是
-     * 「设置页上根本没有自检」——那和"没装这个功能"分不清。
+     * 「设置页上根本没有自检」——那和L("没装这个功能")分不清。
      *
      * ## 除了那一句警告，别的都不许用感叹号或大红字
      *
@@ -4504,44 +4445,44 @@ window.__ModuleLoader__.load({
       var phone = (st && st.phoneService) || {};
       var rosters = (st && st.rosters) || {};
 
-      /** 运行了多久，说成人话（诊断的时候"连开了多久"本身就是一个线索）。 */
+      /** 运行了多久，说成人话（诊断的时候L("连开了多久")本身就是一个线索）。 */
       function uptimeLine(sec) {
         var n = Number(sec);
         if (!isFinite(n) || n < 0) return '';
-        if (n < 120) return '（刚起来 ' + Math.round(n) + ' 秒）';
+        if (n < 120) return L('（刚起来 ') + Math.round(n) + L(' 秒）');
         var mins = Math.round(n / 60);
-        if (mins < 120) return '（已运行 ' + mins + ' 分钟）';
+        if (mins < 120) return L('（已运行 ') + mins + L(' 分钟）');
         var hours = Math.floor(mins / 60);
         var rest = mins % 60;
-        return '（已运行 ' + hours + ' 小时' + (rest ? ' ' + rest + ' 分' : '') + '）';
+        return L('（已运行 ') + hours + L(' 小时') + (rest ? ' ' + rest + L(' 分') : '') + '）';
       }
 
       /**
        * 多久以前，说成人话。
        *
        * 诊断的时候「三分钟前」比「19:42:07」有用：用户记不住自己什么时候点过什么，
-       * 但他知道"刚才"和"昨天"的区别。
+       * 但他知道L("刚才")和L("昨天")的区别。
        */
       function agoText(ms) {
         var n = Number(ms);
         if (!isFinite(n)) return '';
         var sec = Math.round((Date.now() - n) / 1000);
-        if (sec < 60) return '刚刚';
+        if (sec < 60) return L('刚刚');
         var min = Math.round(sec / 60);
-        if (min < 60) return min + ' 分钟前';
+        if (min < 60) return min + L(' 分钟前');
         var hour = Math.round(min / 60);
-        if (hour < 24) return hour + ' 小时前';
-        return Math.round(hour / 24) + ' 天前';
+        if (hour < 24) return hour + L(' 小时前');
+        return Math.round(hour / 24) + L(' 天前');
       }
 
-      /** 接口那一行的说法：几条在、几条不在。空表只说"未知"，不编一个 0。 */
+      /** 接口那一行的说法：几条在、几条不在。空表只说L("未知")，不编一个 0。 */
       function routeLine(routes) {
         var list = Array.isArray(routes) ? routes : [];
-        if (!list.length) return '未知';
+        if (!list.length) return L('未知');
         var live = list.filter(function (one) { return one && one.mounted !== false; });
         return live.length === list.length
-          ? ('一共 ' + list.length + ' 条，都在')
-          : ('一共 ' + list.length + ' 条，其中 ' + (list.length - live.length) + ' 条不在');
+          ? (L('一共 ') + list.length + L(' 条，都在'))
+          : (L('一共 ') + list.length + L(' 条，其中 ') + (list.length - live.length) + L(' 条不在'));
       }
 
       function list(labels) {
@@ -4552,12 +4493,12 @@ window.__ModuleLoader__.load({
         // 还没读到 / 读不到：这一块照旧出现，把那句原因摆出来（尤其是"没有这个接口
         // = 宿主是旧版"那一条，它是这一块最有用的一句话）。
         return h('div', { key: 'selfcheck', style: styles.block },
-          h('div', { style: styles.entryTitle }, '自检'),
-          h('div', { style: styles.muted }, '仅本机可读取，不包含密码或密钥。'),
+          h('div', { style: styles.entryTitle }, L('自检')),
+          h('div', { style: styles.muted }, L('仅本机可读取，不包含密码或密钥。')),
           h('div', { style: Object.assign({}, styles.error, styles.say) },
-            sc.error || '正在自检…'),
+            sc.error || L('正在自检…')),
           h('div', { style: { marginTop: 12 } },
-            h('button', { type: 'button', onClick: sc.reload, style: styles.btn }, '重新自检')),
+            h('button', { type: 'button', onClick: sc.reload, style: styles.btn }, L('重新自检'))),
         );
       }
 
@@ -4571,78 +4512,78 @@ window.__ModuleLoader__.load({
       var errorRows = Array.isArray(st.errors) ? st.errors : [];
 
       var summary = h('div', { style: styles.selfSummary },
-        '插件版本 ' + (st.version || '未知')
-        + ' · 宿主进程启动于 ' + (formatTime(proc.startedAtMs) || '未知')
-        + ' · 接口' + routeLine(st.routes)
+        L('插件版本 ') + (st.version || L('未知'))
+        + L(' · 宿主进程启动于 ') + (formatTime(proc.startedAtMs) || L('未知'))
+        + L(' · 接口') + routeLine(st.routes)
         // 有错才提一句：绝大多数的正常时刻，这一行不该被"最近出错 0 条"这种噪音占满。
-        + (errorRows.length ? ' · 最近出错 ' + errorRows.length + ' 条' : ''),
+        + (errorRows.length ? L(' · 最近出错 ') + errorRows.length + L(' 条') : ''),
       );
 
       var routePaths = Array.isArray(st.routes) ? st.routes : [];
       var details = h('div', null,
         h('div', { style: styles.muted },
-          '宿主进程（就是跑着这个插件的那个 DSH）启动于：' + (formatTime(proc.startedAtMs) || '未知')
+          L('宿主进程（就是跑着这个插件的那个 DSH）启动于：') + (formatTime(proc.startedAtMs) || L('未知'))
           + uptimeLine(proc.uptimeSec)),
         h('div', { style: styles.muted },
-          '插件文件最后改动于：' + (formatTime(code.modifiedAtMs) || '未知')
+          L('插件文件最后改动于：') + (formatTime(code.modifiedAtMs) || L('未知'))
           + (code.file ? '（' + code.file + '）' : '')),
         h('div', { style: styles.muted },
-          '接口清单一共 ' + routePaths.length + ' 条' + (routePaths.length ? '：' : '（读不到）')),
+          L('接口清单一共 ') + routePaths.length + L(' 条') + (routePaths.length ? '：' : L('（读不到）'))),
         routePaths.length
           // 一行一条要占掉十几行（这一块默认是展开的），挤在一起又读不清：
           // 用顿号连起来让它自己折行，一眼扫得完，又不会把面板撑得老长。
           ? h('div', { style: styles.code }, routePaths.map(function (one) {
-            return String(one && one.path) + (one && one.mounted === false ? '（现在不在）' : '');
+            return String(one && one.path) + (one && one.mounted === false ? L('（现在不在）') : '');
           }).join('、'))
           : null,
         h('div', { style: styles.muted },
-          '「允许别的电脑连接」：' + (st.allowRemoteComputers ? '开' : '关（默认关）')),
+          L('「允许别的电脑连接」：') + (st.allowRemoteComputers ? L('开') : L('关（默认关）'))),
         h('div', { style: styles.muted },
-          '手机服务：' + (phone.listening
-            ? ('在听端口 ' + phone.port + '，绑了 ' + ((phone.addresses || []).join('、') || '未知'))
-            : ('没起来' + (phone.error ? '（' + phone.error + '）' : '')))),
+          L('手机服务：') + (phone.listening
+            ? (L('在听端口 ') + phone.port + L('，绑了 ') + ((phone.addresses || []).join('、') || L('未知')))
+            : (L('没起来') + (phone.error ? '（' + phone.error + '）' : '')))),
         h('div', { style: styles.muted },
-          '跨机那两条接口在手机服务那一半也挂了一份：'
+          L('跨机那两条接口在手机服务那一半也挂了一份：')
           + list([
-            phone.hostHalf && phone.hostHalf.pair ? '配对 在' : '配对 不在',
-            phone.hostHalf && phone.hostHalf.remoteWindow ? '取票 在' : '取票 不在',
+            phone.hostHalf && phone.hostHalf.pair ? L('配对 在') : L('配对 不在'),
+            phone.hostHalf && phone.hostHalf.remoteWindow ? L('取票 在') : L('取票 不在'),
           ])),
-        h('div', { style: styles.muted }, '数据目录（这台电脑上的那份，不随插件卸载而删）：'),
-        h('div', { style: styles.code }, String(st.dataDir || '未知')),
+        h('div', { style: styles.muted }, L('数据目录（这台电脑上的那份，不随插件卸载而删）：')),
+        h('div', { style: styles.code }, String(st.dataDir || L('未知'))),
         h('div', { style: styles.muted },
-          '名册（只报条数，不报内容）：设备 ' + (rosters.devices === null || rosters.devices === undefined ? '未知' : rosters.devices + ' 条')
-          + ' · 我能连的电脑 ' + (rosters.remotes === null || rosters.remotes === undefined ? '未知' : rosters.remotes + ' 条')),
+          L('名册（只报条数，不报内容）：设备 ') + (rosters.devices === null || rosters.devices === undefined ? L('未知') : rosters.devices + L(' 条'))
+          + L(' · 我能连的电脑 ') + (rosters.remotes === null || rosters.remotes === undefined ? L('未知') : rosters.remotes + L(' 条'))),
         // 最近出错：这一块是「刚才到底发生了什么」的唯一出口。
         // 错误原来只打到 stdout——用户看着图形界面，终端里写了什么他一个字都看不到。
         errorRows.length
           ? h('div', null,
             h('div', { style: styles.muted },
-              '最近出错（最新在前，' + agoText(errorRows[0] && errorRows[0].at) + '），不落盘、重启就清空：'),
+              L('最近出错（最新在前，') + agoText(errorRows[0] && errorRows[0].at) + L('），不落盘、重启就清空：')),
             h('div', { style: styles.code }, errorRows.slice(0, 5).map(function (one) {
               return '· ' + String((one && one.message) || '');
             }).join('\n')
             + (errorRows.length > 5 ? '\n…还有 ' + (errorRows.length - 5) + ' 条' : '')),
             h('div', { style: styles.muted },
-              '要看更早的，去启动这个 DSH 的那个终端找 [dsh-everywhere] 开头的行。'),
+              L('要看更早的，去启动这个 DSH 的那个终端找 [dsh-everywhere] 开头的行。')),
           )
-          : h('div', { style: styles.muted }, '最近没有出错记录。'),
+          : h('div', { style: styles.muted }, L('最近没有出错记录。')),
       );
 
       return h('div', { key: 'selfcheck', style: styles.block },
-        h('div', { style: styles.entryTitle }, '自检'),
-        h('div', { style: styles.muted }, '仅本机可读取，不包含密码或密钥。'),
+        h('div', { style: styles.entryTitle }, L('自检')),
+        h('div', { style: styles.muted }, L('仅本机可读取，不包含密码或密钥。')),
         alert,
         summary,
         sc.error ? h('div', { style: Object.assign({}, styles.error, styles.say) }, sc.error) : null,
         sc.open ? details : null,
         h('div', { style: { marginTop: 12 } },
           h('button', { type: 'button', onClick: sc.toggle, style: styles.btn },
-            sc.open ? '收起自检' : '展开自检'),
+            sc.open ? L('收起自检') : L('展开自检')),
           h('button', {
             type: 'button',
             onClick: sc.reload,
             style: Object.assign({}, styles.btn, { marginLeft: 8 }),
-          }, '重新自检'),
+          }, L('重新自检')),
         ),
       );
     }
@@ -4666,11 +4607,11 @@ window.__ModuleLoader__.load({
     function tailnetBlock(tn) {
       var result = tn.result;
       return h('div', { key: 'tailnet', style: styles.block },
-        h('div', { style: styles.entryTitle }, '内置 Tailscale（手机不用装 Tailscale）'),
+        h('div', { style: styles.entryTitle }, L('内置 Tailscale（手机不用装 Tailscale）')),
         h('div', { style: styles.muted },
-          '手机不装 Tailscale 也能连回这台电脑：由 App 自带一个节点。扫一次码就长期有效，密钥本身用一次就作废。'),
+          L('手机不装 Tailscale 也能连回这台电脑：由 App 自带一个节点。扫一次码就长期有效，密钥本身用一次就作废。')),
         h('div', { style: styles.warn },
-          '生成密钥要一个 Tailscale API 访问令牌：打开后台 Settings → Keys → API access tokens 创建，粘到下面。令牌只存在这台电脑的插件设置里。'),
+          L('生成密钥要一个 Tailscale API 访问令牌：打开后台 Settings → Keys → API access tokens 创建，粘到下面。令牌只存在这台电脑的插件设置里。')),
         h('div', { style: styles.entryRow },
           h('input', {
             type: 'password',
@@ -4685,16 +4626,16 @@ window.__ModuleLoader__.load({
             disabled: Boolean(tn.busy),
             onClick: tn.generate,
             style: styles.btnPrimary,
-          }, tn.busy ? '生成中…' : '生成接入码'),
+          }, tn.busy ? L('生成中…') : L('生成接入码')),
         ),
         tn.error ? h('div', { style: styles.error }, tn.error) : null,
         result
           ? h('div', { style: styles.entryRow },
               result.qr
-                ? h('img', { src: result.qr, alt: '内置 Tailscale 接入码', style: styles.qr })
-                : h('div', { style: styles.qrFallback }, '二维码没画出来，把下面的地址和密钥手动填进手机也行。'),
+                ? h('img', { src: result.qr, alt: L('内置 Tailscale 接入码'), style: styles.qr })
+                : h('div', { style: styles.qrFallback }, L('二维码没画出来，把下面的地址和密钥手动填进手机也行。')),
               h('div', { style: styles.urlCol },
-                h('div', { style: styles.muted }, '用手机 App 里「Tailscale → 拍摄扫码」扫这个码。码一小时内有效，扫一次以后就不用再扫。'),
+                h('div', { style: styles.muted }, L('用手机 App 里「Tailscale → 拍摄扫码」扫这个码。码一小时内有效，扫一次以后就不用再扫。')),
                 h('input', {
                   readOnly: true,
                   value: result.address || '',
@@ -4729,9 +4670,9 @@ window.__ModuleLoader__.load({
       );
 
       return h('div', { key: 'feishu', style: styles.block },
-        h('div', { style: styles.entryTitle }, '飞书'),
-        h('div', { style: styles.muted }, '在飞书里跟这个机器人说话，等于在这里的会话里说话。走长连接，不需要公网地址、也不需要域名。'),
-        h('div', { style: styles.warn }, '要先在飞书开放平台建一个企业自建应用，并把它配成「用长连接收消息」。下面那份指引就是这件事的六步；按它点完，以后就不用再进后台了。'),
+        h('div', { style: styles.entryTitle }, L('飞书')),
+        h('div', { style: styles.muted }, L('在飞书里跟这个机器人说话，等于在这里的会话里说话。走长连接，不需要公网地址、也不需要域名。')),
+        h('div', { style: styles.warn }, L('要先在飞书开放平台建一个企业自建应用，并把它配成「用长连接收消息」。下面那份指引就是这件事的六步；按它点完，以后就不用再进后台了。')),
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -4739,7 +4680,7 @@ window.__ModuleLoader__.load({
             disabled: Boolean(fs.busy),
             onChange: function (e) { fs.setDraft(Object.assign({}, d, { enabled: e.target.checked })); },
           }),
-          h('span', null, d.enabled ? '已开启' : '开启'),
+          h('span', null, d.enabled ? L('已开启') : L('开启')),
         ),
         h('div', { style: st.error ? styles.detail : styles.muted }, status),
         // 上一次保存之后长连接没起来的原因，原文照登。**开关即使被关掉也留着它**——
@@ -4749,31 +4690,31 @@ window.__ModuleLoader__.load({
         // 名单默认是空的（谁都不认），而他不可能凭空知道自己的 open_id 长什么样——
         // 发一句、回到这一页刷新、照着抄进名单，再发一次就通了。
         st.rejected ? h('div', { style: styles.warn },
-          '上一次被挡住的来源（照抄进下面的名单再保存）：' + (st.rejected.reason || '')) : null,
-        field('appId', d.appId, 'cli_ 开头的那一串', function (v) {
+          L('上一次被挡住的来源（照抄进下面的名单再保存）：') + (st.rejected.reason || '')) : null,
+        field('appId', d.appId, L('cli_ 开头的那一串'), function (v) {
           fs.setDraft(Object.assign({}, d, { appId: v }));
         }, 'text'),
         // appSecret 打码，而且**永远是空的**：服务端从不把它送回来。留空保存 = 不动原来那份。
-        field('appSecret', d.appSecret, st.hasSecret ? '已经存过一份了，留空就不改动它' : 'App Secret', function (v) {
+        field('appSecret', d.appSecret, st.hasSecret ? L('已经存过一份了，留空就不改动它') : 'App Secret', function (v) {
           fs.setDraft(Object.assign({}, d, { appSecret: v }));
         }, 'password'),
-        field('允许的 open_id（一行一个，留空 = 不限这一项。两份都留空 = 谁都不认）', d.openIds, '', function (v) {
+        field(L('允许的 open_id（一行一个，留空 = 不限这一项。两份都留空 = 谁都不认）'), d.openIds, '', function (v) {
           fs.setDraft(Object.assign({}, d, { openIds: v }));
         }, 'text'),
-        field('允许的 chat_id（一行一个，留空 = 不限这一项）', d.chatIds, '', function (v) {
+        field(L('允许的 chat_id（一行一个，留空 = 不限这一项）'), d.chatIds, '', function (v) {
           fs.setDraft(Object.assign({}, d, { chatIds: v }));
         }, 'text'),
         listed ? null : h('div', { style: styles.warn },
-          '两个名单都空着 = 谁都不认。先给这个机器人发一条消息，再回到这一页刷新一下，'
-          + '这里就会显示你的 open_id 和 chat_id，照抄进来保存。'),
-        h('div', { style: styles.warn }, '只认单聊（你和他私聊），群里发的这一版不处理。'),
+          L('两个名单都空着 = 谁都不认。先给这个机器人发一条消息，再回到这一页刷新一下，')
+          + L('这里就会显示你的 open_id 和 chat_id，照抄进来保存。')),
+        h('div', { style: styles.warn }, L('只认单聊（你和他私聊），群里发的这一版不处理。')),
         h('div', { style: { marginTop: 12 } },
           h('button', {
             type: 'button',
             disabled: Boolean(fs.busy) || !changed,
             onClick: fs.save,
             style: styles.btnPrimary,
-          }, fs.busy ? '保存中…' : '保存'),
+          }, fs.busy ? L('保存中…') : L('保存')),
         ),
         // 失败才留一行，并写清是哪一环出的问题。
         fs.error ? h('div', { style: styles.error }, fs.error) : null,
@@ -4781,10 +4722,10 @@ window.__ModuleLoader__.load({
         // 第一次配的人被飞书后台绕住时，这里是他唯一不用另开文档的地方。
         // 收起时留一句事实性摘要，让人知道展开后是什么。
         fs.guideOpen ? null : h('div', { style: Object.assign({}, styles.muted, { marginTop: 12 }) },
-          '首次配置需在飞书开放平台完成六步。'),
+          L('首次配置需在飞书开放平台完成六步。')),
         h('div', { style: { marginTop: 12 } },
           h('button', { type: 'button', onClick: fs.toggleGuide, style: styles.btn },
-            fs.guideOpen ? '收起配置指引' : '配置指引（飞书后台六步）'),
+            fs.guideOpen ? L('收起配置指引') : L('配置指引（飞书后台六步）')),
         ),
         fs.guideOpen ? feishuGuide() : null,
       );
@@ -4802,54 +4743,54 @@ window.__ModuleLoader__.load({
      */
     function feishuGuide() {
       var sections = [
-        ['一、建应用并取凭据', [
-          '1. 打开飞书开放平台 →「开发者后台」→ 创建企业自建应用，名字随意。',
-          '建完先别走：左侧「应用能力」→「添加应用能力」里把机器人加上（漏了这步，飞书里搜不到它）。',
-          '2. 在首页「凭证与基础信息」里复制 App ID 和 App Secret——就是要填进上面那一块的那两个值。'
-            + 'App Secret 是密码性质的，别外传。',
+        [L('一、建应用并取凭据'), [
+          L('1. 打开飞书开放平台 →「开发者后台」→ 创建企业自建应用，名字随意。'),
+          L('建完先别走：左侧「应用能力」→「添加应用能力」里把机器人加上（漏了这步，飞书里搜不到它）。'),
+          L('2. 在首页「凭证与基础信息」里复制 App ID 和 App Secret——就是要填进上面那一块的那两个值。')
+            + L('App Secret 是密码性质的，别外传。'),
         ]],
-        ['二、告诉飞书「用长连接收消息」', [
-          '3. 进「事件与回调」页，订阅方式选「使用长连接接收事件」，不要选要填「请求地址」的那种'
-            + '（那种要求电脑能被公网访问）。',
-          '4. 同一页点「添加事件」，搜 im.message.receive_v1 加上——意思是「有人给机器人发消息时通知我」。',
+        [L('二、告诉飞书「用长连接收消息」'), [
+          L('3. 进「事件与回调」页，订阅方式选「使用长连接接收事件」，不要选要填「请求地址」的那种')
+            + L('（那种要求电脑能被公网访问）。'),
+          L('4. 同一页点「添加事件」，搜 im.message.receive_v1 加上——意思是「有人给机器人发消息时通知我」。'),
         ]],
-        ['三、开三项权限', [
-          '5. 进「权限管理」→「应用身份权限」（另一个标签「用户身份权限」不用管），搜索框只填 im.message 这半段，'
-            + '带上后面的 :receive_as_bot 会搜出 0 条；勾这三项：',
-          'im:message:receive_as_bot —— 接收发给机器人的消息',
-          'im:message:send_as_bot —— 以机器人身份发消息',
-          'im:message —— 回复某条消息',
-          '勾完那个数字从 0 变成 3，就是勾对了。',
-          'im.message.receive_v1 是事件，在第 4 步那个列表里配，权限页搜不到它。',
+        [L('三、开三项权限'), [
+          L('5. 进「权限管理」→「应用身份权限」（另一个标签「用户身份权限」不用管），搜索框只填 im.message 这半段，')
+            + L('带上后面的 :receive_as_bot 会搜出 0 条；勾这三项：'),
+          L('im:message:receive_as_bot —— 接收发给机器人的消息'),
+          L('im:message:send_as_bot —— 以机器人身份发消息'),
+          L('im:message —— 回复某条消息'),
+          L('勾完那个数字从 0 变成 3，就是勾对了。'),
+          L('im.message.receive_v1 是事件，在第 4 步那个列表里配，权限页搜不到它。'),
         ]],
-        ['四、发布', [
-          '6. 进「版本管理与发布」→ 创建版本 → 申请发布（自己用选「仅我可见」）。',
-          '凡是改过能力、权限、事件，都要重新发布一次才生效，不发布一切不生效。',
-          '「开发者小助手」会推给你一条通知（应用审批通过／已发布成功），收到就是生效了。',
-          '企业里配了审批就得等管理员通过；自己一个人用通常自己就能批。',
+        [L('四、发布'), [
+          L('6. 进「版本管理与发布」→ 创建版本 → 申请发布（自己用选「仅我可见」）。'),
+          L('凡是改过能力、权限、事件，都要重新发布一次才生效，不发布一切不生效。'),
+          L('「开发者小助手」会推给你一条通知（应用审批通过／已发布成功），收到就是生效了。'),
+          L('企业里配了审批就得等管理员通过；自己一个人用通常自己就能批。'),
         ]],
-        ['五、在插件这边收尾', [
-          '7. 打开上面那一块，开关打开，App ID / App Secret 填进去保存。',
-          'App Secret 那一格保存后会自动清空，这是故意的（密钥不回显）：灰字变成「已经存过一份了，'
-            + '留空就不改动它」就是存上了，以后改别的设置留空保存 = 不动原来那份。',
-          '8. 在飞书里搜到这个机器人，给它发一句话：第一次一定被挡下（两份名单都留空时谁都不认）；'
-            + '插件会直接在飞书里回你一句，把你的编号告诉你：open_id=ou_xxxxx（可能还带个 chat_id=oc_xxxxx），'
-            + '并说明该填到哪一格。照着它回的那句填就行，不用再回电脑上看。',
-          '9. 把那个编号填进「允许的 open_id」那一格（chat_id 可以留空），保存后再发一次就成了。',
+        [L('五、在插件这边收尾'), [
+          L('7. 打开上面那一块，开关打开，App ID / App Secret 填进去保存。'),
+          L('App Secret 那一格保存后会自动清空，这是故意的（密钥不回显）：灰字变成「已经存过一份了，')
+            + L('留空就不改动它」就是存上了，以后改别的设置留空保存 = 不动原来那份。'),
+          L('8. 在飞书里搜到这个机器人，给它发一句话：第一次一定被挡下（两份名单都留空时谁都不认）；')
+            + L('插件会直接在飞书里回你一句，把你的编号告诉你：open_id=ou_xxxxx（可能还带个 chat_id=oc_xxxxx），')
+            + L('并说明该填到哪一格。照着它回的那句填就行，不用再回电脑上看。'),
+          L('9. 把那个编号填进「允许的 open_id」那一格（chat_id 可以留空），保存后再发一次就成了。'),
         ]],
-        ['六、用起来之后', [
-          '回答是整段一次回来的，会等一会儿。',
-          '回答落进手机页当前绑定的那个会话；回答末尾另起一行「会话：<标题>」写的就是它，'
-            + '取不到名字时写「未命名会话」。',
-          '一轮跑完才有回复；机器人同时只处理一轮。',
+        [L('六、用起来之后'), [
+          L('回答是整段一次回来的，会等一会儿。'),
+          L('回答落进手机页当前绑定的那个会话；回答末尾另起一行「会话：<标题>」写的就是它，')
+            + L('取不到名字时写「未命名会话」。'),
+          L('一轮跑完才有回复；机器人同时只处理一轮。'),
         ]],
-        ['注意事项', [
-          '不要把机器人拉进群：这版只处理单聊，进群后群里任何人发的消息都可能驱动你这台电脑；'
-            + '群里被挡时不会回那句话（只对单聊回）。',
-          'App Secret 在飞书后台重置过的话，插件这边要重新填一次。',
-          '飞书要求「三秒内响应」，我们收到就记账、随后再答，所以偶尔会看到飞书重发同一条'
-            + '——插件按消息编号去重，不会重复进会话。',
-          '手机上那套（浏览器遥控）不受影响，两条路可以同时用。',
+        [L('注意事项'), [
+          L('不要把机器人拉进群：这版只处理单聊，进群后群里任何人发的消息都可能驱动你这台电脑；')
+            + L('群里被挡时不会回那句话（只对单聊回）。'),
+          L('App Secret 在飞书后台重置过的话，插件这边要重新填一次。'),
+          L('飞书要求「三秒内响应」，我们收到就记账、随后再答，所以偶尔会看到飞书重发同一条')
+            + L('——插件按消息编号去重，不会重复进会话。'),
+          L('手机上那套（浏览器遥控）不受影响，两条路可以同时用。'),
         ]],
       ];
       var out = [h('a', {
@@ -4858,7 +4799,7 @@ window.__ModuleLoader__.load({
         target: '_blank',
         rel: 'noreferrer',
         style: styles.link,
-      }, '打开飞书开放平台')];
+      }, L('打开飞书开放平台'))];
       for (var i = 0; i < sections.length; i += 1) {
         out.push(h('div', { key: sections[i][0], style: styles.entryTitle }, sections[i][0]));
         var lines = sections[i][1];
@@ -4921,8 +4862,8 @@ window.__ModuleLoader__.load({
         // 那两样我们**都没有实现**（系统通知 2026-09-25 起入口就是藏着的，麦克风图标也已移除），
         // 拿它们当理由等于替自己许一个不存在的功能。加密本身是实打实的好处，就只说加密。
         status = '没开。开了之后 Tailscale 那条路上会多一个 https:// 地址——同一台电脑、同一个服务，'
-          + '区别是这条连接本身是加密的（浏览器地址栏上会出现 https 那把锁）。'
-          + '第一次开要在浏览器里确认一下（Tailscale 后台的一个开关），插件代不了你点。';
+          + L('区别是这条连接本身是加密的（浏览器地址栏上会出现 https 那把锁）。')
+          + L('第一次开要在浏览器里确认一下（Tailscale 后台的一个开关），插件代不了你点。');
       }
 
       // 两条链接都是 Tailscale 官方给的，原样递过去。这是整个功能里门槛最高的两步：
@@ -4932,8 +4873,8 @@ window.__ModuleLoader__.load({
       var shownError = (err && err.error) || stateError;
 
       return h('div', { key: 'serve', style: styles.block },
-        h('div', { style: styles.entryTitle }, 'HTTPS 地址（Tailscale）'),
-        h('div', { style: styles.muted }, '与上方 Tailscale 是同一台电脑的同一服务，区别仅在连接是否加密；地址无需端口。'),
+        h('div', { style: styles.entryTitle }, L('HTTPS 地址（Tailscale）')),
+        h('div', { style: styles.muted }, L('与上方 Tailscale 是同一台电脑的同一服务，区别仅在连接是否加密；地址无需端口。')),
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -4941,7 +4882,7 @@ window.__ModuleLoader__.load({
             disabled: Boolean(busy) || !installed || needsLogin,
             onChange: function (e) { err.toggle(e.target.checked); },
           }),
-          h('span', null, on ? '已开启' : '开启'),
+          h('span', null, on ? L('已开启') : L('开启')),
         ),
         h('div', { style: shownError ? styles.detail : styles.muted }, status),
         loginUrl ? h('a', {
@@ -4949,13 +4890,13 @@ window.__ModuleLoader__.load({
           target: '_blank',
           rel: 'noreferrer',
           style: styles.link,
-        }, '点这里去登录（Tailscale 官方页面）') : null,
+        }, L('点这里去登录（Tailscale 官方页面）')) : null,
         enableUrl ? h('a', {
           href: enableUrl,
           target: '_blank',
           rel: 'noreferrer',
           style: styles.link,
-        }, '点这里去开启（Tailscale 官方页面）') : null,
+        }, L('点这里去开启（Tailscale 官方页面）')) : null,
         // 失败原文照登，别吞。这条路上最可能的失败是「tailnet 还没开 Serve」，
         // 而那种情况 Tailscale 会印出一条开启链接——上面那条链接才是用户要的东西。
         err && err.error ? h('div', { style: styles.error }, err.error) : null,
@@ -4971,16 +4912,16 @@ window.__ModuleLoader__.load({
     function tailscaleBlock(ts) {
       var installed = Boolean(ts.installed);
       return h('div', { key: 'tailscale', style: styles.block },
-        h('div', { style: styles.entryTitle }, '在外面用（Tailscale）'),
+        h('div', { style: styles.entryTitle }, L('在外面用（Tailscale）')),
         h('div', { style: styles.muted }, installed
-          ? '这台电脑装了 Tailscale，但没登录（或者没开）。登录之后，手机在外面用流量也能连进来。'
-          : '这台电脑上没装 Tailscale。装上并登录之后，手机在外面用流量也能连进来，不用连家里 Wi-Fi。'),
+          ? L('这台电脑装了 Tailscale，但没登录（或者没开）。登录之后，手机在外面用流量也能连进来。')
+          : L('这台电脑上没装 Tailscale。装上并登录之后，手机在外面用流量也能连进来，不用连家里 Wi-Fi。')),
         h('a', {
           href: ts.download || 'https://tailscale.com/download',
           target: '_blank',
           rel: 'noreferrer',
           style: styles.link,
-        }, installed ? '打开 Tailscale' : '下载 Tailscale'),
+        }, installed ? L('打开 Tailscale') : L('下载 Tailscale')),
       );
     }
 
@@ -4993,21 +4934,21 @@ window.__ModuleLoader__.load({
      * 全在里面）——比手机那条路能碰到的更多。这种边界不能替用户默认打开，所以：
      * 默认关，而且装好之后**不会自己打开**。
      *
-     * ## 关着的时候要说清"关的是什么"
+     * ## 关着的时候要说清L("关的是什么")
      *
-     * 不是"少录一项配置"，而是**这台电脑不接受别的电脑连过来**：配对和取票两条都不接。
+     * 不是L("少录一项配置")，而是**这台电脑不接受别的电脑连过来**：配对和取票两条都不接。
      * 说清楚这一句，用户才敢让它是关着的。
      *
      * ## 开着的时候要给一句实话
      *
-     * 那台电脑拿到的是完整的桌面界面。用户很可能以为"只是看个窗口"，所以这一句风险
+     * 那台电脑拿到的是完整的桌面界面。用户很可能以为L("只是看个窗口")，所以这一句风险
      * 必须摆出来——这是唯一一处能提前告诉他的地方。
      */
     function remoteBlock(st, busy, toggle) {
       var on = Boolean(st && st.allowed);
       return h('div', { key: 'remote', style: styles.block },
-        h('div', { style: styles.entryTitle }, '允许别的电脑连接'),
-        h('div', { style: styles.muted }, '开启后，其他电脑可凭本机密码配对，远程打开本机的电脑端界面。'),
+        h('div', { style: styles.entryTitle }, L('允许别的电脑连接')),
+        h('div', { style: styles.muted }, L('开启后，其他电脑可凭本机密码配对，远程打开本机的电脑端界面。')),
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -5015,12 +4956,12 @@ window.__ModuleLoader__.load({
             disabled: Boolean(busy),
             onChange: function (e) { toggle(e.target.checked); },
           }),
-          h('span', null, on ? '已开启' : '开启'),
+          h('span', null, on ? L('已开启') : L('开启')),
         ),
         h('div', { style: styles.muted }, on
-          ? '已开启。别的电脑现在连得进来——不想让哪一台进，就在下面的名单里把它撤销。'
-          : '未开启（默认）。其他电脑无法连接，配对请求也不受理。'),
-        on ? h('div', { style: styles.warn }, '那台电脑拿到的是你这台电脑的完整界面：会话记录、模型设置、插件都在里面。只给你信得过的电脑开。') : null,
+          ? L('已开启。别的电脑现在连得进来——不想让哪一台进，就在下面的名单里把它撤销。')
+          : L('未开启（默认）。其他电脑无法连接，配对请求也不受理。')),
+        on ? h('div', { style: styles.warn }, L('那台电脑拿到的是你这台电脑的完整界面：会话记录、模型设置、插件都在里面。只给你信得过的电脑开。')) : null,
       );
     }
 
@@ -5037,14 +4978,14 @@ window.__ModuleLoader__.load({
       var urls = Array.isArray(a && a.urls) ? a.urls : [];
       var presetLine = null;
       if (on) {
-        if (st.presetError) presetLine = h('div', { style: styles.warn }, 'B 端预设没注册成功：' + st.presetError);
-        else if (st.presetRegistered) presetLine = h('div', { style: styles.detail }, 'B 端预设已注册。新会话里可以选「B 端执行」。');
-        else presetLine = h('div', { style: styles.muted }, 'B 端预设还在注册；如果一直这样，重启 DSH 后再看。');
+        if (st.presetError) presetLine = h('div', { style: styles.warn }, L('B 端预设没注册成功：') + st.presetError);
+        else if (st.presetRegistered) presetLine = h('div', { style: styles.detail }, L('B 端预设已注册。新会话里可以选「B 端执行」。'));
+        else presetLine = h('div', { style: styles.muted }, L('B 端预设还在注册；如果一直这样，重启 DSH 后再看。'));
       }
       return h('div', { key: 'agent', style: styles.block },
-        h('div', { style: styles.entryTitle }, '作为 A 端'),
-        h('div', { style: styles.muted }, '可让 A 端电脑的 DSH 写入、修改 B 端电脑。'),
-        h('div', { style: styles.muted }, 'B 端只需安装本插件；会话、模型与其他插件仍保留在 A 端。'),
+        h('div', { style: styles.entryTitle }, L('作为 A 端')),
+        h('div', { style: styles.muted }, L('可让 A 端电脑的 DSH 写入、修改 B 端电脑。')),
+        h('div', { style: styles.muted }, L('B 端只需安装本插件；会话、模型与其他插件仍保留在 A 端。')),
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -5052,21 +4993,21 @@ window.__ModuleLoader__.load({
             disabled: Boolean(a && a.busy),
             onChange: function (e) { a.toggle(e.target.checked); },
           }),
-          h('span', null, on ? '已开启' : '开启'),
+          h('span', null, on ? L('已开启') : L('开启')),
         ),
         h('div', { style: styles.muted }, on
-          ? '已开启。生成一个配对码，让 B 端在它自己的设置页里输入；配对后这里会出现那台电脑。'
-          : '没开（默认）。B 端连不进来，也拿不到任何文件任务。'),
+          ? L('已开启。生成一个配对码，让 B 端在它自己的设置页里输入；配对后这里会出现那台电脑。')
+          : L('没开（默认）。B 端连不进来，也拿不到任何文件任务。')),
         on ? presetLine : null,
-        on ? h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, 'B 端要填的地址（选一条 B 能访问的）：') : null,
+        on ? h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, L('B 端要填的地址（选一条 B 能访问的）：')) : null,
         on && urls.length
           ? h('div', null, urls.map(function (one) {
             return h('div', { key: one.url, style: styles.detail }, one.label + '：' + one.url);
           }))
-          : (on ? h('div', { style: styles.warn }, '现在没有可用的地址；先确认手机服务已经起来，或者先配好手机那条路。') : null),
+          : (on ? h('div', { style: styles.warn }, L('现在没有可用的地址；先确认手机服务已经起来，或者先配好手机那条路。')) : null),
         on ? h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
-          h('button', { type: 'button', style: styles.btn, disabled: Boolean(a && a.busy), onClick: a.makeCode }, '生成配对码'),
-          code && code.ok ? h('span', { style: styles.detail }, '配对码：' + code.code + '（10 分钟内有效）') : null,
+          h('button', { type: 'button', style: styles.btn, disabled: Boolean(a && a.busy), onClick: a.makeCode }, L('生成配对码')),
+          code && code.ok ? h('span', { style: styles.detail }, L('配对码：') + code.code + L('（10 分钟内有效）')) : null,
         ) : null,
         a && a.error ? h('div', { style: styles.error }, a.error) : null,
         on
@@ -5074,22 +5015,22 @@ window.__ModuleLoader__.load({
             ? h('div', null, agents.map(function (one) {
               var confirming = a && a.confirming === one.id;
               return h('div', { key: one.id, style: { marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--dsw-alias-border-subtle, #ddd)' } },
-                h('div', null, (one.name || 'B 端电脑') + ' · ' + (one.online ? '在线' : '离线')),
-                h('div', { style: styles.muted }, '授权目录：' + ((one.roots && one.roots.length) ? one.roots.join('、') : '（没报）')),
+                h('div', null, (one.name || L('B 端电脑')) + ' · ' + (one.online ? L('在线') : L('离线'))),
+                h('div', { style: styles.muted }, L('授权目录：') + ((one.roots && one.roots.length) ? one.roots.join('、') : L('（没报）'))),
                 confirming
                   ? h('div', null,
-                    h('div', { style: styles.warn }, '撤销后，这台 B 端要重新生成配对码才能再连。确定吗？'),
+                    h('div', { style: styles.warn }, L('撤销后，这台 B 端要重新生成配对码才能再连。确定吗？')),
                     h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
-                      h('button', { type: 'button', style: styles.btnDanger, disabled: Boolean(a && a.busy), onClick: function () { a.revoke(one.id); } }, '确认撤销'),
-                      h('button', { type: 'button', style: styles.btn, disabled: Boolean(a && a.busy), onClick: a.cancelRevoke }, '取消'),
+                      h('button', { type: 'button', style: styles.btnDanger, disabled: Boolean(a && a.busy), onClick: function () { a.revoke(one.id); } }, L('确认撤销')),
+                      h('button', { type: 'button', style: styles.btn, disabled: Boolean(a && a.busy), onClick: a.cancelRevoke }, L('取消')),
                     ),
                   )
-                  : h('button', { type: 'button', style: styles.btn, disabled: Boolean(a && a.busy), onClick: function () { a.askRevoke(one.id); } }, '撤销'),
+                  : h('button', { type: 'button', style: styles.btn, disabled: Boolean(a && a.busy), onClick: function () { a.askRevoke(one.id); } }, L('撤销')),
               );
             }))
-            : h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, '还没有 B 端连过来。'))
+            : h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, L('还没有 B 端连过来。')))
           : null,
-        on ? h('div', { style: styles.warn }, 'B 端有文件读、写、文件夹管理、命令和终端；每项由 B 自己开。删除/移动的 confirm 是模型层二次确认，不是人工审批；真正的授权是 B 上的开关。') : null,
+        on ? h('div', { style: styles.warn }, L('B 端有文件读、写、文件夹管理、命令和终端；每项由 B 自己开。删除/移动的 confirm 是模型层二次确认，不是人工审批；真正的授权是 B 上的开关。')) : null,
       );
     }
 
@@ -5101,27 +5042,27 @@ window.__ModuleLoader__.load({
     /** 版本那一行后面跟的说明（和 bAgentBlock 同一作用域，别挪走）。 */
     function updText(info) {
       if (!info || info.error) return '';
-      if (info.newer) return '（A 上是 ' + info.remote + '，可以更新）';
-      if (info.remote) return '（A 上也是 ' + info.remote + '，已是最新）';
+      if (info.newer) return L('（A 上是 ') + info.remote + L('，可以更新）');
+      if (info.remote) return L('（A 上也是 ') + info.remote + L('，已是最新）');
       return '';
     }
 
     function bAgentBlock(st, a) {
       var on = Boolean(st && st.mode);
       var pollText = st && st.lastPollAt
-        ? ('最近成功轮询：' + Math.max(0, Math.round((Date.now() - st.lastPollAt) / 1000)) + ' 秒前')
-        : '还没有成功轮询';
-      // 连上之前说"正在连接…"，而不是断言"还没连上"——刚打开开关那一会儿它确实在连，
+        ? (L('最近成功轮询：') + Math.max(0, Math.round((Date.now() - st.lastPollAt) / 1000)) + L(' 秒前'))
+        : L('还没有成功轮询');
+      // 连上之前说L("正在连接…")，而不是断言"还没连上"——刚打开开关那一会儿它确实在连，
       // 说"没连上"会让人以为失败了（2026-11-18 用户要求）。
       var status = st && st.connected
-        ? '已连上 A，等待任务。'
+        ? L('已连上 A，等待任务。')
         : (st && st.error
           ? st.error
-          : (on ? '正在连接…' : '未开启。勾选上面的「已开启」后开始连接。'));
+          : (on ? L('正在连接…') : L('未开启。勾选上面的「已开启」后开始连接。')));
       return h('div', { key: 'bAgent', style: styles.block },
-        h('div', { style: styles.entryTitle }, '作为 B 端'),
-        h('div', { style: styles.muted }, '接受 A 端电脑 DSH 操作。'),
-        h('div', { style: styles.muted }, 'A 的会话和插件不会同步到本机；授权目录与权限仅在本页设置。'),
+        h('div', { style: styles.entryTitle }, L('作为 B 端')),
+        h('div', { style: styles.muted }, L('接受 A 端电脑 DSH 操作。')),
+        h('div', { style: styles.muted }, L('A 的会话和插件不会同步到本机；授权目录与权限仅在本页设置。')),
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -5129,13 +5070,13 @@ window.__ModuleLoader__.load({
             disabled: Boolean(a && a.busy),
             onChange: function (e) { a.toggle(e.target.checked); },
           }),
-          h('span', null, on ? '已开启' : '开启'),
+          h('span', null, on ? L('已开启') : L('开启')),
         ),
         h('div', { style: on ? styles.detail : styles.muted }, status),
         h('div', { style: styles.muted }, pollText),
         // 插件版本（2026-11-19）：本机是多少、A 上是多少，差着就给一个"取回来"的按钮。
         h('div', { style: styles.muted },
-          '插件版本：本机 ' + ((st && st.version) || '未知')
+          L('插件版本：本机 ') + ((st && st.version) || L('未知'))
           + (updText(a && a.selfUpdateInfo) ? '　' + updText(a && a.selfUpdateInfo) : '')),
         h('div', { style: { marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap' } },
           h('button', {
@@ -5143,38 +5084,38 @@ window.__ModuleLoader__.load({
             disabled: Boolean(a && a.busy) || !Boolean(st && st.url),
             onClick: function () { a.selfUpdate('check'); },
             style: styles.btn,
-          }, '检查 A 上的版本'),
+          }, L('检查 A 上的版本')),
           (a && a.selfUpdateInfo && a.selfUpdateInfo.newer)
             ? h('button', {
                 type: 'button',
                 disabled: Boolean(a && a.busy),
                 onClick: function () { a.selfUpdate('download'); },
                 style: styles.btnPrimary,
-              }, '取回 ' + a.selfUpdateInfo.remote)
+              }, L('取回 ') + a.selfUpdateInfo.remote)
             : null,
         ),
         (a && a.selfUpdateInfo && a.selfUpdateInfo.file)
           ? h('div', { style: styles.detail },
-              '已取回到：' + a.selfUpdateInfo.file + '\n在终端执行：' + a.selfUpdateInfo.command + '\n装完重启 DSH。')
+              L('已取回到：') + a.selfUpdateInfo.file + '\n在终端执行：' + a.selfUpdateInfo.command + '\n装完重启 DSH。')
           : null,
         (a && a.selfUpdateInfo && a.selfUpdateInfo.error)
-          ? h('div', { style: styles.error }, '没查到：' + a.selfUpdateInfo.error)
+          ? h('div', { style: styles.error }, L('没查到：') + a.selfUpdateInfo.error)
           : null,
-        st && st.lastError ? h('div', { style: styles.error }, '最后一次错误：' + st.lastError) : null,
+        st && st.lastError ? h('div', { style: styles.error }, L('最后一次错误：') + st.lastError) : null,
         a && a.error ? h('div', { style: styles.error }, a.error) : null,
         // 这台电脑的名字：两台以上 B 端时，A 那边靠它区分（2026-11-18 用户要求）。
         // 注意：marginTop 要放进 style 里。写成 {style: styles.muted, marginTop: 10} 是**无效**的。
-        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, '这台电脑的名字（给 A 端看的称呼）'),
+        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, L('这台电脑的名字（给 A 端看的称呼）')),
         h('input', {
           value: a ? a.name : '',
           spellCheck: false,
           maxLength: 40,
-          placeholder: (st && st.effectiveName) ? st.effectiveName : '不填就用这台电脑的主机名',
+          placeholder: (st && st.effectiveName) ? st.effectiveName : L('不填就用这台电脑的主机名'),
           style: styles.input,
           onChange: function (e) { a.setName(e.target.value); },
           onBlur: function (e) { a.saveName(e.target.value); },
         }),
-        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, 'A 的地址（例如 http://100.x.x.x:3090）'),
+        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, L('A 的地址（例如 http://100.x.x.x:3090）')),
         h('input', {
           value: a ? a.url : '',
           spellCheck: false,
@@ -5182,16 +5123,16 @@ window.__ModuleLoader__.load({
           style: styles.monoInput,
           onChange: function (e) { a.setUrl(e.target.value); },
         }),
-        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, 'A 端设置页生成的 6 位配对码'),
+        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, L('A 端设置页生成的 6 位配对码')),
         h('input', {
           value: a ? a.code : '',
           inputMode: 'numeric',
           maxLength: 6,
-          placeholder: '6 位数字',
+          placeholder: L('6 位数字'),
           style: styles.monoInput,
           onChange: function (e) { a.setCode(e.target.value); },
         }),
-        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, '授权给 A 的文件夹，一行一个'),
+        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, L('授权给 A 的文件夹，一行一个')),
         h('textarea', {
           value: a ? a.roots : '',
           spellCheck: false,
@@ -5206,7 +5147,7 @@ window.__ModuleLoader__.load({
             disabled: Boolean(a && a.busy),
             onChange: function (e) { a.setWrite(e.target.checked); },
           }),
-          h('span', null, '允许 A 写这些文件夹'),
+          h('span', null, L('允许 A 写这些文件夹')),
         ),
         h('label', { style: styles.toggleRow },
           h('input', {
@@ -5215,9 +5156,9 @@ window.__ModuleLoader__.load({
             disabled: Boolean(a && a.busy),
             onChange: function (e) { a.setShell(e.target.checked); },
           }),
-          h('span', null, '允许 A 在这台电脑上执行命令'),
+          h('span', null, L('允许 A 在这台电脑上执行命令')),
         ),
-        h('div', { style: styles.warn }, '开启后，A 可在本机执行命令，影响范围不限于授权目录。默认关闭。'),
+        h('div', { style: styles.warn }, L('开启后，A 可在本机执行命令，影响范围不限于授权目录。默认关闭。')),
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -5225,13 +5166,13 @@ window.__ModuleLoader__.load({
             disabled: Boolean(a && a.busy),
             onChange: function (e) { a.setManage(e.target.checked); },
           }),
-          h('span', null, '允许 A 建目录、移动、复制、删除'),
+          h('span', null, L('允许 A 建目录、移动、复制、删除')),
         ),
         h('div', { style: { marginTop: 10 } },
-          h('button', { type: 'button', style: styles.btnPrimary, disabled: Boolean(a && a.busy), onClick: a.pair }, '配对并开启'),
+          h('button', { type: 'button', style: styles.btnPrimary, disabled: Boolean(a && a.busy), onClick: a.pair }, L('配对并开启')),
         ),
-        h('div', { style: styles.warn }, '开了之后，A 的 AI 能读写你授权的文件夹；执行命令还没开。不要授权整个盘。'),
-        h('div', { style: styles.warn }, '删除/移动会要求模型带 confirm，这是模型层的二次确认，不是人工审批；真正的授权是你上面的开关。'),
+        h('div', { style: styles.warn }, L('开了之后，A 的 AI 能读写你授权的文件夹；执行命令还没开。不要授权整个盘。')),
+        h('div', { style: styles.warn }, L('删除/移动会要求模型带 confirm，这是模型层的二次确认，不是人工审批；真正的授权是你上面的开关。')),
       );
     }
 
@@ -5270,7 +5211,7 @@ window.__ModuleLoader__.load({
           rows.push(h('button', {
             key: '..', type: 'button', style: styles.btn,
             onClick: function () { a.enter(parentOf(view.path)); },
-          }, '.. 上一级'));
+          }, L('.. 上一级')));
         }
         (view.entries || []).forEach(function (e) {
           var full = joinB(view.path, e.name);
@@ -5280,29 +5221,29 @@ window.__ModuleLoader__.load({
             onClick: function () { if (isDir) a.enter(full); else a.read(full); },
           },
             h('span', null, (isDir ? '📁 ' : '📄 ') + e.name),
-            h('span', { style: styles.muted }, isDir ? '目录' : fileSize(e.size)),
+            h('span', { style: styles.muted }, isDir ? L('目录') : fileSize(e.size)),
           ));
         });
 
         return h('div', { key: 'bProject', style: styles.block },
-          h('div', { style: styles.entryTitle }, 'B 项目文件 · ' + (view.project.name || 'B 项目')),
+          h('div', { style: styles.entryTitle }, L('B 项目文件 · ') + (view.project.name || L('B 项目'))),
           a.error ? h('div', { style: Object.assign({}, styles.error, styles.say) }, a.error) : null,
           h('div', { style: styles.muted }, view.path),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 } },
-            h('button', { type: 'button', style: styles.btn, onClick: function () { a.open(view.project); } }, '刷新'),
-            h('button', { type: 'button', style: styles.btn, onClick: function () { if (view.file) a.read(view.file.path); } }, '重读文件'),
-            h('button', { type: 'button', style: styles.btn, onClick: function () { a.setView(null); } }, '收起文件面板'),
+            h('button', { type: 'button', style: styles.btn, onClick: function () { a.open(view.project); } }, L('刷新')),
+            h('button', { type: 'button', style: styles.btn, onClick: function () { if (view.file) a.read(view.file.path); } }, L('重读文件')),
+            h('button', { type: 'button', style: styles.btn, onClick: function () { a.setView(null); } }, L('收起文件面板')),
           ),
-          view.loading ? h('div', { style: styles.muted }, '正在读 B…') : null,
+          view.loading ? h('div', { style: styles.muted }, L('正在读 B…')) : null,
           view.error ? h('div', { style: styles.error }, view.error) : null,
           view.file
             ? h('div', null,
               h('div', { style: styles.detail }, view.file.path),
-              h('pre', { style: styles.code }, view.file.content || '（空文件）'),
+              h('pre', { style: styles.code }, view.file.content || L('（空文件）')),
             )
             : null,
-          view.file ? null : h('div', { style: { marginTop: 8 } }, rows.length ? rows : h('div', { style: styles.muted }, '这个目录是空的。')),
-          h('div', { style: styles.warn }, '这里改的是 B 的真实文件；A 上的原生文件树看到的是门牌占位目录，不是 B 的内容。'),
+          view.file ? null : h('div', { style: { marginTop: 8 } }, rows.length ? rows : h('div', { style: styles.muted }, L('这个目录是空的。'))),
+          h('div', { style: styles.warn }, L('这里改的是 B 的真实文件；A 上的原生文件树看到的是门牌占位目录，不是 B 的内容。')),
         );
       }
 
@@ -5311,15 +5252,15 @@ window.__ModuleLoader__.load({
           var confirming = a.removing === p.id;
           return h('div', { key: p.id, style: styles.deviceRow },
             h('div', { style: styles.deviceMain },
-              h('div', { style: styles.deviceName }, 'B · ' + (p.name || 'B 项目')),
+              h('div', { style: styles.deviceName }, 'B · ' + (p.name || L('B 项目'))),
               h('div', { style: styles.remoteUrl }, p.bRoot),
             ),
             confirming
               ? h('div', { style: styles.deviceConfirm },
-                h('div', { style: styles.warn }, '只删 A 上的门牌和工作区，B 的真实文件不动。确定吗？'),
+                h('div', { style: styles.warn }, L('只删 A 上的门牌和工作区，B 的真实文件不动。确定吗？')),
                 h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                  h('button', { type: 'button', style: styles.btnDanger, disabled: Boolean(a.busy), onClick: function () { a.remove(p.id); } }, '确认移除'),
-                  h('button', { type: 'button', style: styles.btn, disabled: Boolean(a.busy), onClick: function () { a.setRemoving(null); } }, '取消'),
+                  h('button', { type: 'button', style: styles.btnDanger, disabled: Boolean(a.busy), onClick: function () { a.remove(p.id); } }, L('确认移除')),
+                  h('button', { type: 'button', style: styles.btn, disabled: Boolean(a.busy), onClick: function () { a.setRemoving(null); } }, L('取消')),
                 ),
               )
               : h('div', { style: Object.assign({}, styles.deviceActs, { flexWrap: 'wrap' }) },
@@ -5327,17 +5268,17 @@ window.__ModuleLoader__.load({
                   type: 'button', style: styles.btn,
                   disabled: Boolean(a.busy),
                   onClick: function () { a.newSession(p); },
-                }, '新建 B 会话'),
-                h('button', { type: 'button', style: styles.btn, onClick: function () { a.open(p); } }, '浏览 B 文件'),
-                h('button', { type: 'button', style: styles.btn, onClick: function () { a.setRemoving(p.id); } }, '移除'),
+                }, L('新建 B 会话')),
+                h('button', { type: 'button', style: styles.btn, onClick: function () { a.open(p); } }, L('浏览 B 文件')),
+                h('button', { type: 'button', style: styles.btn, onClick: function () { a.setRemoving(p.id); } }, L('移除')),
               ),
             a.created && a.created.projectId === p.id
               ? h('div', { style: Object.assign({}, styles.detail, styles.deviceConfirm) },
-                '已建好 B 会话（' + a.created.sessionId + '）。去左侧「B · ' + (p.name || '项目') + '」里打开它；这条会话从创建起就是 B 预设，不会经过 run_code。')
+                L('已建好 B 会话（') + a.created.sessionId + L('）。去左侧「B · ') + (p.name || L('项目')) + L('」里打开它；这条会话从创建起就是 B 预设，不会经过 run_code。'))
               : null,
           );
         }))
-        : h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, '还没有 B 项目。');
+        : h('div', { style: Object.assign({}, styles.muted, { marginTop: 10 }) }, L('还没有 B 项目。'));
 
       var browseModal = null;
       if (a.browse && a.browse.open) {
@@ -5345,11 +5286,11 @@ window.__ModuleLoader__.load({
         var browseRows = [];
         // 加载、失败、空目录是三种互斥状态：不能出现“报错 + 没有子目录”。
         if (b.busy) {
-          browseRows.push(h('div', { key: 'busy', style: styles.browseNote }, '正在读 B…'));
+          browseRows.push(h('div', { key: 'busy', style: styles.browseNote }, L('正在读 B…')));
         } else if (b.error) {
           browseRows.push(h('div', { key: 'err', style: styles.browseErr }, b.error));
         } else if (!b.path) {
-          browseRows.push(h('div', { key: 'note', style: styles.browseNote }, '挑一个 B 上的目录。'));
+          browseRows.push(h('div', { key: 'note', style: styles.browseNote }, L('挑一个 B 上的目录。')));
           (b.roots || []).forEach(function (root, i) {
             browseRows.push(h('button', {
               key: 'r' + i, type: 'button', style: styles.browseRow,
@@ -5357,7 +5298,7 @@ window.__ModuleLoader__.load({
             }, root));
           });
           if (!(b.roots || []).length) {
-            browseRows.push(h('div', { key: 'none', style: styles.browseNote }, 'B 端没有报授权目录，先在 B 设置里加一行。'));
+            browseRows.push(h('div', { key: 'none', style: styles.browseNote }, L('B 端没有报授权目录，先在 B 设置里加一行。')));
           }
         } else {
           (b.entries || []).filter(function (e) { return e.type === 'dir'; }).forEach(function (e, i) {
@@ -5367,7 +5308,7 @@ window.__ModuleLoader__.load({
             }, '📁 ' + e.name));
           });
           if (!(b.entries || []).some(function (e) { return e.type === 'dir'; })) {
-            browseRows.push(h('div', { key: 'empty', style: styles.browseNote }, '这个目录下面没有子目录。'));
+            browseRows.push(h('div', { key: 'empty', style: styles.browseNote }, L('这个目录下面没有子目录。')));
           }
         }
 
@@ -5376,13 +5317,13 @@ window.__ModuleLoader__.load({
           key: 'current',
           style: { flex: 'none', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 12px' },
         },
-          h('div', { style: styles.muted }, '当前目录'),
+          h('div', { style: styles.muted }, L('当前目录')),
           h('div', { style: Object.assign({}, styles.remoteUrl, { flex: '1 1 220px', minWidth: 0 }) }, b.path),
           h('button', {
             type: 'button', style: styles.btn,
             disabled: Boolean(b.busy),
             onClick: function () { var p = parentOf(b.path); a.browseTo(p); },
-          }, '← 上一级'),
+          }, L('← 上一级')),
         ) : null;
 
         // 新建文件夹单独占一块，不与目录条目混在一起。
@@ -5392,10 +5333,10 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button', style: styles.browseRow,
             onClick: function () { a.setBrowseMkdir(!b.mkdirOpen); },
-          }, '＋ 新建文件夹'),
+          }, L('＋ 新建文件夹')),
           b.mkdirOpen ? h('div', { style: Object.assign({}, styles.browseMkdirRow, { flexWrap: 'wrap' }) },
             h('input', {
-              type: 'text', value: b.mkdirName || '', placeholder: '新文件夹的名字',
+              type: 'text', value: b.mkdirName || '', placeholder: L('新文件夹的名字'),
               autoComplete: 'off', style: styles.browseInput,
               onChange: function (e) { a.setBrowseName(e && e.target ? e.target.value : ''); },
             }),
@@ -5403,43 +5344,43 @@ window.__ModuleLoader__.load({
               type: 'button', style: styles.btn,
               disabled: Boolean(b.busy) || !String(b.mkdirName || '').trim(),
               onClick: a.mkdirBrowse,
-            }, '建'),
+            }, L('建')),
             h('button', {
               type: 'button', style: styles.btn,
               onClick: function () { a.setBrowseMkdir(false); },
-            }, '取消'),
+            }, L('取消')),
           ) : null,
         ) : null;
 
         browseModal = h('div', { key: 'browse', style: styles.browseOverlay },
           h('div', { style: styles.browseSheet },
             h('div', { style: styles.browseHead },
-              h('div', { style: styles.browseTitle }, '选择 B 上的文件夹'),
-              h('button', { type: 'button', style: styles.btn, onClick: a.closeBrowse }, '关闭'),
+              h('div', { style: styles.browseTitle }, L('选择 B 上的文件夹')),
+              h('button', { type: 'button', style: styles.btn, onClick: a.closeBrowse }, L('关闭')),
             ),
             currentBar,
             h('div', { style: styles.browseBody }, browseRows),
             mkdirArea,
             // 固定确认区：完整路径在左，唯一主操作在右；加载或失败时不可确认。
             h('div', { style: { flex: 'none', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px' } },
-              h('div', { style: Object.assign({}, styles.remoteUrl, { flex: '1 1 220px', minWidth: 0 }) }, b.path || '尚未选择目录'),
+              h('div', { style: Object.assign({}, styles.remoteUrl, { flex: '1 1 220px', minWidth: 0 }) }, b.path || L('尚未选择目录')),
               h('button', {
                 type: 'button', style: styles.btnPrimary,
                 disabled: !b.path || Boolean(b.busy) || Boolean(b.error),
                 onClick: a.chooseBrowse,
-              }, '就选这个目录'),
+              }, L('就选这个目录')),
             ),
           ),
         );
       }
 
       var createUi = a.createOpen ? h('div', { style: { marginTop: 12 } },
-        h('div', { style: styles.entryTitle }, '新建 B 项目'),
-        field('项目名称', a.name, '项目名，例如 我的项目', function (v) {
+        h('div', { style: styles.entryTitle }, L('新建 B 项目')),
+        field(L('项目名称'), a.name, L('项目名，例如 我的项目'), function (v) {
           a.setName(v);
         }, 'text'),
         h('div', { style: { marginTop: 10 } },
-          h('div', { style: styles.muted }, 'B 端目录'),
+          h('div', { style: styles.muted }, L('B 端目录')),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 } },
             h('input', {
               value: a.root, spellCheck: false, placeholder: 'B 上的完整目录，例如 D:\\work\\我的项目',
@@ -5450,7 +5391,7 @@ window.__ModuleLoader__.load({
               type: 'button', style: styles.btn,
               disabled: !connected,
               onClick: a.openBrowse,
-            }, '选择 B 文件夹'),
+            }, L('选择 B 文件夹')),
           ),
         ),
         h('div', { style: { marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' } },
@@ -5458,29 +5399,29 @@ window.__ModuleLoader__.load({
             type: 'button', style: styles.btnPrimary,
             disabled: Boolean(a.busy) || !a.name.trim() || !a.root.trim() || !connected,
             onClick: a.create,
-          }, a.creating ? '创建中…' : '新建 B 项目'),
+          }, a.creating ? L('创建中…') : L('新建 B 项目')),
           h('button', {
             type: 'button', style: styles.btn,
             disabled: Boolean(a.creating),
             onClick: function () { a.setCreateOpen(false); },
-          }, '取消'),
+          }, L('取消')),
         ),
-        h('div', { style: styles.warn }, 'B 上这个目录不存在时，需要 B 先打开「允许 A 建目录、移动、复制、删除」；A 只建门牌，不复制文件。'),
-        h('div', { style: styles.detail }, '建好后去 DSH 工作区列表找「B · 项目名」；没出现就刷新一下。打开后如果没自动切到「B 端执行」，手动选一次。'),
+        h('div', { style: styles.warn }, L('B 上这个目录不存在时，需要 B 先打开「允许 A 建目录、移动、复制、删除」；A 只建门牌，不复制文件。')),
+        h('div', { style: styles.detail }, L('建好后去 DSH 工作区列表找「B · 项目名」；没出现就刷新一下。打开后如果没自动切到「B 端执行」，手动选一次。')),
       ) : h('div', { style: { marginTop: 12 } },
         h('button', {
           type: 'button', style: styles.btn,
           disabled: !connected,
           onClick: function () { a.setCreateOpen(true); },
-        }, '新建 B 项目'),
+        }, L('新建 B 项目')),
       );
 
       return h('div', { key: 'bProject', style: styles.block },
-        h('div', { style: styles.entryTitle }, 'B 项目'),
+        h('div', { style: styles.entryTitle }, L('B 项目')),
         // 创建、移除、新建会话共用的错误都归到区块顶部，不冒充“创建失败”。
         a.error ? h('div', { style: Object.assign({}, styles.error, styles.say) }, a.error) : null,
-        h('div', { style: styles.muted }, '将 B 端目录登记为 A 的工作区；A 仅保存路径映射，不复制文件；打开项目后自动切到 B 端执行。'),
-        connected ? null : h('div', { style: styles.warn }, 'B 端现在没连上；先把上面「作为 B 端」配对并开启。'),
+        h('div', { style: styles.muted }, L('将 B 端目录登记为 A 的工作区；A 仅保存路径映射，不复制文件；打开项目后自动切到 B 端执行。')),
+        connected ? null : h('div', { style: styles.warn }, L('B 端现在没连上；先把上面「作为 B 端」配对并开启。')),
         createUi,
         list,
         browseModal,
@@ -5494,33 +5435,33 @@ window.__ModuleLoader__.load({
     function manualBlock(manual) {
       var saved = typeof manual.url === 'string' && manual.url.trim() !== '';
       return h('div', { key: 'manual-public', style: styles.block },
-        h('div', { style: styles.entryTitle }, '手动公网地址'),
+        h('div', { style: styles.entryTitle }, L('手动公网地址')),
         h('div', { style: styles.muted },
           '如果你已经在插件外配好 Tailscale Funnel、反向代理或其他固定入口，把完整基础地址填在这里，例如 https://machine.tailnet.ts.net:8443。'
-          + '插件只负责显示和生成二维码，不建立、不探测、也不修复这条链路。'),
-        field('公网基础地址', manual.url, 'https://machine.tailnet.ts.net:8443', manual.setUrl, 'text', true),
+          + L('插件只负责显示和生成二维码，不建立、不探测、也不修复这条链路。')),
+        field(L('公网基础地址'), manual.url, 'https://machine.tailnet.ts.net:8443', manual.setUrl, 'text', true),
         h('div', { style: { marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' } },
           h('button', {
             type: 'button',
             disabled: Boolean(manual.busy),
             style: styles.btnPrimary,
             onClick: function () { manual.save(manual.url); },
-          }, manual.busy ? '保存中…' : '保存地址'),
+          }, manual.busy ? L('保存中…') : L('保存地址')),
           saved ? h('button', {
             type: 'button',
             disabled: Boolean(manual.busy),
             style: styles.btn,
             onClick: function () { manual.save(''); },
-          }, '清除') : null,
+          }, L('清除')) : null,
         ),
         manual.error ? h('div', { style: styles.error }, manual.error) : null,
         h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) },
           saved
-            ? '已保存。手机连接方式里会多一条「公网（手动地址）」；如果打不开，先检查外部入口，不要先改插件。'
-            : '保存后，手机连接方式里会多一条手动地址；不影响其他连接方式。'),
+            ? L('已保存。手机连接方式里会多一条「公网（手动地址）」；如果打不开，先检查外部入口，不要先改插件。')
+            : L('保存后，手机连接方式里会多一条手动地址；不影响其他连接方式。')),
         h('div', { style: { marginTop: 12 } },
           h('button', { type: 'button', style: styles.btn, onClick: manual.toggleGuide },
-            manual.guideOpen ? '收起配置指引' : '配置指引'),
+            manual.guideOpen ? L('收起配置指引') : L('配置指引')),
         ),
         manual.guideOpen ? manualPublicUrlGuide() : null,
       );
@@ -5533,38 +5474,38 @@ window.__ModuleLoader__.load({
      */
     function manualPublicUrlGuide() {
       var sections = [
-        ['一、先确认 Tailscale 能用', [
-          '电脑和手机都安装 Tailscale，并登录同一个 tailnet。',
-          '在 Tailscale 管理后台确认 MagicDNS 和 HTTPS 已开启；Funnel 还需要 tailnet 策略里有 funnel 节点属性。',
-          '本机手机服务端口以自检显示为准，通常是 3090。',
+        [L('一、先确认 Tailscale 能用'), [
+          L('电脑和手机都安装 Tailscale，并登录同一个 tailnet。'),
+          L('在 Tailscale 管理后台确认 MagicDNS 和 HTTPS 已开启；Funnel 还需要 tailnet 策略里有 funnel 节点属性。'),
+          L('本机手机服务端口以自检显示为准，通常是 3090。'),
         ]],
-        ['二、在电脑上开 Funnel', [
-          '打开 PowerShell 或终端，执行例如：tailscale funnel --bg --https=10000 3090。',
-          '把 3090 换成插件实际端口；443 是标准 HTTPS，一般默认指向这个端口，10000 和 8443 为备用端口。',
+        [L('二、在电脑上开 Funnel'), [
+          L('打开 PowerShell 或终端，执行例如：tailscale funnel --bg --https=10000 3090。'),
+          L('把 3090 换成插件实际端口；443 是标准 HTTPS，一般默认指向这个端口，10000 和 8443 为备用端口。'),
           '命令会输出一个 https://<机器>.<tailnet>.ts.net:10000/ 地址。',
         ]],
-        ['三、填回插件', [
+        [L('三、填回插件'), [
           '把完整地址填进上面的「公网基础地址」，例如 https://machine.tailnet.ts.net:10000。',
-          '点「保存地址」；手机连接里会出现「公网（手动地址）」和二维码。',
-          '不要只填端口；这个字段是通用入口，插件不替你猜域名。',
+          L('点「保存地址」；手机连接里会出现「公网（手动地址）」和二维码。'),
+          L('不要只填端口；这个字段是通用入口，插件不替你猜域名。'),
         ]],
-        ['四、验证是不是真的公网', [
-          '先确认 tailscale funnel status 显示 Funnel on。',
-          '把手机关掉 Tailscale（不是只断开，最好从后台划掉），用移动网络打开二维码。',
-          '能打开，说明 Funnel 公网链路可用；打不开但开着 Tailscale 能开，说明走的是 tailnet，不是 Funnel。',
+        [L('四、验证是不是真的公网'), [
+          L('先确认 tailscale funnel status 显示 Funnel on。'),
+          L('把手机关掉 Tailscale（不是只断开，最好从后台划掉），用移动网络打开二维码。'),
+          L('能打开，说明 Funnel 公网链路可用；打不开但开着 Tailscale 能开，说明走的是 tailnet，不是 Funnel。'),
         ]],
-        ['五、打不开时', [
-          '如果关掉 Tailscale 后 TLS 握手失败或一直转圈，先不要继续调插件；这是公网入口不可达。',
-          '换 8443 或 10000 再试；如果 443 也被占用，不要硬切。',
-          '仍然不行就改用 Cloudflare 命名隧道或自建中继；不要把 Funnel 当成国内稳定的固定地址。',
+        [L('五、打不开时'), [
+          L('如果关掉 Tailscale 后 TLS 握手失败或一直转圈，先不要继续调插件；这是公网入口不可达。'),
+          L('换 8443 或 10000 再试；如果 443 也被占用，不要硬切。'),
+          L('仍然不行就改用 Cloudflare 命名隧道或自建中继；不要把 Funnel 当成国内稳定的固定地址。'),
         ]],
-        ['六、不用时关掉', [
-          '执行：tailscale funnel --https=10000 off。',
-          '把 10000 换成你实际开的端口；关掉后这个公网入口立即失效。',
+        [L('六、不用时关掉'), [
+          L('执行：tailscale funnel --https=10000 off。'),
+          L('把 10000 换成你实际开的端口；关掉后这个公网入口立即失效。'),
         ]],
       ];
       var out = [h('div', { key: 'manual-guide-intro', style: Object.assign({}, styles.muted, { marginTop: 12 }) },
-        '以 Tailscale Funnel 为例；按下面顺序做，域名、端口和机器名换成你自己的。')];
+        L('以 Tailscale Funnel 为例；按下面顺序做，域名、端口和机器名换成你自己的。'))];
       for (var i = 0; i < sections.length; i += 1) {
         out.push(h('div', { key: 'manual-guide-' + i, style: Object.assign({}, styles.entryTitle, { marginTop: 12 }) }, sections[i][0]));
         for (var j = 0; j < sections[i][1].length; j += 1) {
@@ -5591,20 +5532,20 @@ window.__ModuleLoader__.load({
       if (running) statusText = '已连接。手机可以用下面的固定地址。';
       else if (claiming) statusText = '正在开通并连接专属固定地址…';
       else if (st.state === 'released') statusText = '未开启。服务方仍保留固定地址对应的资源。';
-      else if (st.state === 'error') statusText = st.reconnectable ? '没有连接成功。关掉代理后可点“重新连接”。' : '没有连接成功。';
+      else if (st.state === 'error') statusText = st.reconnectable ? L('没有连接成功。关掉代理后可点“重新连接”。') : L('没有连接成功。');
       else if (st.enabled) statusText = '已开启，正在准备。';
       else statusText = '未开启。有激活码就填；已开放自服务时可直接开启。';
       var pill = statusPill(
-        running ? '已连接' : (claiming ? '连接中' : (failed ? '失败' : '未开启')),
+        running ? L('已连接') : (claiming ? L('连接中') : (failed ? L('失败') : L('未开启'))),
         running ? 'connected' : (claiming ? 'pending' : (failed ? 'error' : 'idle')),
       );
       var canStart = true;
       var codeInput = running ? null : h('label', { style: { display: 'block', marginTop: 10 } },
-        h('div', { style: styles.muted }, '激活码'),
+        h('div', { style: styles.muted }, L('激活码')),
         h('input', {
           type: 'password',
           value: relay.activationCode || '',
-          placeholder: st.hasActivationCode ? '激活码已保存；要换再填一次' : '输入激活码；已开放自服务时可留空',
+          placeholder: st.hasActivationCode ? L('激活码已保存；要换再填一次') : L('输入激活码；已开放自服务时可留空'),
           spellCheck: false,
           disabled: Boolean(busy),
           onChange: function (e) { relay.setActivationCode(e.target.value); },
@@ -5616,77 +5557,77 @@ window.__ModuleLoader__.load({
           type: 'button', disabled: Boolean(busy),
           style: styles.btnPrimary,
           onClick: relay.retry,
-        }, '立即重试') : null;
+        }, L('立即重试')) : null;
       var purgeButton = (st.id || st.configured || st.enabled)
         ? h('button', {
           type: 'button',
           disabled: Boolean(busy),
           style: styles.btnDanger,
           onClick: function () {
-            if (window.confirm('会删除服务器上的旧 Tunnel、DNS 和租约，并清空本机身份。这个操作不可恢复。确定继续？')) relay.purge();
+            if (window.confirm(L('会删除服务器上的旧 Tunnel、DNS 和租约，并清空本机身份。这个操作不可恢复。确定继续？'))) relay.purge();
           },
-        }, '彻底清除旧租约') : null;
+        }, L('彻底清除旧租约')) : null;
       var purgeLocalButton = (st.errorCode === 'auth_failed' || st.errorCode === 'identity_mismatch' || st.errorCode === 'cf_api_unavailable')
         ? h('button', {
           type: 'button',
           disabled: Boolean(busy),
           style: styles.btnDanger,
           onClick: function () {
-            if (window.confirm('只清除本机身份并停止本地隧道，不删除云端旧资源。云端旧 Tunnel、DNS 和租约可能仍然保留。确定继续？')) relay.purgeLocal();
+            if (window.confirm(L('只清除本机身份并停止本地隧道，不删除云端旧资源。云端旧 Tunnel、DNS 和租约可能仍然保留。确定继续？'))) relay.purgeLocal();
           },
-        }, '仅清本地身份（不删云端）') : null;
+        }, L('仅清本地身份（不删云端）')) : null;
       var actions = running
         ? h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
           h('button', {
             type: 'button', disabled: Boolean(busy),
             style: styles.btnDanger,
             onClick: relay.stop,
-          }, '停止专属固定地址'),
+          }, L('停止专属固定地址')),
           purgeButton,
         )
         : claiming
         ? h('button', {
           type: 'button', disabled: true,
           style: styles.btnPrimary,
-        }, '连接中…')
+        }, L('连接中…'))
         : h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
           retryButton,
           !retryButton && st.reconnectable ? h('button', {
             type: 'button', disabled: Boolean(busy),
             style: styles.btnPrimary,
             onClick: relay.reconnect,
-          }, '重新连接') : null,
+          }, L('重新连接')) : null,
           !retryButton ? h('button', {
             type: 'button', disabled: Boolean(busy) || !canStart,
             style: st.reconnectable ? styles.btn : styles.btnPrimary,
             onClick: relay.start,
-          }, claiming ? '连接中…' : '开启专属固定地址') : null,
+          }, claiming ? L('连接中…') : L('开启专属固定地址')) : null,
           purgeButton,
           purgeLocalButton,
         );
 
       return h('div', { key: 'b-relay', style: styles.block },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-          h('div', { style: styles.entryTitle }, '专属固定地址'),
+          h('div', { style: styles.entryTitle }, L('专属固定地址')),
           pill,
         ),
         h('div', { style: styles.muted },
-          '用一次性激活码，或（在服务方开放自服务时）直接开通一条 Cloudflare 命名隧道，得到一个固定的 dsh-everywhere.com 地址。'
-          + '和上面的快速隧道、共享固定地址、自建中继互不影响。'),
+          L('用一次性激活码，或（在服务方开放自服务时）直接开通一条 Cloudflare 命名隧道，得到一个固定的 dsh-everywhere.com 地址。')
+          + L('和上面的快速隧道、共享固定地址、自建中继互不影响。')),
         codeInput,
         !running ? h('a', {
           href: 'https://control.dsh-everywhere.com/request',
           target: '_blank',
           rel: 'noopener noreferrer',
           style: styles.link,
-        }, '没有激活码？去申请') : null,
+        }, L('没有激活码？去申请')) : null,
         h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 } }, actions),
         h('div', { style: { marginTop: 10 } },
           h('div', { style: styles.muted }, statusText),
           errorText ? h('div', { style: styles.error }, errorText) : null,
-          errorText && st.errorCode ? h('div', { style: styles.muted }, '错误码：' + st.errorCode) : null,
+          errorText && st.errorCode ? h('div', { style: styles.muted }, L('错误码：') + st.errorCode) : null,
           st.restarting && st.nextRetryAt
-            ? h('div', { style: styles.muted }, 'cloudflared 退出后会按退避自动重连。')
+            ? h('div', { style: styles.muted }, L('cloudflared 退出后会按退避自动重连。'))
             : null,
         ),
         url ? h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
@@ -5695,10 +5636,10 @@ window.__ModuleLoader__.load({
             onFocus: function (e) { try { e.target.select(); } catch (err) { /* 忽略 */ } },
             style: Object.assign({}, styles.monoInput, { flex: '1 1 260px', width: 'auto', minWidth: 0 }),
           }),
-          copyButton({ value: url, label: '复制地址', copied: copied, copy: relay.copy }),
+          copyButton({ value: url, label: L('复制地址'), copied: copied, copy: relay.copy }),
         ) : null,
         running ? h('div', { style: styles.warn },
-          '流量经 Cloudflare，不是端到端加密。停止会释放租约，但不会自动删除已建好的隧道和解析记录。') : null,
+          L('流量经 Cloudflare，不是端到端加密。停止会释放租约，但不会自动删除已建好的隧道和解析记录。')) : null,
       );
     }
 
@@ -5719,47 +5660,47 @@ window.__ModuleLoader__.load({
       if (running) statusText = '已连接。手机可以用下面的固定地址。';
       else if (working) statusText = '正在开通或连接中…首次开通可能要几十秒，请先留在这个页面。';
       else if (st.state === 'error') statusText = st.reconnectable
-        ? '连接断了。本地已有身份，可以点「重新连接」。'
-        : '没有开通成功，检查控制台地址和邀请码。';
+        ? L('连接断了。本地已有身份，可以点「重新连接」。')
+        : L('没有开通成功，检查控制台地址和邀请码。');
       else if (st.state === 'released') statusText = '已释放。需要管理员重新发邀请码才能再开通。';
       else if (st.enabled) statusText = '已开启，等待连接。';
       else statusText = '未开启。首次开通需要控制台地址和邀请码。';
       var pill = statusPill(
-        running ? '已连接' : (working ? '连接中' : (failed ? '失败' : '未开启')),
+        running ? L('已连接') : (working ? L('连接中') : (failed ? L('失败') : L('未开启'))),
         running ? 'connected' : (working ? 'pending' : (failed ? 'error' : 'idle')),
       );
       var stopButton = running || claiming ? h('button', {
         type: 'button', disabled: Boolean(busy),
         style: styles.btnDanger,
         onClick: relay.stop,
-      }, '停止') : null;
+      }, L('停止')) : null;
       var reconnectButton = st.reconnectable ? h('button', {
         type: 'button', disabled: Boolean(busy) || claiming,
         style: running ? styles.btn : styles.btnPrimary,
         onClick: relay.reconnect,
-      }, '重新连接') : null;
+      }, L('重新连接')) : null;
       var startButton = !st.reconnectable && !running && !claiming ? h('button', {
         type: 'button', disabled: Boolean(busy), style: styles.btnPrimary, onClick: relay.start,
-      }, busy ? '正在连接…' : '开通并连接') : null;
+      }, busy ? L('正在连接…') : L('开通并连接')) : null;
       var resetButton = (st.reconnectable || st.enabled || st.id || st.controlUrl) ? h('button', {
         type: 'button', disabled: Boolean(busy) || claiming,
         style: styles.btnDanger,
         onClick: relay.askReset,
-      }, '清空本地配置') : null;
+      }, L('清空本地配置')) : null;
       return h('div', { key: 'multi-relay', style: styles.block },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-          h('div', { style: styles.entryTitle }, '自建多用户中继'),
+          h('div', { style: styles.entryTitle }, L('自建多用户中继')),
           pill,
         ),
         h('div', { style: styles.muted },
-          '连接你自己或管理员搭建的 relay-multi 控制台。填 https 控制台地址和一次性邀请码，'
-          + '开通后得到固定地址。服务器、域名和流量都由服务方自己持有。'),
+          L('连接你自己或管理员搭建的 relay-multi 控制台。填 https 控制台地址和一次性邀请码，')
+          + L('开通后得到固定地址。服务器、域名和流量都由服务方自己持有。')),
         h('label', { style: { display: 'block', marginTop: 10 } },
-          h('div', { style: styles.muted }, '邀请票'),
+          h('div', { style: styles.muted }, L('邀请票')),
           h('input', {
             type: 'password',
             value: relay.ticket || '',
-            placeholder: st.reconnectable ? '已有身份，无需再填' : '粘贴管理员发来的邀请票',
+            placeholder: st.reconnectable ? L('已有身份，无需再填') : L('粘贴管理员发来的邀请票'),
             spellCheck: false,
             disabled: Boolean(busy) || running || claiming,
             onChange: function (e) { relay.setTicket(e.target.value); },
@@ -5770,10 +5711,10 @@ window.__ModuleLoader__.load({
           type: 'button',
           style: Object.assign({}, styles.link, { marginTop: 8, background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }),
           onClick: relay.toggleAdvanced,
-        }, relay.advancedOpen ? '收起高级模式' : '高级模式：管理员自用（地址 + 密码）'),
+        }, relay.advancedOpen ? L('收起高级模式') : L('高级模式：管理员自用（地址 + 密码）')),
         relay.advancedOpen ? h('div', {},
           h('label', { style: { display: 'block', marginTop: 10 } },
-            h('div', { style: styles.muted }, '控制台地址'),
+            h('div', { style: styles.muted }, L('控制台地址')),
             h('input', {
               type: 'url',
               value: relay.controlUrl || '',
@@ -5785,34 +5726,34 @@ window.__ModuleLoader__.load({
             }),
           ),
           h('label', { style: { display: 'block', marginTop: 10 } },
-            h('div', { style: styles.muted }, '管理员密码（仅自用）'),
+            h('div', { style: styles.muted }, L('管理员密码（仅自用）')),
             h('input', {
               type: 'password',
               value: relay.adminPassword || '',
-              placeholder: '管理员自用时可填；不会保存',
+              placeholder: L('管理员自用时可填；不会保存'),
               spellCheck: false,
               disabled: Boolean(busy) || running || claiming,
               onChange: function (e) { relay.setAdminPassword(e.target.value); },
               style: Object.assign({}, styles.monoInput, { marginTop: 4 }),
             }),
-            h('div', { style: styles.muted }, '高级模式只给管理员用：填控制台地址和管理员密码即可开通，不需要邀请码。密码不落盘。'),
+            h('div', { style: styles.muted }, L('高级模式只给管理员用：填控制台地址和管理员密码即可开通，不需要邀请码。密码不落盘。')),
           ),
         ) : null,
         h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 } },
           stopButton, reconnectButton, startButton, resetButton),
         relay.resetAsk ? h('div', { style: Object.assign({}, styles.warn, { marginTop: 10 }) },
-          '清空只删这台电脑上的身份和 frpc 配置，不会删除服务器上的租户。旧固定地址仍占着服务器名额，需要管理员在后台撤销。',
+          L('清空只删这台电脑上的身份和 frpc 配置，不会删除服务器上的租户。旧固定地址仍占着服务器名额，需要管理员在后台撤销。'),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
-            h('button', { type: 'button', disabled: Boolean(busy), style: styles.btnDanger, onClick: relay.reset }, '确认清空'),
-            h('button', { type: 'button', disabled: Boolean(busy), style: styles.btn, onClick: relay.cancelReset }, '取消'),
+            h('button', { type: 'button', disabled: Boolean(busy), style: styles.btnDanger, onClick: relay.reset }, L('确认清空')),
+            h('button', { type: 'button', disabled: Boolean(busy), style: styles.btn, onClick: relay.cancelReset }, L('取消')),
           ),
         ) : null,
         h('div', { style: { marginTop: 10 } },
           h('div', { style: styles.muted }, statusText),
           errorText ? h('div', { style: styles.error }, errorText) : null,
-          errorText && st.errorCode ? h('div', { style: styles.muted }, '错误码：' + st.errorCode) : null,
+          errorText && st.errorCode ? h('div', { style: styles.muted }, L('错误码：') + st.errorCode) : null,
           st.restarting && st.nextRetryAt
-            ? h('div', { style: styles.muted }, 'frpc 退出后会按退避自动重连。')
+            ? h('div', { style: styles.muted }, L('frpc 退出后会按退避自动重连。'))
             : null,
         ),
         url ? h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
@@ -5821,16 +5762,16 @@ window.__ModuleLoader__.load({
             onFocus: function (e) { try { e.target.select(); } catch (err) { /* 忽略 */ } },
             style: Object.assign({}, styles.monoInput, { flex: '1 1 260px', width: 'auto', minWidth: 0 }),
           }),
-          copyButton({ value: url, label: '复制地址', copied: copied, copy: relay.copy }),
+          copyButton({ value: url, label: L('复制地址'), copied: copied, copy: relay.copy }),
         ) : null,
         running ? h('div', { style: styles.warn },
-          '停止只停这台电脑上的 frpc，固定地址和中继服务器上的资源会保留。'
-          + '邀请码不会保存，也不会显示 token。') : null,
+          L('停止只停这台电脑上的 frpc，固定地址和中继服务器上的资源会保留。')
+          + L('邀请码不会保存，也不会显示 token。')) : null,
         h('button', {
           type: 'button',
           style: Object.assign({}, styles.btn, { marginTop: 12 }),
           onClick: relay.toggleGuide,
-        }, relay.guideOpen ? '收起配置指引' : '配置指引：怎么自己搭一个？'),
+        }, relay.guideOpen ? L('收起配置指引') : L('配置指引：怎么自己搭一个？')),
         relay.guideOpen ? h('div', {
           style: Object.assign({}, styles.detail, {
             marginTop: 8, padding: 12, borderRadius: 8,
@@ -5838,35 +5779,35 @@ window.__ModuleLoader__.load({
             border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)',
           }),
         },
-          h('div', { style: styles.entryTitleSub }, '先判断：这条路适合你吗？'),
+          h('div', { style: styles.entryTitleSub }, L('先判断：这条路适合你吗？')),
           h('div', { style: styles.muted },
-            '一句话：你得先有一台自己的服务器和一个域名，把 relay-multi 装上去；装完拿到管理后台和邀请码，再回这里填。'),
+            L('一句话：你得先有一台自己的服务器和一个域名，把 relay-multi 装上去；装完拿到管理后台和邀请码，再回这里填。')),
           h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) },
-            '适合：你有自己的服务器和域名，想让流量只走自己的机器。'),
+            L('适合：你有自己的服务器和域名，想让流量只走自己的机器。')),
           h('div', { style: styles.muted },
-            '不适合：没有服务器、没有域名，或者不想碰命令行。直接用上面的「共享固定地址」或「专属固定地址」就行。'),
+            L('不适合：没有服务器、没有域名，或者不想碰命令行。直接用上面的「共享固定地址」或「专属固定地址」就行。')),
           h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) },
-            '几个词先翻译一下：'),
+            L('几个词先翻译一下：')),
           h('div', { style: styles.muted },
-            '· 服务器（VPS）：一台一直开着的远程电脑。'),
+            L('· 服务器（VPS）：一台一直开着的远程电脑。')),
           h('div', { style: styles.muted },
-            '· 域名：你买的网址，例如 example.com。'),
+            L('· 域名：你买的网址，例如 example.com。')),
           h('div', { style: styles.muted },
-            '· 解析：在域名后台把网址指向那台电脑。'),
+            L('· 解析：在域名后台把网址指向那台电脑。')),
           h('div', { style: styles.muted },
-            '· Nginx：服务器上接待网页访问的门卫。'),
+            L('· Nginx：服务器上接待网页访问的门卫。')),
           h('div', { style: styles.muted },
-            '· 安装命令：在服务器上粘贴执行的一行字。'),
+            L('· 安装命令：在服务器上粘贴执行的一行字。')),
           h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) },
-            '如果你决定自己搭，按这六步：'),
+            L('如果你决定自己搭，按这六步：')),
           h('div', { style: styles.muted },
-            '1. 准备一台 Linux 服务器（推荐 Ubuntu 22.04/24.04）和一个域名。'),
+            L('1. 准备一台 Linux 服务器（推荐 Ubuntu 22.04/24.04）和一个域名。')),
           h('div', { style: styles.muted },
-            '2. 在域名后台加三条解析，都指向服务器 IP：relay、admin.relay、*.relay。'),
+            L('2. 在域名后台加三条解析，都指向服务器 IP：relay、admin.relay、*.relay。')),
           h('div', { style: styles.muted },
-            '3. 找到安装包：打开 GitHub 仓库 github.com/xingzhen199186/dsh-everywhere，下载 ZIP 并解压，里面有 relay-multi 文件夹。它不是插件的一部分，是另一套要装到服务器上的程序。'),
+            L('3. 找到安装包：打开 GitHub 仓库 github.com/xingzhen199186/dsh-everywhere，下载 ZIP 并解压，里面有 relay-multi 文件夹。它不是插件的一部分，是另一套要装到服务器上的程序。')),
           h('div', { style: styles.muted },
-            '4. 把整个 relay-multi 文件夹上传到服务器，然后在服务器上进入这个文件夹，执行下面的命令。不会上传就交给服务器管理员。'),
+            L('4. 把整个 relay-multi 文件夹上传到服务器，然后在服务器上进入这个文件夹，执行下面的命令。不会上传就交给服务器管理员。')),
           h('div', {
             style: Object.assign({}, styles.muted, {
               marginTop: 4, fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
@@ -5874,17 +5815,17 @@ window.__ModuleLoader__.load({
             }),
           }, 'cd relay-multi\nsudo ./install.sh --domain relay.example.com --admin-host admin.relay.example.com --email 你的邮箱'),
           h('div', { style: Object.assign({}, styles.muted, { marginTop: 4 }) },
-            '把 example.com 换成你的域名；relay 和 admin 是前缀，可以照抄。服务器上已经有网站在跑，就在命令末尾加 --existing-nginx。'),
+            L('把 example.com 换成你的域名；relay 和 admin 是前缀，可以照抄。服务器上已经有网站在跑，就在命令末尾加 --existing-nginx。')),
           h('div', { style: styles.muted },
-            '5. 安装完会打印管理后台网址、管理员用户名 admin 和初始密码；密码只显示一次，先保存。打开后台时如果显示 Not Found，就在地址后面加 /admin。'),
+            L('5. 安装完会打印管理后台网址、管理员用户名 admin 和初始密码；密码只显示一次，先保存。打开后台时如果显示 Not Found，就在地址后面加 /admin。')),
           h('div', { style: styles.muted },
-            '6. 回到这里，粘贴管理员给的邀请票，点「开通并连接」。普通用户不需要知道控制台地址；管理员自用也可以在高级模式里填管理员密码。'),
+            L('6. 回到这里，粘贴管理员给的邀请票，点「开通并连接」。普通用户不需要知道控制台地址；管理员自用也可以在高级模式里填管理员密码。')),
           h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) },
-            '如果你不会登录服务器：把这一页截图发给服务器管理员，让他做第 1～5 步；你只做第 6 步。'),
+            L('如果你不会登录服务器：把这一页截图发给服务器管理员，让他做第 1～5 步；你只做第 6 步。')),
           h('div', { style: styles.muted },
-            '被邀请的人不需要管理员用户名和密码，只需要一张邀请票。'),
+            L('被邀请的人不需要管理员用户名和密码，只需要一张邀请票。')),
           h('div', { style: styles.muted },
-            '如果管理员密码丢了：在服务器上执行下面的命令重置（新密码至少 12 位）。'),
+            L('如果管理员密码丢了：在服务器上执行下面的命令重置（新密码至少 12 位）。')),
           h('div', {
             style: Object.assign({}, styles.muted, {
               marginTop: 4, fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
@@ -5928,42 +5869,42 @@ window.__ModuleLoader__.load({
         );
       };
       var statePill = running && connected
-        ? statusPill('已连接', 'connected')
+        ? statusPill(L('已连接'), 'connected')
         : running
-          ? statusPill('连接中', 'pending')
+          ? statusPill(L('连接中'), 'pending')
           : info.error
-            ? statusPill('失败', 'error')
-            : statusPill('未开启', 'idle');
+            ? statusPill(L('失败'), 'error')
+            : statusPill(L('未开启'), 'idle');
       var actions = running
         ? [
-          h('button', { type: 'button', disabled: Boolean(busy), style: styles.btn, onClick: function () { run.test(); } }, '测试连接'),
+          h('button', { type: 'button', disabled: Boolean(busy), style: styles.btn, onClick: function () { run.test(); } }, L('测试连接')),
           h('button', {
             type: 'button', disabled: Boolean(busy),
             style: styles.btnDanger,
             onClick: function () { run.stop(); },
-          }, '停止'),
+          }, L('停止')),
         ]
         : [
-          h('button', { type: 'button', disabled: Boolean(busy), style: styles.btnPrimary, onClick: function () { run.start(); } }, '保存并开启'),
-          h('button', { type: 'button', disabled: Boolean(busy), style: styles.btn, onClick: function () { run.test(); } }, '测试连接'),
+          h('button', { type: 'button', disabled: Boolean(busy), style: styles.btnPrimary, onClick: function () { run.start(); } }, L('保存并开启')),
+          h('button', { type: 'button', disabled: Boolean(busy), style: styles.btn, onClick: function () { run.test(); } }, L('测试连接')),
         ];
 
       var header = h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' } },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 } },
-          h('div', { style: styles.entryTitle }, '自建中继'),
+          h('div', { style: styles.entryTitle }, L('自建中继')),
           statePill,
         ),
-        h('button', { type: 'button', style: styles.btn, onClick: relay.toggleOpen }, relay.open ? '收起' : '展开'),
+        h('button', { type: 'button', style: styles.btn, onClick: relay.toggleOpen }, relay.open ? L('收起') : L('展开')),
       );
 
       if (!relay.open) {
         var summary = !configured
-          ? '未配置。展开后填写控制域名、token 和公网域名。'
+          ? L('未配置。展开后填写控制域名、token 和公网域名。')
           : running && connected
-            ? '已连接：' + info.url
+            ? L('已连接：') + info.url
             : running
-              ? 'frpc 正在运行，公网还没确认。'
-              : '已停止。展开后可修改配置或重新开启。';
+              ? L('frpc 正在运行，公网还没确认。')
+              : L('已停止。展开后可修改配置或重新开启。');
         return h('div', { key: 'self-relay', style: styles.block },
           header,
           h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) }, summary),
@@ -5973,7 +5914,7 @@ window.__ModuleLoader__.load({
       return h('div', { key: 'self-relay', style: styles.block },
         header,
         h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) },
-          '用自己的服务器和域名，地址固定，不经过第三方中继。服务器先按 relay-server/README 配好，再填这里。'),
+          L('用自己的服务器和域名，地址固定，不经过第三方中继。服务器先按 relay-server/README 配好，再填这里。')),
         h('div', {
           style: {
             marginTop: 10, padding: 12, borderRadius: 10,
@@ -5981,12 +5922,12 @@ window.__ModuleLoader__.load({
             background: 'var(--dsw-alias-bg-layer-1,#fff)',
           },
         },
-          field('中继控制域名', 'serverAddr', { placeholder: 'frp.example.com' }),
-          field('frp token', 'token', { secret: true, placeholder: configured ? '留空 = 沿用已保存的 token' : '从服务器安装脚本输出里复制' }),
-          field('公网域名', 'publicHost', { placeholder: 'remote.example.com' }),
+          field(L('中继控制域名'), 'serverAddr', { placeholder: 'frp.example.com' }),
+          field('frp token', 'token', { secret: true, placeholder: configured ? L('留空 = 沿用已保存的 token') : L('从服务器安装脚本输出里复制') }),
+          field(L('公网域名'), 'publicHost', { placeholder: 'remote.example.com' }),
           h('div', { style: { marginTop: 8, color: 'var(--dsw-alias-label-tertiary,#8b93a1)', fontSize: 12, lineHeight: 1.6 } },
-            '两个域名都解析到同一台服务器；控制端口固定 443，A 端只需要出站 443。'
-            + (running ? ' 修改配置前请先停止。' : '')),
+            L('两个域名都解析到同一台服务器；控制端口固定 443，A 端只需要出站 443。')
+            + (running ? L(' 修改配置前请先停止。') : '')),
         ),
         h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 } }, actions),
         h('div', {
@@ -5995,8 +5936,8 @@ window.__ModuleLoader__.load({
             borderTop: '1px solid var(--dsw-alias-border-l2,#e5e7eb)',
           },
         },
-          h('div', { style: styles.muted }, 'frpc 进程：' + (running ? '运行中' : '未运行')),
-          h('div', { style: styles.muted }, '公网链路：' + (connected ? '已通' : (running ? '未确认' : '未开启'))),
+          h('div', { style: styles.muted }, L('frpc 进程：') + (running ? L('运行中') : L('未运行'))),
+          h('div', { style: styles.muted }, L('公网链路：') + (connected ? L('已通') : (running ? L('未确认') : L('未开启')))),
         ),
         info.url ? h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
           h('input', {
@@ -6004,19 +5945,19 @@ window.__ModuleLoader__.load({
             onFocus: function (e) { try { e.target.select(); } catch (err) { /* 忽略 */ } },
             style: Object.assign({}, styles.monoInput, { flex: '1 1 240px', width: 'auto', minWidth: 0 }),
           }),
-          copyButton({ value: info.url, label: '复制地址', copied: copied, copy: copy }),
+          copyButton({ value: info.url, label: L('复制地址'), copied: copied, copy: copy }),
         ) : null,
         relay.note ? h('div', { style: Object.assign({}, styles.muted, { marginTop: 8 }) }, relay.note) : null,
         relay.error ? h('div', { style: styles.error }, relay.error) : null,
         h('div', { style: { marginTop: 8, color: 'var(--dsw-alias-label-tertiary,#8b93a1)', fontSize: 12, lineHeight: 1.6 } },
-          '公网入口受 token/Bearer/票据保护；域名对外提供服务前，请确认备案和当地要求。'),
+          L('公网入口受 token/Bearer/票据保护；域名对外提供服务前，请确认备案和当地要求。')),
         // 配置指引默认收起：配过的人不用看，第一次配的人被服务器和 DNS 绕住时，
         // 这里是不用另开文档的唯一入口。
         relay.guideOpen ? null : h('div', { style: Object.assign({}, styles.muted, { marginTop: 12 }) },
-          '第一次配置需要：一台干净服务器、两条域名解析、一次 frpc 配置。'),
+          L('第一次配置需要：一台干净服务器、两条域名解析、一次 frpc 配置。')),
         h('div', { style: { marginTop: 12 } },
           h('button', { type: 'button', onClick: relay.toggleGuide, style: styles.btn },
-            relay.guideOpen ? '收起配置指引' : '配置指引（服务器 + 域名 + frpc）'),
+            relay.guideOpen ? L('收起配置指引') : L('配置指引（服务器 + 域名 + frpc）')),
         ),
         relay.guideOpen ? selfRelayGuide(copied, copy) : null,
       );
@@ -6030,114 +5971,114 @@ window.__ModuleLoader__.load({
      */
     function selfRelayGuide(copied, copy) {
       var aiPrompt = [
-        '我已经能通过 SSH 登录服务器。如果当前会话还没有 SSH 连接，请先问我要登录命令，不要猜密码。',
-        '服务器 IP、系统版本、80/443 占用、已装软件，请你自己登录后检查，不要让我重复填。',
+        L('我已经能通过 SSH 登录服务器。如果当前会话还没有 SSH 连接，请先问我要登录命令，不要猜密码。'),
+        L('服务器 IP、系统版本、80/443 占用、已装软件，请你自己登录后检查，不要让我重复填。'),
         '',
-        '我的主域名：<填写，例如 example.com>',
+        L('我的主域名：<填写，例如 example.com>'),
         '',
-        '请按下面规则帮我设计并配置自建中继：',
-        '1. 需要两个不同的域名：控制域名（frpc 连它）和公网域名（手机、B 端、远程窗口打开）。',
-        '2. 控制域名建议 frp.<主域名> 或 control.<主域名>；公网域名建议 remote.<主域名>。公网域名也可以用主域名本身，但主域名已有网站时不要占用。',
-        '3. 两个域名都必须是 A 记录指向这台服务器；控制域名只承载 frpc 控制连接，公网域名只承载网页流量。',
-        '4. 如果你有 DNSPod / Cloudflare 的 DNS API 权限，可以帮我创建记录；没有就给我两条记录的精确值（主机记录、类型 A、记录值、TTL 600），让我自己加。不要猜我的 DNS 账号，也不要问账号密码。',
-        '5. 先检查 80/443 是否空闲、DNS 是否生效、云安全组是否放行；任何一项不满足就停下来告诉我。',
-        '6. 如果本机插件目录里有 relay-server/，优先用里面的 install.sh；没有就按 relay-server/README.md 手工配置。',
-        '7. 安装 frps 0.71.1，只监听 127.0.0.1:7000，vhostHTTPPort=8080，使用随机 token 鉴权。',
-        '8. 控制域名走 443 WebSocket + TLS，转发到 127.0.0.1:7000；公网域名走 443，转发到 127.0.0.1:8080。',
-        '9. 用 Caddy 自动申请证书；如果服务器已有 Nginx，不要自动改，先停下来把建议配置给我看。',
-        '10. 不要动服务器上已有的网站，不要重启原站服务；需要改 Nginx 时先备份并先跑 nginx -t。',
-        '11. 完成后验证：frps 正常运行、两张证书有效、公网域名返回 502 或 200（A 端还没连时 502 正常）。',
-        '12. 最后只把实际选用的控制域名和公网域名、frp token、执行过的命令和验证结果告诉我；token 不要写进日志或公开地方。',
+        L('请按下面规则帮我设计并配置自建中继：'),
+        L('1. 需要两个不同的域名：控制域名（frpc 连它）和公网域名（手机、B 端、远程窗口打开）。'),
+        L('2. 控制域名建议 frp.<主域名> 或 control.<主域名>；公网域名建议 remote.<主域名>。公网域名也可以用主域名本身，但主域名已有网站时不要占用。'),
+        L('3. 两个域名都必须是 A 记录指向这台服务器；控制域名只承载 frpc 控制连接，公网域名只承载网页流量。'),
+        L('4. 如果你有 DNSPod / Cloudflare 的 DNS API 权限，可以帮我创建记录；没有就给我两条记录的精确值（主机记录、类型 A、记录值、TTL 600），让我自己加。不要猜我的 DNS 账号，也不要问账号密码。'),
+        L('5. 先检查 80/443 是否空闲、DNS 是否生效、云安全组是否放行；任何一项不满足就停下来告诉我。'),
+        L('6. 如果本机插件目录里有 relay-server/，优先用里面的 install.sh；没有就按 relay-server/README.md 手工配置。'),
+        L('7. 安装 frps 0.71.1，只监听 127.0.0.1:7000，vhostHTTPPort=8080，使用随机 token 鉴权。'),
+        L('8. 控制域名走 443 WebSocket + TLS，转发到 127.0.0.1:7000；公网域名走 443，转发到 127.0.0.1:8080。'),
+        L('9. 用 Caddy 自动申请证书；如果服务器已有 Nginx，不要自动改，先停下来把建议配置给我看。'),
+        L('10. 不要动服务器上已有的网站，不要重启原站服务；需要改 Nginx 时先备份并先跑 nginx -t。'),
+        L('11. 完成后验证：frps 正常运行、两张证书有效、公网域名返回 502 或 200（A 端还没连时 502 正常）。'),
+        L('12. 最后只把实际选用的控制域名和公网域名、frp token、执行过的命令和验证结果告诉我；token 不要写进日志或公开地方。'),
         '',
-        '如果缺少主域名、DNS 权限或 SSH 登录方式，先问我，不要自己编一个域名或密码。',
+        L('如果缺少主域名、DNS 权限或 SSH 登录方式，先问我，不要自己编一个域名或密码。'),
       ].join('\n');
 
       var sections = [
-        ['方法一：自己在服务器上执行（推荐先看这一种）', [
-          '适合：你有一台干净的 Ubuntu/Debian 服务器，愿意复制一两条命令。',
+        [L('方法一：自己在服务器上执行（推荐先看这一种）'), [
+          L('适合：你有一台干净的 Ubuntu/Debian 服务器，愿意复制一两条命令。'),
         ]],
-        ['第 1 步：准备服务器和端口', [
-          '1. 买一台 Ubuntu 22.04/24.04 或 Debian 11/12 的服务器，2 核 2G 就够。',
-          '2. 在云厂商控制台的「防火墙 / 安全组」里放行 22、80、443。7000 不用对外开放。',
-          '3. 确认服务器上 80/443 没有被别的网站占用；已经有网站的机器不要跑自动安装。',
-          '4. 记下服务器公网 IP，后面 DNS 和 SSH 都要用。',
+        [L('第 1 步：准备服务器和端口'), [
+          L('1. 买一台 Ubuntu 22.04/24.04 或 Debian 11/12 的服务器，2 核 2G 就够。'),
+          L('2. 在云厂商控制台的「防火墙 / 安全组」里放行 22、80、443。7000 不用对外开放。'),
+          L('3. 确认服务器上 80/443 没有被别的网站占用；已经有网站的机器不要跑自动安装。'),
+          L('4. 记下服务器公网 IP，后面 DNS 和 SSH 都要用。'),
         ]],
-        ['第 2 步：加两条 DNS 解析', [
-          '1. 登录 DNSPod（或腾讯云「DNS 解析 DNSPod」），点开你的域名，进入「记录管理」。',
-          '2. 点左上角蓝色的「添加记录」，不要点「新手快速解析」。',
-          '3. 第一条填：主机记录 frp；记录类型 A；线路类型 默认；记录值 服务器公网 IP；TTL 600；权重和优先级留空。保存。',
-          '4. 再点一次「添加记录」，第二条填：主机记录 remote；记录类型 A；线路类型 默认；记录值同一个服务器 IP；TTL 600；权重和优先级留空。保存。',
-          '5. 主机记录只填 frp / remote，不要填 frp.example.com 这种完整域名；不要改已有的 @、www 记录。',
-          '6. 如果列表里已经有 frp 或 remote，点「修改」改那条，不要再新增一条重复的。',
-          '7. 等 1～10 分钟，在电脑上执行 nslookup frp.example.com 8.8.8.8 和 nslookup remote.example.com 8.8.8.8；两个都返回服务器 IP 才算好。',
-          '如果域名用的是 Cloudflare 或其他 CDN，先关掉代理（灰色云），让解析直接指向服务器；否则证书申请会失败。',
+        [L('第 2 步：加两条 DNS 解析'), [
+          L('1. 登录 DNSPod（或腾讯云「DNS 解析 DNSPod」），点开你的域名，进入「记录管理」。'),
+          L('2. 点左上角蓝色的「添加记录」，不要点「新手快速解析」。'),
+          L('3. 第一条填：主机记录 frp；记录类型 A；线路类型 默认；记录值 服务器公网 IP；TTL 600；权重和优先级留空。保存。'),
+          L('4. 再点一次「添加记录」，第二条填：主机记录 remote；记录类型 A；线路类型 默认；记录值同一个服务器 IP；TTL 600；权重和优先级留空。保存。'),
+          L('5. 主机记录只填 frp / remote，不要填 frp.example.com 这种完整域名；不要改已有的 @、www 记录。'),
+          L('6. 如果列表里已经有 frp 或 remote，点「修改」改那条，不要再新增一条重复的。'),
+          L('7. 等 1～10 分钟，在电脑上执行 nslookup frp.example.com 8.8.8.8 和 nslookup remote.example.com 8.8.8.8；两个都返回服务器 IP 才算好。'),
+          L('如果域名用的是 Cloudflare 或其他 CDN，先关掉代理（灰色云），让解析直接指向服务器；否则证书申请会失败。'),
         ]],
-        ['第 3 步：先让这台电脑能登录服务器', [
-          '有两种办法，选一种即可。',
-          '办法 A：用云厂商控制台的「网页终端 / OrcaTerm」登录。不用配 SSH，适合第一次用。',
-          '办法 B：配置 SSH 密钥免密登录，之后一条 ssh 命令就能进。Windows PowerShell 里执行：',
+        [L('第 3 步：先让这台电脑能登录服务器'), [
+          L('有两种办法，选一种即可。'),
+          L('办法 A：用云厂商控制台的「网页终端 / OrcaTerm」登录。不用配 SSH，适合第一次用。'),
+          L('办法 B：配置 SSH 密钥免密登录，之后一条 ssh 命令就能进。Windows PowerShell 里执行：'),
           'ssh-keygen -t ed25519 -f $env:USERPROFILE\\.ssh\\dsh_relay',
           'type $env:USERPROFILE\\.ssh\\dsh_relay.pub | ssh root@服务器IP "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"',
-          '然后在本机 ~/.ssh/config 里加：Host relay / HostName 服务器IP / User root / IdentityFile ~/.ssh/dsh_relay',
-          '测试：ssh relay。能直接进去、不再问密码，就配好了。',
-          '不要把 root 密码贴在聊天里；用密钥，装完可以撤掉。',
+          L('然后在本机 ~/.ssh/config 里加：Host relay / HostName 服务器IP / User root / IdentityFile ~/.ssh/dsh_relay'),
+          L('测试：ssh relay。能直接进去、不再问密码，就配好了。'),
+          L('不要把 root 密码贴在聊天里；用密钥，装完可以撤掉。'),
         ]],
-        ['第 4 步：把 relay-server 传到服务器', [
+        [L('第 4 步：把 relay-server 传到服务器'), [
           'relay-server/ 在 GitHub 仓库里，不在 npm tgz 里。打开仓库 github.com/xingzhen199186/dsh-everywhere，下载 ZIP 并解压即可找到；2026-11-27 起改随仓库与 Releases 分发。',
-          '用 WinSCP 把整个 relay-server 文件夹拖到服务器，或在本机 PowerShell 执行：',
+          L('用 WinSCP 把整个 relay-server 文件夹拖到服务器，或在本机 PowerShell 执行：'),
           'scp -r "本机路径\\relay-server" root@服务器IP:/root/',
-          '然后登录服务器：ssh relay（或 ssh root@服务器IP）',
+          L('然后登录服务器：ssh relay（或 ssh root@服务器IP）'),
           'cd /root/relay-server',
         ]],
-        ['第 5 步：先体检，再安装', [
-          '先跑体检，不要直接安装：',
+        [L('第 5 步：先体检，再安装'), [
+          L('先跑体检，不要直接安装：'),
           'sudo bash install.sh --check --host remote.example.com --control-host frp.example.com',
-          '看到「检查通过」再正式安装：',
+          L('看到「检查通过」再正式安装：'),
           'sudo bash install.sh --host remote.example.com --control-host frp.example.com',
-          '脚本会装 frps + Caddy、申请两张证书、启动服务，最后打印 frp token。token 只显示一次，先复制到安全的地方。',
-          '如果提示 80/443 被占用，不要强行继续；要么换干净服务器，要么按 relay-server/README.md 手工加 Nginx。',
+          L('脚本会装 frps + Caddy、申请两张证书、启动服务，最后打印 frp token。token 只显示一次，先复制到安全的地方。'),
+          L('如果提示 80/443 被占用，不要强行继续；要么换干净服务器，要么按 relay-server/README.md 手工加 Nginx。'),
         ]],
-        ['第 6 步：回插件填写并开启', [
-          '中继控制域名：frp.example.com',
-          'frp token：安装脚本打印的那一串',
-          '公网域名：remote.example.com',
-          '控制端口固定 443，传输方式固定 WebSocket + TLS；点「保存并开启」。',
-          '状态变成「已连接」、公网链路「已通」后，点「测试连接」；手机连接里会出现「自建中继」二维码。',
+        [L('第 6 步：回插件填写并开启'), [
+          L('中继控制域名：frp.example.com'),
+          L('frp token：安装脚本打印的那一串'),
+          L('公网域名：remote.example.com'),
+          L('控制端口固定 443，传输方式固定 WebSocket + TLS；点「保存并开启」。'),
+          L('状态变成「已连接」、公网链路「已通」后，点「测试连接」；手机连接里会出现「自建中继」二维码。'),
         ]],
-        ['方法二：让当前 DSH 会话的模型帮你配', [
-          '适合：你不想自己看 Linux 命令，但愿意把服务器的 SSH 登录方式交给当前会话。',
-          '注意：只给你信任的会话；优先用 SSH 密钥，不要粘贴云账号密码。装完以后可以撤掉临时权限。',
+        [L('方法二：让当前 DSH 会话的模型帮你配'), [
+          L('适合：你不想自己看 Linux 命令，但愿意把服务器的 SSH 登录方式交给当前会话。'),
+          L('注意：只给你信任的会话；优先用 SSH 密钥，不要粘贴云账号密码。装完以后可以撤掉临时权限。'),
         ]],
-        ['第 1 步：域名和 DNS（有权限可以交给 AI）', [
-          'AI 不能凭空登录 DNSPod；如果你把 DNSPod / Cloudflare 的 DNS API 权限交给它，它可以代你创建记录；没有权限就按下面自己加。',
-          '你也可以先让 AI 建议两个子域名（例如 frp.example.com 和 remote.example.com），再按它给的记录去加。',
-          '1. 登录 DNSPod 或腾讯云「DNS 解析 DNSPod」，点开域名，进入「记录管理」。',
-          '2. 点「添加记录」，第一条：主机记录 frp；类型 A；线路 默认；记录值 服务器公网 IP；TTL 600；权重和优先级留空；保存。',
-          '3. 再点「添加记录」，第二条：主机记录 remote；类型 A；线路 默认；记录值同一个服务器 IP；TTL 600；权重和优先级留空；保存。',
-          '4. 主机记录只填 frp / remote，不要填完整域名；不要动已有 @、www；已有同名记录就改，不要重复添加。',
-          '5. 等 1～10 分钟，自己先确认：nslookup frp.example.com 8.8.8.8 和 nslookup remote.example.com 8.8.8.8 都返回服务器 IP。',
-          '6. 确认后告诉当前会话「DNS 已加好」，再让它继续；它会在服务器上再查一次解析，避免证书申请失败。',
-          '如果域名走 Cloudflare/CDN，先把代理关掉（灰色云），让记录直接指向服务器。',
+        [L('第 1 步：域名和 DNS（有权限可以交给 AI）'), [
+          L('AI 不能凭空登录 DNSPod；如果你把 DNSPod / Cloudflare 的 DNS API 权限交给它，它可以代你创建记录；没有权限就按下面自己加。'),
+          L('你也可以先让 AI 建议两个子域名（例如 frp.example.com 和 remote.example.com），再按它给的记录去加。'),
+          L('1. 登录 DNSPod 或腾讯云「DNS 解析 DNSPod」，点开域名，进入「记录管理」。'),
+          L('2. 点「添加记录」，第一条：主机记录 frp；类型 A；线路 默认；记录值 服务器公网 IP；TTL 600；权重和优先级留空；保存。'),
+          L('3. 再点「添加记录」，第二条：主机记录 remote；类型 A；线路 默认；记录值同一个服务器 IP；TTL 600；权重和优先级留空；保存。'),
+          L('4. 主机记录只填 frp / remote，不要填完整域名；不要动已有 @、www；已有同名记录就改，不要重复添加。'),
+          L('5. 等 1～10 分钟，自己先确认：nslookup frp.example.com 8.8.8.8 和 nslookup remote.example.com 8.8.8.8 都返回服务器 IP。'),
+          L('6. 确认后告诉当前会话「DNS 已加好」，再让它继续；它会在服务器上再查一次解析，避免证书申请失败。'),
+          L('如果域名走 Cloudflare/CDN，先把代理关掉（灰色云），让记录直接指向服务器。'),
         ]],
-        ['第 2 步：确认当前会话能登录服务器', [
-          '如果当前会话已经能通过 SSH 登录服务器，这一步可以跳过：服务器 IP、系统版本、80/443 占用，让模型自己登录后检查，不用你重复填。',
-          '如果还没配 SSH，先按方法一第 3 步配一次；不要把 root 密码发给模型。',
-          '配好后，把登录命令（例如 ssh relay）告诉模型；如果模型已经有连接，直接说「已经能 SSH，请自己检查服务器」。',
-          '你仍然需要给它一个主域名；控制域名和公网域名可以让它按规则建议，但 DNS 记录要么它用 API 创建，要么给你精确值让你自己加。',
+        [L('第 2 步：确认当前会话能登录服务器'), [
+          L('如果当前会话已经能通过 SSH 登录服务器，这一步可以跳过：服务器 IP、系统版本、80/443 占用，让模型自己登录后检查，不用你重复填。'),
+          L('如果还没配 SSH，先按方法一第 3 步配一次；不要把 root 密码发给模型。'),
+          L('配好后，把登录命令（例如 ssh relay）告诉模型；如果模型已经有连接，直接说「已经能 SSH，请自己检查服务器」。'),
+          L('你仍然需要给它一个主域名；控制域名和公网域名可以让它按规则建议，但 DNS 记录要么它用 API 创建，要么给你精确值让你自己加。'),
         ]],
-        ['第 3 步：复制下面这段提示词', [
-          '把尖括号里的内容换成你的真实信息，然后发给当前 DSH 会话。',
-          '如果 SSH 还没配好，模型会先问你怎么登录；不要让它猜密码。',
+        [L('第 3 步：复制下面这段提示词'), [
+          L('把尖括号里的内容换成你的真实信息，然后发给当前 DSH 会话。'),
+          L('如果 SSH 还没配好，模型会先问你怎么登录；不要让它猜密码。'),
         ]],
-        ['第 4 步：模型做完后', [
-          '它会告诉你 frp token、执行过的命令和验证结果。',
-          '把 token 填回上面的「frp token」，公网域名和控制域名保持和提示词里一致，点「保存并开启」。',
-          '如果模型说 80/443 被占用、DNS 没生效或证书失败，先解决那一项，不要跳过。',
+        [L('第 4 步：模型做完后'), [
+          L('它会告诉你 frp token、执行过的命令和验证结果。'),
+          L('把 token 填回上面的「frp token」，公网域名和控制域名保持和提示词里一致，点「保存并开启」。'),
+          L('如果模型说 80/443 被占用、DNS 没生效或证书失败，先解决那一项，不要跳过。'),
         ]],
       ];
 
       var out = [h('div', { key: 'self-relay-guide-intro', style: Object.assign({}, styles.muted, { marginTop: 12 }) },
-        '按下面顺序做。第一次大约 10 分钟；命令和 relay-server/README.md 保持一致。')];
+        L('按下面顺序做。第一次大约 10 分钟；命令和 relay-server/README.md 保持一致。'))];
       for (var i = 0; i < sections.length; i += 1) {
         out.push(h('div', { key: 'self-relay-guide-' + i, style: Object.assign({}, styles.entryTitle, { marginTop: 12 }) }, sections[i][0]));
         for (var j = 0; j < sections[i][1].length; j += 1) {
@@ -6145,7 +6086,7 @@ window.__ModuleLoader__.load({
         }
       }
       out.push(h('div', { key: 'self-relay-ai-prompt-label', style: Object.assign({}, styles.muted, { marginTop: 12 }) },
-        '发给当前 DSH 会话的提示词（先替换尖括号内容）：'));
+        L('发给当前 DSH 会话的提示词（先替换尖括号内容）：')));
       out.push(h('textarea', {
         key: 'self-relay-ai-prompt',
         readOnly: true,
@@ -6158,7 +6099,7 @@ window.__ModuleLoader__.load({
         }),
       }));
       out.push(h('div', { key: 'self-relay-ai-copy', style: { marginTop: 8 } },
-        copyButton({ value: aiPrompt, label: '复制提示词', copied: copied, copy: copy }),
+        copyButton({ value: aiPrompt, label: L('复制提示词'), copied: copied, copy: copy }),
       ));
       return h('div', { key: 'self-relay-guide' }, out);
     }
@@ -6172,8 +6113,8 @@ window.__ModuleLoader__.load({
       else if (namedActive) quickStatus = '当前使用下面的固定地址，临时隧道没有启用。';
       else if (tunnel.up && quickEnabled) quickStatus = '已开启。上方「公网」即外部访问地址；首次开启约需 30 秒，域名生效后再扫码。';
       else if (quickEnabled) quickStatus = tunnel.error
-        ? '开着，但公网那边连不上。手机现在走这条路会打不开——下面那段就是它说的话。'
-        : '已开启，但还没拿到公网地址。';
+        ? L('开着，但公网那边连不上。手机现在走这条路会打不开——下面那段就是它说的话。')
+        : L('已开启，但还没拿到公网地址。');
       else quickStatus = '未开启。手机与电脑不在同一网络时无法连接；可改用 Tailscale 或下面的固定地址。';
 
       var retryIn = tunnel.nextRetryAt
@@ -6181,26 +6122,26 @@ window.__ModuleLoader__.load({
         : 0;
       var namedStatus;
       if (tunnel.phase === 'paused') namedStatus = tunnel.lastErrorKind === 'proxy'
-        ? '自动重试已暂停：代理/TUN 把 Cloudflare 边缘解析成了假地址。先关掉代理，再点「立即重试」。'
-        : '自动重试已暂停。检查下面的原因，改好后点「立即重试」。';
+        ? L('自动重试已暂停：代理/TUN 把 Cloudflare 边缘解析成了假地址。先关掉代理，再点「立即重试」。')
+        : L('自动重试已暂停。检查下面的原因，改好后点「立即重试」。');
       else if (tunnel.phase === 'restarting') namedStatus = tunnel.lastErrorKind === 'proxy'
-        ? '代理/TUN 正在拦截 Cloudflare 边缘；关掉代理后会自动重试。'
+        ? L('代理/TUN 正在拦截 Cloudflare 边缘；关掉代理后会自动重试。')
         : retryIn > 0
-        ? '隧道断了，正在恢复，约 ' + retryIn + ' 秒后重试。'
-        : '隧道断了，正在恢复。';
+        ? L('隧道断了，正在恢复，约 ') + retryIn + L(' 秒后重试。')
+        : L('隧道断了，正在恢复。');
       else if (tunnel.phase === 'failed') namedStatus = '固定隧道没有启动成功。下面这段是原因，改好后再点「保存并重启」。';
       else if (tunnel.phase === 'degraded') namedStatus = tunnel.lastErrorKind === 'dns' || tunnel.lastErrorKind === 'dns-local'
-        ? '隧道进程还活着，但这台电脑解析不了固定域名；手机走运营商 DNS 可能仍然能用。'
+        ? L('隧道进程还活着，但这台电脑解析不了固定域名；手机走运营商 DNS 可能仍然能用。')
         : tunnel.lastErrorKind === 'origin'
-          ? '隧道通了，但本机手机服务没应答；先检查 3090 端口和插件服务。'
+          ? L('隧道通了，但本机手机服务没应答；先检查 3090 端口和插件服务。')
           : tunnel.lastErrorKind === 'hostname'
-            ? '公网地址和 Cloudflare 的 Public Hostname 对不上，先检查域名。'
-            : '隧道还在，但公网探测失败；正在继续观察。';
+            ? L('公网地址和 Cloudflare 的 Public Hostname 对不上，先检查域名。')
+            : L('隧道还在，但公网探测失败；正在继续观察。');
       else if (working && namedActive) namedStatus = '正在连接 Cloudflare 固定隧道…';
       else if (namedActive && tunnel.up) namedStatus = '已连接。手机用上面的固定地址，DSH 重启后也不用重新扫码。';
       else if (namedActive) namedStatus = tunnel.error
-        ? '固定隧道开着，但公网那边连不上。下面那段是 cloudflared 的原话。'
-        : '固定隧道已开启，但还没连上 Cloudflare。';
+        ? L('固定隧道开着，但公网那边连不上。下面那段是 cloudflared 的原话。')
+        : L('固定隧道已开启，但还没连上 Cloudflare。');
       else namedStatus = '未启用。需要先在 Cloudflare 创建命名隧道，把 Public Hostname 指向本机端口。';
 
       var proxyMessage = '';
@@ -6215,10 +6156,10 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { key: 'tunnel', style: styles.block },
-        h('div', { style: styles.entryTitle }, '公网访问'),
-        h('div', { style: styles.muted }, '不想装 Tailscale 的话就打开这个：走 Cloudflare 的免费隧道，手机在外面用流量也能连进来。'),
+        h('div', { style: styles.entryTitle }, L('公网访问')),
+        h('div', { style: styles.muted }, L('不想装 Tailscale 的话就打开这个：走 Cloudflare 的免费隧道，手机在外面用流量也能连进来。')),
         proxyMessage ? h('div', { key: 'proxy-compat', style: Object.assign({}, styles.muted, { marginTop: 10 }) }, proxyMessage) : null,
-        h('div', { style: Object.assign({}, styles.entryTitle, { marginTop: 14 }) }, '临时地址（快速隧道）'),
+        h('div', { style: Object.assign({}, styles.entryTitle, { marginTop: 14 }) }, L('临时地址（快速隧道）')),
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -6226,16 +6167,16 @@ window.__ModuleLoader__.load({
             disabled: Boolean(busy || tunnel.starting || namedActive),
             onChange: function (e) { toggle(e.target.checked, { mode: 'quick' }); },
           }),
-          h('span', null, quickEnabled ? '已开启' : '开启'),
+          h('span', null, quickEnabled ? L('已开启') : L('开启')),
         ),
         h('div', { style: quickEnabled && tunnel.error ? styles.detail : styles.muted }, quickStatus),
         quickEnabled && tunnel.error ? h('div', { style: styles.error }, tunnel.error) : null,
-        quickEnabled ? h('div', { style: styles.muted }, '每次重启 DSH 后地址会变化，需重新扫码。') : null,
-        quickEnabled ? h('div', { style: styles.warn }, '开着的时候这个服务就挂在公网上了。密码仍然是唯一的门，别把地址或二维码发出去。') : null,
+        quickEnabled ? h('div', { style: styles.muted }, L('每次重启 DSH 后地址会变化，需重新扫码。')) : null,
+        quickEnabled ? h('div', { style: styles.warn }, L('开着的时候这个服务就挂在公网上了。密码仍然是唯一的门，别把地址或二维码发出去。')) : null,
 
         // 2026-11-27：共享中继的旧域名仍在服役，界面文案不能用新名字替换它。
-        h('div', { style: Object.assign({}, styles.entryTitle, { marginTop: 18 }) }, '共享固定地址'),
-        h('div', { style: styles.muted }, '在快速隧道前面套一层共享中转，得到一个固定的 <id>.dsh-mini-remote.com 地址。开箱即用；流量经过共享中转，不是端到端加密；首次开通需要邀请码。'),
+        h('div', { style: Object.assign({}, styles.entryTitle, { marginTop: 18 }) }, L('共享固定地址')),
+        h('div', { style: styles.muted }, L('在快速隧道前面套一层共享中转，得到一个固定的 <id>.dsh-mini-remote.com 地址。开箱即用；流量经过共享中转，不是端到端加密；首次开通需要邀请码。')),
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -6243,31 +6184,31 @@ window.__ModuleLoader__.load({
             disabled: Boolean(busy || namedActive || !quickEnabled),
             onChange: function (e) { aRelay.save(e.target.checked); },
           }),
-          h('span', null, aRelay && aRelay.enabled ? '已开启' : '开启'),
+          h('span', null, aRelay && aRelay.enabled ? L('已开启') : L('开启')),
         ),
         h('div', { style: styles.muted }, (function () {
-          if (!aRelay || !aRelay.enabled) return '未开启。先开启上面的快速隧道，再打开这一项。';
-          if (aRelay.state === 'active') return '已连接：' + (aRelay.publicUrl || '固定地址');
-          if (aRelay.state === 'paused') return '自动登记已暂停：' + (aRelay.error || '检查邀请码或 Worker。');
-          if (aRelay.state === 'degraded') return '中继暂时异常，正在重试：' + (aRelay.error || '');
-          return '正在等待快速隧道地址并登记…';
+          if (!aRelay || !aRelay.enabled) return L('未开启。先开启上面的快速隧道，再打开这一项。');
+          if (aRelay.state === 'active') return L('已连接：') + (aRelay.publicUrl || L('固定地址'));
+          if (aRelay.state === 'paused') return L('自动登记已暂停：') + (aRelay.error || L('检查邀请码或 Worker。'));
+          if (aRelay.state === 'degraded') return L('中继暂时异常，正在重试：') + (aRelay.error || '');
+          return L('正在等待快速隧道地址并登记…');
         })()),
         h('div', { style: { marginTop: 8 } },
           h('input', {
             type: 'text',
             value: aRelay.invite,
-            placeholder: aRelay.hasInviteCode ? '邀请码已保存；要换再填一次' : '首次开通的邀请码',
+            placeholder: aRelay.hasInviteCode ? L('邀请码已保存；要换再填一次') : L('首次开通的邀请码'),
             disabled: Boolean(aRelay.id),
             onChange: function (e) { aRelay.setInvite(e.target.value); },
             style: styles.input,
           }),
-          aRelay.id ? h('div', { style: styles.muted }, '已有身份；要换邀请码请先清空本地共享身份') : null,
+          aRelay.id ? h('div', { style: styles.muted }, L('已有身份；要换邀请码请先清空本地共享身份')) : null,
           !aRelay.id ? h('a', {
             href: 'https://relay.dsh-mini-remote.com/request',
             target: '_blank',
             rel: 'noopener noreferrer',
             style: styles.link,
-          }, '没有邀请码？去申请') : null,
+          }, L('没有邀请码？去申请')) : null,
         ),
         h('div', { style: { marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' } },
           !aRelay || !aRelay.enabled ? h('button', {
@@ -6275,28 +6216,28 @@ window.__ModuleLoader__.load({
             disabled: Boolean(busy || namedActive || !quickEnabled),
             style: styles.btn,
             onClick: function () { aRelay.save(true); },
-          }, '保存固定中继') : null,
+          }, L('保存固定中继')) : null,
           aRelay && aRelay.enabled ? h('button', {
             type: 'button',
             disabled: Boolean(busy),
             style: styles.btnDanger,
             onClick: aRelay.stop,
-          }, busy ? '停止中…' : '停止共享固定地址') : null,
+          }, busy ? L('停止中…') : L('停止共享固定地址')) : null,
           aRelay && (aRelay.id || aRelay.enabled || aRelay.hasInviteCode) ? h('button', {
             type: 'button',
             disabled: Boolean(busy),
             style: styles.btnDanger,
             onClick: aRelay.reset,
-          }, busy ? '清理中…' : '清空本地共享身份') : null,
+          }, busy ? L('清理中…') : L('清空本地共享身份')) : null,
         ),
-        aRelay && aRelay.enabled ? h('div', { style: styles.warn }, '共享中转会看到明文流量；它不是端到端加密。别把地址或二维码发出去。') : null,
+        aRelay && aRelay.enabled ? h('div', { style: styles.warn }, L('共享中转会看到明文流量；它不是端到端加密。别把地址或二维码发出去。')) : null,
 
-        h('div', { style: Object.assign({}, styles.entryTitle, { marginTop: 18 }) }, '固定地址（Cloudflare 命名隧道）'),
+        h('div', { style: Object.assign({}, styles.entryTitle, { marginTop: 18 }) }, L('固定地址（Cloudflare 命名隧道）')),
         h('div', { style: styles.muted },
           '在 Cloudflare Zero Trust 创建命名隧道，把 Public Hostname 指向 http://127.0.0.1:3090，再复制隧道 token 填到这里。地址固定，DSH 重启不用重新扫码。'),
-        field('公网地址', named.publicUrl, 'https://dsh.example.com', named.setPublicUrl, 'text', true),
-        field('隧道 token', named.token,
-          tunnel.hasToken ? '已经存过一份了，留空就不改动它' : '粘贴 cloudflared tunnel run --token 的值',
+        field(L('公网地址'), named.publicUrl, 'https://dsh.example.com', named.setPublicUrl, 'text', true),
+        field(L('隧道 token'), named.token,
+          tunnel.hasToken ? L('已经存过一份了，留空就不改动它') : L('粘贴 cloudflared tunnel run --token 的值'),
           named.setToken, 'password', true),
         h('div', { style: namedActive && tunnel.error ? styles.detail : styles.muted }, namedStatus),
         namedActive && tunnel.error ? h('div', { style: styles.error }, tunnel.error) : null,
@@ -6306,13 +6247,13 @@ window.__ModuleLoader__.load({
             disabled: working,
             style: styles.btnPrimary,
             onClick: named.save,
-          }, working ? '处理中…' : (namedActive ? '保存并重启' : '保存并开启')),
+          }, working ? L('处理中…') : (namedActive ? L('保存并重启') : L('保存并开启'))),
           h('button', {
             type: 'button',
             disabled: working || !namedActive,
             style: styles.btnDanger,
             onClick: named.stop,
-          }, '停止'),
+          }, L('停止')),
           (tunnel.phase === 'paused' || tunnel.phase === 'failed'
             || tunnel.phase === 'degraded' || tunnel.phase === 'restarting')
             ? h('button', {
@@ -6320,18 +6261,18 @@ window.__ModuleLoader__.load({
               disabled: Boolean(busy),
               style: styles.btn,
               onClick: named.retry,
-            }, '立即重试')
+            }, L('立即重试'))
             : null,
         ),
         namedActive ? h('div', { style: styles.warn },
-          '固定地址也经过 Cloudflare，Cloudflare 在边缘能看到明文；它不是端到端加密。别把地址或二维码发出去。') : null,
+          L('固定地址也经过 Cloudflare，Cloudflare 在边缘能看到明文；它不是端到端加密。别把地址或二维码发出去。')) : null,
         // 固定域名第一次配置比快速隧道多几步：域名、Zero Trust、隧道、路由。
         // 默认收起，配过的人不用再看；第一次配的人不用另开文档。
         named.guideOpen ? null : h('div', { style: Object.assign({}, styles.muted, { marginTop: 12 }) },
-          '第一次配置需要：一个 Cloudflare 域名、一条命名隧道、一个 Public Hostname。'),
+          L('第一次配置需要：一个 Cloudflare 域名、一条命名隧道、一个 Public Hostname。')),
         h('div', { style: { marginTop: 12 } },
           h('button', { type: 'button', style: styles.btn, onClick: named.toggleGuide },
-            named.guideOpen ? '收起配置指引' : '配置指引（Cloudflare 六步）'),
+            named.guideOpen ? L('收起配置指引') : L('配置指引（Cloudflare 六步）')),
         ),
         named.guideOpen ? namedTunnelGuide() : null,
       );
@@ -6346,46 +6287,46 @@ window.__ModuleLoader__.load({
      */
     function namedTunnelGuide() {
       var sections = [
-        ['一、准备域名', [
-          '在 Cloudflare Registrar 买一个域名，或把已有域名接入 Cloudflare；首页看到状态是 Active 才能继续。',
-          '域名只用来做固定地址，不需要建站、不需要邮箱；新域名最省事。',
-          '如果域名已有网站，不要为了试这个功能去迁整个域名的 NS，先确认现有记录能一起搬。',
+        [L('一、准备域名'), [
+          L('在 Cloudflare Registrar 买一个域名，或把已有域名接入 Cloudflare；首页看到状态是 Active 才能继续。'),
+          L('域名只用来做固定地址，不需要建站、不需要邮箱；新域名最省事。'),
+          L('如果域名已有网站，不要为了试这个功能去迁整个域名的 NS，先确认现有记录能一起搬。'),
         ]],
-        ['二、进 Zero Trust', [
-          '打开 https://one.dash.cloudflare.com/ 。',
-          '有的账号第一次进会要求起团队名，随便填一个英文名，计划选 Free；有的账号会直接进控制台，没看到这一步就跳过，不影响隧道。',
-          '团队名不是域名，也不影响隧道，只是 Cloudflare Access 的标识。',
+        [L('二、进 Zero Trust'), [
+          L('打开 https://one.dash.cloudflare.com/ 。'),
+          L('有的账号第一次进会要求起团队名，随便填一个英文名，计划选 Free；有的账号会直接进控制台，没看到这一步就跳过，不影响隧道。'),
+          L('团队名不是域名，也不影响隧道，只是 Cloudflare Access 的标识。'),
         ]],
-        ['三、创建命名隧道，复制 token', [
-          '左侧 Networks → Tunnels → Create a tunnel，选 Cloudflared，名字例如 dsh-everywhere。',
-          '保存后页面会给一条安装命令，里面有 --token eyJ...；只复制 token 这一串。',
-          '不要安装 Windows 服务，也不要手动运行那条命令——插件会自己启动 cloudflared。',
+        [L('三、创建命名隧道，复制 token'), [
+          L('左侧 Networks → Tunnels → Create a tunnel，选 Cloudflared，名字例如 dsh-everywhere。'),
+          L('保存后页面会给一条安装命令，里面有 --token eyJ...；只复制 token 这一串。'),
+          L('不要安装 Windows 服务，也不要手动运行那条命令——插件会自己启动 cloudflared。'),
         ]],
-        ['四、添加已发布应用（Public Hostname）', [
-          '点隧道名字进入详情，点 Add route / 添加路由，选「已发布应用」。',
-          '子域填 dsh；域名选你的域名，例如 example.com；路径留空。',
+        [L('四、添加已发布应用（Public Hostname）'), [
+          L('点隧道名字进入详情，点 Add route / 添加路由，选「已发布应用」。'),
+          L('子域填 dsh；域名选你的域名，例如 example.com；路径留空。'),
           '服务类型选 HTTP，服务 URL 填 http://127.0.0.1:3090；端口要和插件实际监听的一致。',
-          '保存后完整主机名是 dsh.example.com，路由会从「无路由」变成 1，Cloudflare 自动创建 CNAME。',
+          L('保存后完整主机名是 dsh.example.com，路由会从「无路由」变成 1，Cloudflare 自动创建 CNAME。'),
         ]],
-        ['五、回插件填写并开启', [
-          '公网地址填 https://dsh.example.com，不要带路径，也不要少 https://。',
-          '隧道 token 粘贴 --token 后面那一串；保存并开启。',
-          '状态变成「已连接」后，手机连接里会出现「公网（固定）」。',
+        [L('五、回插件填写并开启'), [
+          L('公网地址填 https://dsh.example.com，不要带路径，也不要少 https://。'),
+          L('隧道 token 粘贴 --token 后面那一串；保存并开启。'),
+          L('状态变成「已连接」后，手机连接里会出现「公网（固定）」。'),
         ]],
-        ['六、验证', [
-          '在电脑上执行 nslookup dsh.example.com 8.8.8.8，能返回 Cloudflare 地址就对了。',
-          '再执行 curl.exe -I https://dsh.example.com，能返回 HTTP 状态码就说明公网入口通了。',
-          '手机用流量打开二维码；如果本机提示解析不了域名，多半是本地 DNS 缓存，手机走运营商 DNS 通常没问题。',
+        [L('六、验证'), [
+          L('在电脑上执行 nslookup dsh.example.com 8.8.8.8，能返回 Cloudflare 地址就对了。'),
+          L('再执行 curl.exe -I https://dsh.example.com，能返回 HTTP 状态码就说明公网入口通了。'),
+          L('手机用流量打开二维码；如果本机提示解析不了域名，多半是本地 DNS 缓存，手机走运营商 DNS 通常没问题。'),
         ]],
-        ['七、注意', [
-          'token 是密码，不要截图或发人；泄露后在 Cloudflare 里轮换。',
-          'Cloudflare 在边缘能看到明文，不是端到端加密。',
-          '这条路解决地址固定，不解决国内速度；国内日常仍建议用自建 frp。',
-          '404 多半是公网地址和 Public Hostname 不一致；502 多半是本机端口没开或填错。',
+        [L('七、注意'), [
+          L('token 是密码，不要截图或发人；泄露后在 Cloudflare 里轮换。'),
+          L('Cloudflare 在边缘能看到明文，不是端到端加密。'),
+          L('这条路解决地址固定，不解决国内速度；国内日常仍建议用自建 frp。'),
+          L('404 多半是公网地址和 Public Hostname 不一致；502 多半是本机端口没开或填错。'),
         ]],
       ];
       var out = [h('div', { key: 'named-guide-intro', style: Object.assign({}, styles.muted, { marginTop: 12 }) },
-        '按下面顺序做，第一次大约 10 分钟；域名和端口换成你自己的。')];
+        L('按下面顺序做，第一次大约 10 分钟；域名和端口换成你自己的。'))];
       for (var i = 0; i < sections.length; i += 1) {
         out.push(h('div', { key: 'named-guide-' + i, style: Object.assign({}, styles.entryTitle, { marginTop: 12 }) }, sections[i][0]));
         for (var j = 0; j < sections[i][1].length; j += 1) {
@@ -6407,8 +6348,8 @@ window.__ModuleLoader__.load({
       var shown = pwd.showPwd ? token : token.replace(/./g, '•');
       var pending = typeof info.pendingToken === 'string' ? info.pendingToken : '';
       return h('div', { key: 'password', style: styles.block },
-        h('div', { style: styles.entryTitle }, ct('pwdTitle', '密码')),
-        h('div', { style: styles.muted }, ct('pwdDesc', '当前连接密码，扫码时自动携带；也可在此查看或更换。')),
+        h('div', { style: styles.entryTitle }, ct('pwdTitle', L('密码'))),
+        h('div', { style: styles.muted }, ct('pwdDesc', L('当前连接密码，扫码时自动携带；也可在此查看或更换。'))),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
           h('input', {
             readOnly: true,
@@ -6422,20 +6363,20 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick: function () { pwd.setShowPwd(!pwd.showPwd); },
             style: styles.btn,
-          }, pwd.showPwd ? ct('hide', '藏起来') : ct('show', '显示')),
-          copyButton({ value: token, label: ct('copyPwd', '复制密码'), copied: copied, copy: copy }),
+          }, pwd.showPwd ? ct('hide', L('藏起来')) : ct('show', L('显示'))),
+          copyButton({ value: token, label: ct('copyPwd', L('复制密码')), copied: copied, copy: copy }),
         ),
         // 服务端刚存下、但还没重启，所以还没生效的那个。**必须和上面显示的那个分开说**：
         // 上面那串是此刻真正在用的，重启前手机上认的还是它。
         pending ? h('div', { style: styles.warn },
-          '新密码已经存好了，但要重启一次 DSH 才会生效。在那之前手机上用的还是上面这个旧的；'
-          + '重启之后，手机上要重新扫一次码。') : null,
-        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, ct('pwdChangeHint', '换一个自己记得住的（至少 12 位）：')),
+          L('新密码已经存好了，但要重启一次 DSH 才会生效。在那之前手机上用的还是上面这个旧的；')
+          + L('重启之后，手机上要重新扫一次码。')) : null,
+        h('div', { style: Object.assign({}, styles.muted, { marginTop: 14 }) }, ct('pwdChangeHint', L('换一个自己记得住的（至少 12 位）：'))),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
           h('input', {
             type: 'text',
             value: pwd.draft,
-            placeholder: ct('pwdPlaceholder', '想一个自己记得住的'),
+            placeholder: ct('pwdPlaceholder', L('想一个自己记得住的')),
             spellCheck: false,
             onChange: function (e) { pwd.setDraft(e.target.value); },
             style: Object.assign({}, styles.monoInput, { flex: '1 1 240px', width: 'auto' }),
@@ -6445,7 +6386,7 @@ window.__ModuleLoader__.load({
             disabled: Boolean(pwd.busy),
             onClick: pwd.savePassword,
             style: styles.btnPrimary,
-          }, pwd.busy ? ct('saving', '保存中…') : ct('save', '保存')),
+          }, pwd.busy ? ct('saving', L('保存中…')) : ct('save', L('保存'))),
         ),
         pwd.pwdError ? h('div', { style: styles.error }, pwd.pwdError) : null,
       );
@@ -6454,13 +6395,13 @@ window.__ModuleLoader__.load({
     function entryBlock(entry, index, copied, copy) {
       var url = typeof entry.url === 'string' ? entry.url : '';
       return h('div', { key: entry.kind || String(index), style: styles.block },
-        h('div', { style: styles.entryTitleSub }, ht(entry.label || entry.kind || '手机')),
+        h('div', { style: styles.entryTitleSub }, ht(entry.label || entry.kind || L('手机'))),
         entry.hint ? h('div', { style: styles.muted }, ht(entry.hint)) : null,
         h('div', { style: styles.entryRow },
           // host 侧二维码画不出来时给的是 null，退化成只显示链接。
           entry.qr
-            ? h('img', { src: entry.qr, alt: '手机遥控二维码', style: styles.qr })
-            : h('div', { style: styles.qrFallback }, ct('qrFallback', '二维码没画出来，用右边的链接也能进。')),
+            ? h('img', { src: entry.qr, alt: L('手机遥控二维码'), style: styles.qr })
+            : h('div', { style: styles.qrFallback }, ct('qrFallback', L('二维码没画出来，用右边的链接也能进。'))),
           h('div', { style: styles.urlCol },
             h('input', {
               readOnly: true,
@@ -6472,16 +6413,16 @@ window.__ModuleLoader__.load({
               onFocus: function (e) { try { e.target.select(); } catch (err) { /* 忽略 */ } },
               style: Object.assign({}, styles.monoInput, { flex: '1 1 180px', width: 'auto', minWidth: 180 }),
             }),
-            copyButton({ value: url, label: ct('copyAddr', '复制地址'), copied: copied, copy: copy }),
+            copyButton({ value: url, label: ct('copyAddr', L('复制地址')), copied: copied, copy: copy }),
           ),
         ),
       );
     }
 
     function remoteProblemPanel(id, name, problem) {
-      // 第一行永远是"哪一台"：连着几台电脑时，只说"连不上"用户不知道该去看哪一台。
+      // 第一行永远是"哪一台"：连着几台电脑时，只说L("连不上")用户不知道该去看哪一台。
       return h('div', { style: styles.panelMsg },
-        h('div', { style: styles.title }, ct('remoteConnectErr', '连不上「{name}」', { name: name || ct('remoteOtherPc', '那台电脑') })),
+        h('div', { style: styles.title }, ct('remoteConnectErr', L('连不上「{name}」'), { name: name || ct('remoteOtherPc', L('那台电脑')) })),
         problem.revoked ? h('div', null, REMOTE_REVOKED_ROW + '。') : null,
         h('div', { style: Object.assign({}, styles.muted, styles.say) }, problem.text),
         h('div', { style: { marginTop: 18 } },
@@ -6489,7 +6430,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             onClick: function () { fetchRemoteTicket(id, name); },
             style: styles.btn,
-          }, ct('retry', '再试一次')),
+          }, ct('retry', L('再试一次'))),
         ),
       );
     }
@@ -6503,10 +6444,10 @@ window.__ModuleLoader__.load({
      *     的就是它——一行一台，点一行就把那一台的界面显示在这一屏里。
      *   · **下面一层：选中那一台的「电脑端界面」**（另一个源，经它自己的镜像门嵌进来）。
      *
-     * ## 为什么不再显示"本机"了（用户拍板的一条产品修正）
+     * ## 为什么不再显示L("本机")了（用户拍板的一条产品修正）
      *
      * 原来点开显示的是**本机**的电脑端界面——那是跨机还没做出来时的中间验证（脚手架）：
-     * 用它证明"取票 → 嵌框 → 过门"这一套真的能通。跨机做通之后它就没意义了，
+     * 用它证明L("取票 → 嵌框 → 过门")这一套真的能通。跨机做通之后它就没意义了，
      * 用户的原话是：「远程窗口我们为什么要设置为显示当前电脑的dsh页面，这没有意义啊」
      * ——**人就坐在这台电脑前面，为什么还要在这块面板里再看一遍自己的界面。**
      *
@@ -6525,15 +6466,15 @@ window.__ModuleLoader__.load({
      * 而票自己**只授权那一次**；地址里留着的那张票之后只用来回答「这一页是我嵌出来的吗」
      * ——桌面端是**跨站**嵌进来的，只能靠票来定「许不许被嵌」。**令牌全程没进过浏览器。**
      *
-     * **票在"开这一台"那一刻换一次，之后不动**（2026-10-17 改）：名单上点一台、设置页点
+     * **票在L("开这一台")那一刻换一次，之后不动**（2026-10-17 改）：名单上点一台、设置页点
      * 「重连」、那一屏的「再试一次」——三个入口各换一次（都在 `fetchRemoteTicket` 里）。
      * **面板自己不会再去换第二张**：那一枚窗口会话 cookie 没有时间限制，按票的寿命定期
-     * 重取只会把**框整个重载一遍**（来龙去脉写在下面那个"原来有个 effect"那一段里）。
+     * 重取只会把**框整个重载一遍**（来龙去脉写在下面那个L("原来有个 effect")那一段里）。
      */
     /**
      * 面板里那一份「其他电脑」名单（2026-10-17）：侧栏那枚图标点开之后看到的**第一屏**。
      *
-     * 它是 `MiniRemotePanel` 里那一段的"画法"，不是另一个组件：hook 全排在面板那一头
+     * 它是 `MiniRemotePanel` 里那一段的L("画法")，不是另一个组件：hook 全排在面板那一头
      * （见那里的注释），这里只管把已经读到的三样东西画出来。
      *
      * ## 三种结局，一个转不完的圈都没有
@@ -6542,7 +6483,7 @@ window.__ModuleLoader__.load({
      *   · 读到了、一台也没有 → 「还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。」；
      *   · 读不到 → 照登原因（和设置页那一块同一条口径：404/405 = 宿主是旧版，下一步重启 DSH）。
      *
-     * "读不到"和"一台都没有"是两件事，**绝不能说成同一句**：把读失败说成"还没连过"，
+     * L("读不到")和L("一台都没有")是两件事，**绝不能说成同一句**：把读失败说成L("还没连过")，
      * 用户会去重配一台其实早就配好的电脑。
      */
     function remoteListScreen(list, error, again) {
@@ -6552,10 +6493,10 @@ window.__ModuleLoader__.load({
           h('div', { style: { marginTop: 18 } }, again),
         );
       }
-      if (list === null) return h('div', { style: styles.panelMsg }, ct('remoteLoading', '正在读取「其他电脑」名单…'));
+      if (list === null) return h('div', { style: styles.panelMsg }, ct('remoteLoading', L('正在读取「其他电脑」名单…')));
       if (!list.length) {
         return h('div', { style: styles.panelMsg },
-          h('div', null, ct('remoteEmpty', '还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。')),
+          h('div', null, ct('remoteEmpty', L('还没连过别的电脑。去『设置 → 遥控设置 → 其他电脑』里加一台。'))),
           h('div', { style: { marginTop: 18 } }, again),
         );
       }
@@ -6569,17 +6510,17 @@ window.__ModuleLoader__.load({
           onClick: function () { openRemoteScreen(one); },
         },
           h('div', { style: styles.deviceMain },
-            h('div', { style: styles.deviceName }, one.name ? one.name : ct('remoteUnnamed', '（这台电脑没有名字）')),
+            h('div', { style: styles.deviceName }, one.name ? one.name : ct('remoteUnnamed', L('（这台电脑没有名字）'))),
             h('div', { style: styles.remoteUrl }, one.baseUrl || ''),
-            h('div', { style: styles.muted }, lastOk ? ct('remoteLastOk', '最近成功 {time}', { time: lastOk }) : ct('remoteLastOkNone', '最近成功 还没有记录')),
+            h('div', { style: styles.muted }, lastOk ? ct('remoteLastOk', L('最近成功 {time}'), { time: lastOk }) : ct('remoteLastOkNone', L('最近成功 还没有记录'))),
           ),
-          working ? h('div', { style: styles.muted }, ct('remoteTicketing', '取票中…')) : null,
+          working ? h('div', { style: styles.muted }, ct('remoteTicketing', L('取票中…'))) : null,
         );
       });
 
       return h('div', { style: styles.listWrap },
-        h('div', { style: styles.listHead }, ct('remoteHead', '其他电脑')),
-        h('div', { style: styles.muted }, ct('remoteSub', '点一台，就把它的界面显示在这儿。')),
+        h('div', { style: styles.listHead }, ct('remoteHead', L('其他电脑'))),
+        h('div', { style: styles.muted }, ct('remoteSub', L('点一台，就把它的界面显示在这儿。'))),
         h('div', null, rows),
         h('div', { style: { marginTop: 12 } }, again),
       );
@@ -6676,7 +6617,7 @@ window.__ModuleLoader__.load({
        * ——两个组件在不同的槽里，互相看不见（和上面那份跨机状态同一个理由）。
        *
        * 为什么挂在 `[tries]` 上：这一屏可能一直挂在后台（面板没被卸载），而用户是在设置页里
-       * 把电脑加进去的。给一个明确的"再看一眼"的入口（那枚「重新读一遍」），比指望外壳
+       * 把电脑加进去的。给一个明确的L("再看一眼")的入口（那枚「重新读一遍」），比指望外壳
        * 什么时候重挂一遍可靠。
        */
       useEffect(function () {
@@ -6696,12 +6637,12 @@ window.__ModuleLoader__.load({
             // 宿主那一半是旧版（接口都不在）时，服务端回的是给程序看的 `not found`：
             // 原样摆出来用户读不懂，而下一步只有一句话——重启。和设置页那一块说法一致。
             setListError(r.status === 404 || r.status === 405
-              ? '读「其他电脑」名单失败：这台电脑上的服务没有这个接口（HTTP ' + r.status + '）。重启一次 DSH 再试。'
-              : ((b && b.error) || ('读「其他电脑」名单失败：服务返回了 HTTP ' + r.status + '。')));
+              ? L('读「其他电脑」名单失败：这台电脑上的服务没有这个接口（HTTP ') + r.status + L('）。重启一次 DSH 再试。')
+              : ((b && b.error) || (L('读「其他电脑」名单失败：服务返回了 HTTP ') + r.status + '。')));
           })
           .catch(function (err) {
             if (!alive) return;
-            setListError('读「其他电脑」名单失败：' + ((err && err.message) || String(err)));
+            setListError(L('读「其他电脑」名单失败：') + ((err && err.message) || String(err)));
           });
         return function () { alive = false; };
       }, [tries]);
@@ -6720,10 +6661,10 @@ window.__ModuleLoader__.load({
         type: 'button',
         onClick: function () { setTries(function (n) { return n + 1; }); },
         style: styles.btn,
-      }, '重新读一遍');
+      }, L('重新读一遍'));
 
       // 换一台 / 退回名单 / 重新进来：顶上那条回到收起状态。
-      // 不重置的话，下次点开是展开的——而"展开"本该只由鼠标碰顶那一下产生。
+      // 不重置的话，下次点开是展开的——而L("展开")本该只由鼠标碰顶那一下产生。
       //
       // **只在真的展开着时才写**：本来就收起的时候这一下是空操作，别拿它去换一次重渲染
       // （替身 React 里 setState 不做同值跳过，真机上也只是白白多画一帧）。
@@ -6781,23 +6722,23 @@ window.__ModuleLoader__.load({
        * 正在换票、对方撤销了、框一直没起来——那几屏本来就是空白，横条上挂着唯一的出路
        * （「← 返回列表」和「再试一次」），**藏起来等于把人关在里面**。所以那几种一律常驻。
        *
-       * 没有悬停能力的设备（触摸屏）也一律常驻：触摸没有"碰一下顶"这回事，
+       * 没有悬停能力的设备（触摸屏）也一律常驻：触摸没有L("碰一下顶")这回事，
        * 藏了就是摸不到（和 `lib/page.html` 那条镜像顶栏同一条口径）。
        *
        * ## 感应带那 16px 不能省
        *
        * 鼠标一进到框里那份文档，事件就进了那份文档，外层一个都收不到——不盖一条的话，
-       * 最上面就没有任何东西能"碰到"。它透明、只 16px，压在框顶上那道空白上。
+       * 最上面就没有任何东西能L("碰到")。它透明、只 16px，压在框顶上那道空白上。
        * 收起时横条的**位置跟着让出来**（`max-height: 0`），框自己长上来填满，不跳。
        *
        * 顶上那枚「再试一次」**永远在**：它兜的是这一屏最没法自己判的两种情形
        * ——对面回的是一张错误页，或者文档到了里面却是空的。跨源的框读不到里面
-       * （量过的事实：`contentDocument` 是 null），"里面是不是坏的"我们**看不见，也不猜**；
+       * （量过的事实：`contentDocument` 是 null），L("里面是不是坏的")我们**看不见，也不猜**；
        * 能保证的是：**不管框里是什么，用户手上永远有一条出去的路**。
        *
        * @param {string} name 那台电脑叫什么
        * @param {*} inner 横条下面那一块（框 / 一句人话 / 「正在换票」）
-       * @param {boolean} canAutoHide 横条允许自动收起吗——**只有"框已经显示出来"时传 true**
+       * @param {boolean} canAutoHide 横条允许自动收起吗——**只有L("框已经显示出来")时传 true**
        */
       /**
        * 远程窗口里「挑目录 / 登记工作区」（2026-10-19 加）——四个动作。
@@ -6858,7 +6799,7 @@ window.__ModuleLoader__.load({
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
             if (!b || b.ok !== true) {
               setBrowseBusy(false);
-              setBrowseErr((b && b.error) || ('登记失败：服务返回了 HTTP ' + r.status + '。'));
+              setBrowseErr((b && b.error) || (L('登记失败：服务返回了 HTTP ') + r.status + '。'));
               return undefined;
             }
             // 登记成功：收起弹层、清掉缓存，让对面那台下次进来看到新工作区。
@@ -6871,7 +6812,7 @@ window.__ModuleLoader__.load({
           })
           .catch(function (err) {
             setBrowseBusy(false);
-            setBrowseErr('登记失败：' + ((err && err.message) || String(err)));
+            setBrowseErr(L('登记失败：') + ((err && err.message) || String(err)));
           });
       }
 
@@ -6887,7 +6828,7 @@ window.__ModuleLoader__.load({
             var b = (r.body && typeof r.body === 'object') ? r.body : null;
             if (!b || b.ok !== true) {
               setBrowseBusy(false);
-              setBrowseErr((b && b.error) || ('建文件夹失败：服务返回了 HTTP ' + r.status + '。'));
+              setBrowseErr((b && b.error) || (L('建文件夹失败：服务返回了 HTTP ') + r.status + '。'));
               return undefined;
             }
             setMkdirOpen(false);
@@ -6898,7 +6839,7 @@ window.__ModuleLoader__.load({
           })
           .catch(function (err) {
             setBrowseBusy(false);
-            setBrowseErr('建文件夹失败：' + ((err && err.message) || String(err)));
+            setBrowseErr(L('建文件夹失败：') + ((err && err.message) || String(err)));
           });
       }
 
@@ -6931,15 +6872,15 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 onClick: function () { leaveRemoteScreen(); },
                 style: styles.btn,
-              }, '← 返回列表'),
-              h('div', { style: styles.screenName }, name ? name : '另一台电脑'),
+              }, L('← 返回列表')),
+              h('div', { style: styles.screenName }, name ? name : L('另一台电脑')),
               // 「新建工作区」（2026-10-19 加）：对面官方界面里那个按钮会**在对面屏幕上**
               // 弹系统对话框，这边点不到。这一枚走我们自己的路：列对面对面的目录、让对面登记。
               h('button', {
                 type: 'button',
                 onClick: function () { openRemoteBrowse(); },
                 style: Object.assign({}, styles.btn, { flex: 'none' }),
-              }, '新建工作区'),
+              }, L('新建工作区')),
               h('button', {
                 type: 'button',
                 disabled: Boolean(remoteBusyId),
@@ -6951,7 +6892,7 @@ window.__ModuleLoader__.load({
                 },
                 // 靠右（marginLeft auto）：台名那一格会被挤扁，这一枚不许跟着一起被挤掉。
                 style: Object.assign({}, styles.btn, { marginLeft: 'auto', flex: 'none' }),
-              }, '再试一次'),
+              }, L('再试一次')),
             ),
           ),
           inner,
@@ -6960,16 +6901,16 @@ window.__ModuleLoader__.load({
             var rows = [];
             if (browseErr) rows.push(h('div', { key: 'err', style: styles.browseErr }, browseErr));
             if (browseBusy) {
-              rows.push(h('div', { key: 'busy', style: styles.browseNote }, '正在读取…'));
+              rows.push(h('div', { key: 'busy', style: styles.browseNote }, L('正在读取…')));
             } else if (!browseAt) {
               if (!browseRoots) {
-                rows.push(h('div', { key: 'none', style: styles.browseNote }, '正在读取常用位置…'));
+                rows.push(h('div', { key: 'none', style: styles.browseNote }, L('正在读取常用位置…')));
               } else {
                 rows.push(h('div', { key: 'note', style: styles.browseNote },
-                  '挑一个文件夹，登记成那台电脑的工作区。'));
-                var pairs = [['主目录', browseRoots.home]]
-                  .concat((browseRoots.recent || []).map(function (p) { return ['最近用过', p]; }))
-                  .concat((browseRoots.drives || []).map(function (p) { return ['磁盘', p]; }));
+                  L('挑一个文件夹，登记成那台电脑的工作区。')));
+                var pairs = [[L('主目录'), browseRoots.home]]
+                  .concat((browseRoots.recent || []).map(function (p) { return [L('最近用过'), p]; }))
+                  .concat((browseRoots.drives || []).map(function (p) { return [L('磁盘'), p]; }));
                 pairs.forEach(function (pair, i) {
                   if (!pair[1]) return;
                   rows.push(h('button', {
@@ -6980,7 +6921,7 @@ window.__ModuleLoader__.load({
                 });
               }
             } else if (!browseData) {
-              rows.push(h('div', { key: 'none', style: styles.browseNote }, '正在读取…'));
+              rows.push(h('div', { key: 'none', style: styles.browseNote }, L('正在读取…')));
             } else {
               var chain = browseData.ancestors || [];
               var up = chain.length > 1 ? chain[chain.length - 2].path : '';
@@ -6988,18 +6929,18 @@ window.__ModuleLoader__.load({
                 key: 'up', type: 'button',
                 onClick: function () { remoteBrowseTo(up); },
                 style: styles.browseRow,
-              }, '← 上一级'));
+              }, L('← 上一级')));
               rows.push(h('button', {
                 key: 'mkdir', type: 'button',
                 onClick: function () { setMkdirOpen(true); setMkdirName(''); },
                 style: styles.browseRow,
-              }, '＋ 新建文件夹'));
+              }, L('＋ 新建文件夹')));
               if (mkdirOpen) {
                 rows.push(h('div', { key: 'mkdirRow', style: styles.browseMkdirRow },
                   h('input', {
                     type: 'text',
                     value: mkdirName,
-                    placeholder: '新文件夹的名字',
+                    placeholder: L('新文件夹的名字'),
                     autoComplete: 'off',
                     onChange: function (e) { setMkdirName(e && e.target ? e.target.value : ''); },
                     style: styles.browseInput,
@@ -7009,19 +6950,19 @@ window.__ModuleLoader__.load({
                     disabled: browseBusy || !String(mkdirName || '').trim(),
                     onClick: remoteBrowseMkdir,
                     style: styles.btn,
-                  }, '建'),
+                  }, L('建')),
                   h('button', {
                     type: 'button',
                     onClick: function () { setMkdirOpen(false); setMkdirName(''); },
                     style: styles.btn,
-                  }, '取消'),
+                  }, L('取消')),
                 ));
               }
               rows.push(h('button', {
                 key: 'pick', type: 'button',
                 onClick: remoteBrowsePick,
                 style: Object.assign({}, styles.browseRow, { fontWeight: '600' }),
-              }, '就选这个目录'));
+              }, L('就选这个目录')));
               var dirs = browseData.dirs || [];
               dirs.forEach(function (d, i) {
                 rows.push(h('button', {
@@ -7031,18 +6972,18 @@ window.__ModuleLoader__.load({
                 }, d.name));
               });
               if (!dirs.length) {
-                rows.push(h('div', { key: 'empty', style: styles.browseNote }, '这个目录下面没有子目录。'));
+                rows.push(h('div', { key: 'empty', style: styles.browseNote }, L('这个目录下面没有子目录。')));
               }
               if (browseData.truncated) {
                 rows.push(h('div', { key: 'cut', style: styles.browseNote },
-                  '只列了前 ' + dirs.length + ' 个，共 ' + browseData.total + ' 个。'));
+                  L('只列了前 ') + dirs.length + L(' 个，共 ') + browseData.total + L(' 个。')));
               }
             }
             return h('div', { key: 'browse', style: styles.browseOverlay },
               h('div', { style: styles.browseSheet },
                 h('div', { style: styles.browseHead },
-                  h('div', { style: styles.browseTitle }, browseAt ? browseAt : '挑一个文件夹'),
-                  h('button', { type: 'button', onClick: closeRemoteBrowse, style: styles.btn }, '关闭'),
+                  h('div', { style: styles.browseTitle }, browseAt ? browseAt : L('挑一个文件夹')),
+                  h('button', { type: 'button', onClick: closeRemoteBrowse, style: styles.btn }, L('关闭')),
                 ),
                 h('div', { style: styles.browseBody }, rows),
               ),
@@ -7133,7 +7074,7 @@ window.__ModuleLoader__.load({
           // 自动重取那一次要说清是"第一次没打开、正在再试一次"（见 REMOTE_AUTO_RETRY_TEXT）：
           // 换票那一刻那一块本来就是空的，不说话就等于无声地又转一圈。
           return remoteScreen(remoteName, h('div', { style: styles.panelMsg },
-            remoteAutoRetry ? REMOTE_AUTO_RETRY_TEXT : '正在向那台电脑换一张通行证…'));
+            remoteAutoRetry ? REMOTE_AUTO_RETRY_TEXT : L('正在向那台电脑换一张通行证…')));
         }
         if (problem) {
           return remoteScreen(remoteName, remoteProblemPanel(remoteId, remoteName, problem));
@@ -7143,7 +7084,7 @@ window.__ModuleLoader__.load({
         // 重载一遍"的来路，见上面那一段）：票在框第一次加载那一刻就兑成了窗口会话 cookie，
         // 那枚 cookie 没有时间限制。
         if (!remoteUrl) {
-          return remoteScreen(remoteName, h('div', { style: styles.panelMsg }, '正在向那台电脑换一张通行证…'));
+          return remoteScreen(remoteName, h('div', { style: styles.panelMsg }, L('正在向那台电脑换一张通行证…')));
         }
         // **不再把框换掉**（2026-10-20 改）：`stalled` 时只在框上面叠一条提示（见下面那段）。
         //
@@ -7156,8 +7097,8 @@ window.__ModuleLoader__.load({
         return remoteScreen(remoteName, h('div', { style: styles.frameBox },
           stalled
             ? h('div', { style: styles.frameNote },
-              '等了 ' + Math.round(REMOTE_FRAME_WAIT_MS / 1000) + ' 秒还没收到「加载完成」的信号。'
-              + '如果下面一直白着，点顶上横条里的「再试一次」；看着正常就忽略这条。')
+              L('等了 ') + Math.round(REMOTE_FRAME_WAIT_MS / 1000) + L(' 秒还没收到「加载完成」的信号。')
+              + L('如果下面一直白着，点顶上横条里的「再试一次」；看着正常就忽略这条。'))
             : null,
           // 重试那一次的说明条（见 REMOTE_AUTO_RETRY_TEXT）：框上面先顶一条，框照旧铺满下面。
           // 框 load 回来那一下它就收掉（见 onLoad）。
@@ -7165,7 +7106,7 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.frameWrap },
             h('iframe', {
               src: remoteUrl,
-              title: '另一台电脑的界面',
+              title: L('另一台电脑的界面'),
               // 框里是另一个源，里面一个字节都读不到（量过：跨源的 contentDocument 是 null）。
               // 所以"它回来了没有"只能靠这一下——但**502 和连不上也会照常 load**，
               // 所以它只用来取消下面那个兜底，不用来宣布成功。
@@ -7295,7 +7236,7 @@ window.__ModuleLoader__.load({
      * 全局面板」，也就是平时那一屏会话，不是别的东西。
      */
     function leaveRemotePanel() {
-      // 退出就把"另一台电脑"这一趟放下：下次点侧栏那一条，看到的是**名单**（这一屏的第一层）。
+      // 退出就把L("另一台电脑")这一趟放下：下次点侧栏那一条，看到的是**名单**（这一屏的第一层）。
       // 不放的话，隔了半天再点那一条会去开一台早就没在看的电脑。
       if (remoteTarget || remoteWin) {
         // 退出这一屏 = **彻底放下**（和「返回列表」不同：那一个只清一半、留着那一屏保活）。
@@ -7384,12 +7325,12 @@ window.__ModuleLoader__.load({
           scope.effect(function () {
             rememberPanel();
             return layout.panelInfo.subscribe(rememberPanel);
-          }, 'dsh-everywhere: 记住进入远程窗口之前的面板');
+          }, L('dsh-everywhere: 记住进入远程窗口之前的面板'));
           // 退出那一下：整条行的点击（文字、空白、键盘回车都算），只在已是当前面板时动手。
           scope.effect(function () {
             document.addEventListener('click', onDocumentClick, true);
             return function () { document.removeEventListener('click', onDocumentClick, true); };
-          }, 'dsh-everywhere: 再点一下那一条就退出远程窗口');
+          }, L('dsh-everywhere: 再点一下那一条就退出远程窗口'));
         });
       }
 
@@ -7413,7 +7354,7 @@ window.__ModuleLoader__.load({
             id: PANEL_ID,
             order: 20,
             // 传函数：外壳用 resolveSlotLabel 求值（字符串也支持），跟设置页那条保持一致。
-            label: () => ct('remoteWindowTitle', '远程窗口'),
+            label: () => ct('remoteWindowTitle', L('远程窗口')),
           },
           MiniRemoteIcon,
         );
@@ -7427,7 +7368,7 @@ window.__ModuleLoader__.load({
             id: 'mini-remote',
             order: 2,
             // 传函数：外壳用 resolveSlotLabel 求值（字符串也支持），函数是更稳的那个。
-            label: () => ct('settingsTitle', '遥控设置'),
+            label: () => ct('settingsTitle', L('遥控设置')),
           },
           MiniRemoteSettingsTab,
         );
