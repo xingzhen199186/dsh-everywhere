@@ -4504,7 +4504,7 @@ window.__ModuleLoader__.load({
 
       // 「进程比代码旧」——这一句不受展开/收起影响（见上面那段）。
       var alert = code.stale === true && code.message
-        ? h('div', { style: styles.warn }, code.message)
+        ? h('div', { style: styles.warn }, L(code.message))
         : null;
 
       // 最近出错的那一叠（自检里的 `errors`：**最新在前**，最多 20 条）。
@@ -5437,7 +5437,7 @@ window.__ModuleLoader__.load({
       return h('div', { key: 'manual-public', style: styles.block },
         h('div', { style: styles.entryTitle }, L('手动公网地址')),
         h('div', { style: styles.muted },
-          '如果你已经在插件外配好 Tailscale Funnel、反向代理或其他固定入口，把完整基础地址填在这里，例如 https://machine.tailnet.ts.net:8443。'
+          L('如果你已经在插件外配好 Tailscale Funnel、反向代理或其他固定入口，把完整基础地址填在这里，例如 https://machine.tailnet.ts.net:8443。')
           + L('插件只负责显示和生成二维码，不建立、不探测、也不修复这条链路。')),
         field(L('公网基础地址'), manual.url, 'https://machine.tailnet.ts.net:8443', manual.setUrl, 'text', true),
         h('div', { style: { marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' } },
@@ -6234,7 +6234,7 @@ window.__ModuleLoader__.load({
 
         h('div', { style: Object.assign({}, styles.entryTitle, { marginTop: 18 }) }, L('固定地址（Cloudflare 命名隧道）')),
         h('div', { style: styles.muted },
-          '在 Cloudflare Zero Trust 创建命名隧道，把 Public Hostname 指向 http://127.0.0.1:3090，再复制隧道 token 填到这里。地址固定，DSH 重启不用重新扫码。'),
+          L('在 Cloudflare Zero Trust 创建命名隧道，把 Public Hostname 指向 http://127.0.0.1:3090，再复制隧道 token 填到这里。地址固定，DSH 重启不用重新扫码。')),
         field(L('公网地址'), named.publicUrl, 'https://dsh.example.com', named.setPublicUrl, 'text', true),
         field(L('隧道 token'), named.token,
           tunnel.hasToken ? L('已经存过一份了，留空就不改动它') : L('粘贴 cloudflared tunnel run --token 的值'),
