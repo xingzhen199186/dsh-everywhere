@@ -1924,5 +1924,6 @@
  " 条，其中 ": " routes, of which ",
  " 条不在": " are not mounted",
  " · 最近出错 ": " · recent errors ",
- " 条": " items"
+ " 条": " items",
+ "插件版本 ": "Plugin version "
 }

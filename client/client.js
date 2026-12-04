@@ -3951,7 +3951,7 @@ window.__ModuleLoader__.load({
             }),
             h('input', {
               value: soul['to' + i] || '',
-              placeholder: '新前缀，例如 D:\\work',
+              placeholder: L('新前缀，例如 D:\\work'),
               onChange: function (e) { var part = {}; part['to' + i] = e.target.value; patch(part); },
               style: styles.input,
             }),
