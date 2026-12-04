@@ -27,27 +27,27 @@ final class AdbPairingNotify {
 
     private static void ensureChannel(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            android.util.Log.i("MiniBridge", "跳过建通道：系统太老");
+            android.util.Log.i("MiniBridge", UiText.t("跳过建通道：系统太老"));
             return;
         }
         NotificationManager manager =
                 (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) {
-            android.util.Log.w("MiniBridge", "拿不到通知管理器");
+            android.util.Log.w("MiniBridge", UiText.t("拿不到通知管理器"));
             return;
         }
         if (manager.getNotificationChannel(CHANNEL) != null) {
-            android.util.Log.i("MiniBridge", "通道已存在");
+            android.util.Log.i("MiniBridge", UiText.t("通道已存在"));
             return;
         }
         try {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL, "配对码输入", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("自连调试口时在这里填 6 位码，不用离开系统对话框");
+                    CHANNEL, UiText.t("配对码输入"), NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription(UiText.t("自连调试口时在这里填 6 位码，不用离开系统对话框"));
             manager.createNotificationChannel(channel);
-            android.util.Log.i("MiniBridge", "通道已建立");
+            android.util.Log.i("MiniBridge", UiText.t("通道已建立"));
         } catch (Exception err) {
-            android.util.Log.w("MiniBridge", "建通道失败：" + err);
+            android.util.Log.w("MiniBridge", UiText.t("建通道失败：") + err);
         }
     }
 
@@ -59,18 +59,18 @@ final class AdbPairingNotify {
                 context, 1, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
 
         android.app.RemoteInput remote = new android.app.RemoteInput.Builder(EXTRA_TEXT)
-                .setLabel("6 位配对码")
+                .setLabel(UiText.t("6 位配对码"))
                 .build();
         android.graphics.drawable.Icon icon = android.graphics.drawable.Icon.createWithResource(
                 context, android.R.drawable.stat_sys_data_bluetooth);
         Notification.Action action = new Notification.Action.Builder(
-                icon, "填写配对码", pending).addRemoteInput(remote).build();
+                icon, UiText.t("填写配对码"), pending).addRemoteInput(remote).build();
 
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(context, CHANNEL)
                 : new Notification.Builder(context);
-        builder.setContentTitle("填一下 6 位配对码")
-                .setContentText("展开通知，点「填写配对码」；不用关掉系统里的配对对话框")
+        builder.setContentTitle(UiText.t("填一下 6 位配对码"))
+                .setContentText(UiText.t("展开通知，点「填写配对码」；不用关掉系统里的配对对话框"))
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_PROGRESS)
@@ -93,7 +93,7 @@ final class AdbPairingNotify {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(context, CHANNEL)
                 : new Notification.Builder(context);
-        builder.setContentTitle("配对结果")
+        builder.setContentTitle(UiText.t("配对结果"))
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setAutoCancel(true);

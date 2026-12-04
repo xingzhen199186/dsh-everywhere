@@ -23,7 +23,7 @@ test('兜底那句话不吓人，也不假装成功', () => {
 
 test('对外文案里不许出现裸英文错误名', () => {
   // 允许出现在判定用的 contains 里，但不许拼进返回给用户的那句话。
-  const hints = [...source.matchAll(/return "([^"]+)";/g)].map((m) => m[1])
+  const hints = [...source.matchAll(/return (?:UiText\.t\()?"([^"]+)"(?:\))?;/g)].map((m) => m[1])
   assert.ok(hints.length >= 4, '应当有至少四条话术')
   for (const hint of hints) {
     assert.ok(!/econnrefused|certificate_unknown|tls/i.test(hint), `话术里混进了英文错误名：${hint}`)

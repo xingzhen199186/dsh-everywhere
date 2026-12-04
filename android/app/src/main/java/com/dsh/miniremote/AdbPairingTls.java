@@ -36,8 +36,8 @@ final class AdbPairingTls {
         String error = "";
 
         String describe() {
-            if (!ok) return "没连上：" + error;
-            return "TLS 已建立（" + protocol + " / " + cipher + "），对面证书：" + peer;
+            if (!ok) return UiText.t("没连上：") + error;
+            return UiText.t("TLS 已建立（") + protocol + " / " + cipher + UiText.t("），对面证书：") + peer;
         }
     }
 
@@ -45,7 +45,7 @@ final class AdbPairingTls {
         Result out = new Result();
         AdbKey.Keys keys = AdbKey.loadOrCreate(context);
         if (keys == null) {
-            out.error = "生成钥匙失败：" + AdbKey.lastError();
+            out.error = UiText.t("生成钥匙失败：") + AdbKey.lastError();
             return out;
         }
         SSLSocket socket = null;
@@ -78,11 +78,11 @@ final class AdbPairingTls {
             String raw = err.getMessage() == null ? err.getClass().getSimpleName() : err.getMessage();
             // 把技术错误翻译成一句能照着做的话（2026-11-15）。
             if (raw.contains("ECONNREFUSED")) {
-                out.error = "配对端口连不上——多半是那个「使用配对码配对设备」对话框已经关了或超时了，重新打开它再点";
+                out.error = UiText.t("配对端口连不上——多半是那个「使用配对码配对设备」对话框已经关了或超时了，重新打开它再点");
             } else if (raw.contains("timeout") || raw.contains("Timeout")) {
-                out.error = "等太久了：配对端口没回应，重新打开配对对话框再试";
+                out.error = UiText.t("等太久了：配对端口没回应，重新打开配对对话框再试");
             } else if (raw.contains("SSL") || raw.contains("certificate") || raw.contains("handshake")) {
-                out.error = "TLS 握手失败：" + raw;
+                out.error = UiText.t("TLS 握手失败：") + raw;
             } else {
                 out.error = raw;
             }

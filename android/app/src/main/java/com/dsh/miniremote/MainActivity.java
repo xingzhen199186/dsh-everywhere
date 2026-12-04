@@ -92,7 +92,7 @@ public final class MainActivity extends Activity {
         try {
             credentials = store.load();
         } catch (GeneralSecurityException | IOException e) {
-            showFatalMessage("本机配对凭据读取失败。请重新打开应用；若仍失败，请重新配对。");
+            showFatalMessage(UiText.t("本机配对凭据读取失败。请重新打开应用；若仍失败，请重新配对。"));
             return;
         }
         if (credentials == null) {
@@ -203,7 +203,7 @@ public final class MainActivity extends Activity {
                             credentials.deviceCredential(), payload);
                     injectShare(result.toString());
                 } catch (Exception err) {
-                    ShareSender.toast(MainActivity.this, "分享失败：" + err.getMessage());
+                    ShareSender.toast(MainActivity.this, UiText.t("分享失败：") + err.getMessage());
                 }
             }
         }, "mini-share").start();
@@ -242,21 +242,21 @@ public final class MainActivity extends Activity {
      * 中文时一个字不动，风险最小，也好回退。
      */
     private static final String[][] CONN_EN = {
-        {"连接", "Connection"},
-        {"展开", "Expand"},
-        {"收起", "Collapse"},
-        {"条已配置", " configured"},
-        {"· 使用中", " · in use"},
-        {"正在用", "In use"},
-        {"切换到这条", "Switch to this one"},
-        {"未配置 · 点进来填地址或扫码", "Not set up · tap to enter an address or scan"},
-        {"配置", "Set up"},
-        {"连不上？到电脑端把这条关一次、再打开试试。",
+        {UiText.t("连接"), "Connection"},
+        {UiText.t("展开"), "Expand"},
+        {UiText.t("收起"), "Collapse"},
+        {UiText.t("条已配置"), " configured"},
+        {UiText.t("· 使用中"), " · in use"},
+        {UiText.t("正在用"), "In use"},
+        {UiText.t("切换到这条"), "Switch to this one"},
+        {UiText.t("未配置 · 点进来填地址或扫码"), "Not set up · tap to enter an address or scan"},
+        {UiText.t("配置"), "Set up"},
+        {UiText.t("连不上？到电脑端把这条关一次、再打开试试。"),
          "Cannot connect? Turn this line off and on again on the computer."},
-        {"它坏了", "It is not responding"},
-        {"内置 Tailscale 没在跑", "Built-in Tailscale is not running"},
-        {"账号地址都配好", "Account and address are ready"},
-        {"启动激活内置 Tailscale", "Start and activate built-in Tailscale"},
+        {UiText.t("它坏了"), "It is not responding"},
+        {UiText.t("内置 Tailscale 没在跑"), "Built-in Tailscale is not running"},
+        {UiText.t("账号地址都配好"), "Account and address are ready"},
+        {UiText.t("启动激活内置 Tailscale"), "Start and activate built-in Tailscale"},
     };
 
     /** 英文时把注入脚本里的中文原句换掉；中文时原样返回。 */
@@ -353,11 +353,11 @@ public final class MainActivity extends Activity {
                   if (it.configured) {
                     hint = esc(it.url) + (it.current ? ' · 使用中' : '');
                     buttons = it.current
-                      ? '<button class="mini-ico" type="button" disabled title="正在用">' + ICON_CHECK + '</button>'
-                      : '<button class="mini-ico" type="button" data-use="' + esc(it.url) + '" title="切换到这条">' + ICON_SWITCH + '</button>';
+                      ? '<button class="mini-ico" type="button" disabled title=UiText.t("正在用")>' + ICON_CHECK + '</button>'
+                      : '<button class="mini-ico" type="button" data-use="' + esc(it.url) + '" title=UiText.t("切换到这条")>' + ICON_SWITCH + '</button>';
                   } else {
                     hint = '未配置 · 点进来填地址或扫码';
-                    buttons = '<button class="mini-ico" type="button" title="配置">'
+                    buttons = '<button class="mini-ico" type="button" title=UiText.t("配置")>'
                       + '<svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>';
                   }
                   html += row(it.label, hint, buttons, it.url, it.current, it.kind);
@@ -818,7 +818,7 @@ public final class MainActivity extends Activity {
             + "<div class=\"label\">手机终端</div>"
             + "<div id=\"miniTermuxState\" class=\"hint\">正在读状态…</div>"
             + "<div class=\"hint\" id=\"miniTermuxHow\" style=\"font-size:12px;margin-top:4px\">"
-            + "通过 F-Droid 或 GitHub Releases 安装 Termux，装好后回来点右边按钮授权。"
+            + UiText.t("通过 F-Droid 或 GitHub Releases 安装 Termux，装好后回来点右边按钮授权。")
             + "</div>"
             + "</div><div style=\"flex:0 0 auto\">"
             + "<button class=\"btn\" id=\"miniTermuxGo\" hidden>去授权</button></div>';"
@@ -1352,7 +1352,7 @@ public final class MainActivity extends Activity {
                             public void onReceiveValue(String value) {
                                 boolean ok = value != null && !"null".equals(value) && !"-1".equals(value);
                                 ShareSender.toast(MainActivity.this,
-                                        ok ? "已放入输入框" : "页面还没更新，请重启 DSH 后重试");
+                                        ok ? UiText.t("已放入输入框") : UiText.t("页面还没更新，请重启 DSH 后重试"));
                             }
                         });
             }
@@ -1374,15 +1374,15 @@ public final class MainActivity extends Activity {
         }
         prefs.edit().putBoolean("backgroundHintShown", true).apply();
         new AlertDialog.Builder(this)
-                .setTitle(AppLocale.t(this, "锁屏提醒需要一项系统设置", "Background permission needed for lock-screen alerts"))
+                .setTitle(AppLocale.t(this, UiText.t("锁屏提醒需要一项系统设置"), "Background permission needed for lock-screen alerts"))
                 .setMessage(AppLocale.t(this,
                         "国产手机默认会冻结后台应用，锁屏后就收不到审批提醒。\n\n"
-                                + "请在系统的「电池 → 应用启动管理」里把「DSH Everywhere」改成"
-                                + "允许后台活动；点「去设置」会打开本应用的详情页。",
+                                + UiText.t("请在系统的「电池 → 应用启动管理」里把「DSH Everywhere」改成")
+                                + UiText.t("允许后台活动；点「去设置」会打开本应用的详情页。"),
                         "Android OEMs often freeze background apps when locked, preventing approval alerts.\n\n"
                                 + "Allow background activity for DSH Everywhere under Battery / App launch settings. Tap Settings to open App Info."))
-                .setPositiveButton(AppLocale.t(this, "去设置", "Settings"), (dialog, which) -> openBatterySettings())
-                .setNegativeButton(AppLocale.t(this, "知道了", "Got it"), null)
+                .setPositiveButton(AppLocale.t(this, UiText.t("去设置"), "Settings"), (dialog, which) -> openBatterySettings())
+                .setNegativeButton(AppLocale.t(this, UiText.t("知道了"), "Got it"), null)
                 .show();
     }
 
@@ -1433,9 +1433,9 @@ public final class MainActivity extends Activity {
             final String text = pendingGuide;
             pendingGuide = null;
             new android.app.AlertDialog.Builder(this)
-                    .setTitle(AppLocale.t(this, "打开 App 被系统拦住了", "App launch blocked by system"))
+                    .setTitle(AppLocale.t(this, UiText.t("打开 App 被系统拦住了"), "App launch blocked by system"))
                     .setMessage(text)
-                    .setPositiveButton(AppLocale.t(this, "知道了", "OK"), null)
+                    .setPositiveButton(AppLocale.t(this, UiText.t("知道了"), "OK"), null)
                     .show();
         }
         // 回前台：前台轮询接手，长连接让位——两条同时跑只会重复提醒。
@@ -1604,20 +1604,20 @@ public final class MainActivity extends Activity {
                             // 401 说明"路通了、但凭据不认"——这跟网络不通是两回事，
                             // 让人去查网络只会白跑（2026-11-29 真机：三路全 401，却一句话都没说清）。
                             if (lastStatus[0] == 401 || lastStatus[0] == 403) {
-                                showPageMessage("这台手机的配对已失效",
+                                showPageMessage(UiText.t("这台手机的配对已失效"),
                                         AppLocale.pick("电脑回应「凭据不认」（HTTP " + lastStatus[0] + "）。",
                                         "The computer rejected the credential (HTTP " + lastStatus[0] + ").")
-                                                + "多半是插件改名/搬过配置，旧凭据没跟过来。"
-                                                + "请回电脑上刷新二维码，再在 App 的「连接 → 重新配对」里扫一次。",
+                                                + UiText.t("多半是插件改名/搬过配置，旧凭据没跟过来。")
+                                                + UiText.t("请回电脑上刷新二维码，再在 App 的「连接 → 重新配对」里扫一次。"),
                                         true);
                             } else {
-                                showPageMessage("暂时连不上电脑",
-                                        "内网、Tailscale 和固定地址都探测失败。请检查电脑端服务与手机网络，再点下面的「重新探测」。",
+                                showPageMessage(UiText.t("暂时连不上电脑"),
+                                        UiText.t("内网、Tailscale 和固定地址都探测失败。请检查电脑端服务与手机网络，再点下面的「重新探测」。"),
                                         true);
                             }
                         } else {
                             Toast.makeText(MainActivity.this,
-                                    "所有配对地址暂时都不可用，请稍后重试。", Toast.LENGTH_LONG).show();
+                                    UiText.t("所有配对地址暂时都不可用，请稍后重试。"), Toast.LENGTH_LONG).show();
                         }
                     }
                 });
@@ -1725,7 +1725,7 @@ public final class MainActivity extends Activity {
                 return saveAddresses(next);
             } catch (IllegalArgumentException e) {
                 String reason = e.getMessage();
-                return "err:" + (reason == null ? "地址格式不对" : reason);
+                return "err:" + (reason == null ? UiText.t("地址格式不对") : reason);
             }
         }
 
@@ -1900,7 +1900,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            Toast.makeText(this, "这个系统不支持给应用内网页设代理，内置 Tailscale 用不了。",
+            Toast.makeText(this, UiText.t("这个系统不支持给应用内网页设代理，内置 Tailscale 用不了。"),
                     Toast.LENGTH_LONG).show();
             if (after != null) after.run();
             return;
@@ -1915,7 +1915,7 @@ public final class MainActivity extends Activity {
                 tailProxyOn = true;
                 Net.setTailnetProxy(new java.net.Proxy(java.net.Proxy.Type.HTTP,
                         new java.net.InetSocketAddress(TailNet.PROXY_HOST, TailNet.PROXY_PORT)));
-                Log.i("MiniTailProxy", "代理已设到 " + TailNet.PROXY_HOST + ":" + TailNet.PROXY_PORT);
+                Log.i("MiniTailProxy", UiText.t("代理已设到 ") + TailNet.PROXY_HOST + ":" + TailNet.PROXY_PORT);
                 Runnable next = pendingAfterProxy;
                 pendingAfterProxy = null;
                 if (next != null) {
@@ -1981,12 +1981,12 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!TailNet.hasSession(this)) {
-            Toast.makeText(this, "这条线路要用内置 Tailscale，先在它的配置页填授权密钥。",
+            Toast.makeText(this, UiText.t("这条线路要用内置 Tailscale，先在它的配置页填授权密钥。"),
                     Toast.LENGTH_LONG).show();
             if (after != null) after.run();
             return;
         }
-        Toast.makeText(this, "正在启动内置 Tailscale……", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, UiText.t("正在启动内置 Tailscale……"), Toast.LENGTH_SHORT).show();
         cancelTailNetIdleStop();
         tailNetStarting = true;
         new Thread(new Runnable() {
@@ -2004,7 +2004,7 @@ public final class MainActivity extends Activity {
                             // 内核起不来就别硬往 tailnet 地址上撞：这一轮放弃内置线路，
                             // 退回自动探测，至少让用户还能用别的线路（2026-11-08）。
                             Toast.makeText(MainActivity.this,
-                                    "内置 Tailscale 没起来：" + failure, Toast.LENGTH_LONG).show();
+                                    UiText.t("内置 Tailscale 没起来：") + failure, Toast.LENGTH_LONG).show();
                             tailNetGivenUp = true;
                             probeAddresses();
                             return;
@@ -2040,7 +2040,7 @@ public final class MainActivity extends Activity {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    Log.i("MiniTailNet", "空闲超时，停掉内置内核");
+                    Log.i("MiniTailNet", UiText.t("空闲超时，停掉内置内核"));
                     TailNet.stop();
                 }
             }, "mini-tailnet-idle-stop").start();
@@ -2380,16 +2380,16 @@ public final class MainActivity extends Activity {
                 dialog[0] = new AlertDialog.Builder(this)
                         .setTitle(title)
                         .setMessage(message)
-                        .setPositiveButton("允许", (d, w) -> {
+                        .setPositiveButton(UiText.t("允许"), (d, w) -> {
                             approved[0] = true;
                             latch.countDown();
                         })
-                        .setNegativeButton("拒绝", (d, w) -> latch.countDown())
+                        .setNegativeButton(UiText.t("拒绝"), (d, w) -> latch.countDown())
                         .setOnCancelListener(d -> latch.countDown())
                         .create();
                 dialog[0].show();
             } catch (Exception err) {
-                Log.w("MiniBridge", "原生确认框显示失败", err);
+                Log.w("MiniBridge", UiText.t("原生确认框显示失败"), err);
                 latch.countDown();
             }
         });
@@ -2423,9 +2423,9 @@ public final class MainActivity extends Activity {
 
         @android.webkit.JavascriptInterface
         public String arm(boolean armed) {
-            if (armed && !confirmOnPhone("开启手机桥？",
-                    "开启后，电脑可以按你的授权读取手机状态、发送通知和文件，并在你确认后写剪贴板。实验版还可能读取非敏感界面的控件。是否允许？")) {
-                toastOnUi("未开启手机桥：没有获得本机确认");
+            if (armed && !confirmOnPhone(UiText.t("开启手机桥？"),
+                    UiText.t("开启后，电脑可以按你的授权读取手机状态、发送通知和文件，并在你确认后写剪贴板。实验版还可能读取非敏感界面的控件。是否允许？"))) {
+                toastOnUi(UiText.t("未开启手机桥：没有获得本机确认"));
                 return "{\"armed\":false,\"error\":\"没有获得本机确认\"}";
             }
             // **必须真的去告诉电脑**（2026-11-09 修）：电脑那边的武装状态只由这条 POST 写。
@@ -2436,8 +2436,8 @@ public final class MainActivity extends Activity {
             // 设置页和停止胶囊共用同一个控制器；离线停止也不会被远端回执翻盘。
             BridgeControl.setArmed(MainActivity.this, armed, base, cred, message -> {
                 applyBridgeArm();
-                Log.w("MiniBridge", "武装状态提交失败：" + message);
-                toastOnUi("手机桥状态提交失败，已在本机停止：" + message);
+                Log.w("MiniBridge", UiText.t("武装状态提交失败：") + message);
+                toastOnUi(UiText.t("手机桥状态提交失败，已在本机停止：") + message);
             });
             applyBridgeArm();
             // 注入有时赶在页面真正稳定之前，会被下一次导航清掉（2026-11-09 实测：
@@ -2545,7 +2545,7 @@ public final class MainActivity extends Activity {
                 }
                 if (port == 0) {
                     out.put("ok", false);
-                    out.put("error", "没找到配对端口：先在开发者选项里点「使用配对码配对设备」，然后马上回来点这里");
+                    out.put("error", UiText.t("没找到配对端口：先在开发者选项里点「使用配对码配对设备」，然后马上回来点这里"));
                     return out.toString();
                 }
                 AdbPairingTls.Result result = AdbPairingTls.probe(MainActivity.this, host, port, 6000);
@@ -2561,7 +2561,7 @@ public final class MainActivity extends Activity {
             } catch (Exception err) {
                 try {
                     out.put("ok", false);
-                    out.put("error", err.getMessage() == null ? "内部错误" : err.getMessage());
+                    out.put("error", err.getMessage() == null ? UiText.t("内部错误") : err.getMessage());
                 } catch (Exception ignored) {
                 }
             }
@@ -2588,7 +2588,7 @@ public final class MainActivity extends Activity {
                     if (endpoint == null) {
                         out.put("running", false);
                         out.put("ok", false);
-                        out.put("error", "没找到无线调试的连接口：确认无线调试开着");
+                        out.put("error", UiText.t("没找到无线调试的连接口：确认无线调试开着"));
                     } else {
                         AdbShell.Result result = AdbShell.run(MainActivity.this, endpoint.host, endpoint.port, command);
                         out.put("running", false);
@@ -2601,7 +2601,7 @@ public final class MainActivity extends Activity {
                     try {
                         out.put("running", false);
                         out.put("ok", false);
-                        out.put("error", err.getMessage() == null ? "内部错误" : err.getMessage());
+                        out.put("error", err.getMessage() == null ? UiText.t("内部错误") : err.getMessage());
                     } catch (Exception ignored) {
                     }
                 }
@@ -2639,7 +2639,7 @@ public final class MainActivity extends Activity {
             } catch (Exception err) {
                 try {
                     out.put("ok", false);
-                    out.put("error", err.getMessage() == null ? "内部错误" : err.getMessage());
+                    out.put("error", err.getMessage() == null ? UiText.t("内部错误") : err.getMessage());
                 } catch (Exception ignored) {
                 }
             }
@@ -2686,7 +2686,7 @@ public final class MainActivity extends Activity {
         public void openAllFilesSettings() {
             runOnUiThread(() -> {
                 if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
-                    toastOnUi("这台手机的系统不支持「所有文件访问」");
+                    toastOnUi(UiText.t("这台手机的系统不支持「所有文件访问」"));
                     return;
                 }
                 try {
@@ -2699,7 +2699,7 @@ public final class MainActivity extends Activity {
                         startActivity(new Intent(
                                 android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
                     } catch (Exception ignored) {
-                        toastOnUi("打不开系统设置");
+                        toastOnUi(UiText.t("打不开系统设置"));
                     }
                 }
             });
@@ -2800,13 +2800,13 @@ public final class MainActivity extends Activity {
         public String shot() {
             Class<?> cls = serviceClass();
             if (cls == null) {
-                return "这个版本没有探针";
+                return UiText.t("这个版本没有探针");
             }
             try {
                 return (String) cls.getDeclaredMethod("takeShot", java.io.File.class)
                         .invoke(null, new java.io.File(getCacheDir(), "probe"));
             } catch (Exception err) {
-                return "错误：" + err.getMessage();
+                return UiText.t("错误：") + err.getMessage();
             }
         }
 
@@ -2838,7 +2838,7 @@ public final class MainActivity extends Activity {
                     fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(fallback);
                 } catch (Exception ignored) {
-                    toastOnUi("打不开系统设置");
+                    toastOnUi(UiText.t("打不开系统设置"));
                 }
             });
         }
@@ -2875,7 +2875,7 @@ public final class MainActivity extends Activity {
                     fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(fallback);
                 } catch (Exception ignored) {
-                    toastOnUi("打不开系统设置");
+                    toastOnUi(UiText.t("打不开系统设置"));
                 }
             });
         }
@@ -2897,13 +2897,13 @@ public final class MainActivity extends Activity {
         public String tap(float x, float y) {
             Class<?> cls = serviceClass();
             if (cls == null) {
-                return "这个版本没有探针";
+                return UiText.t("这个版本没有探针");
             }
             try {
                 return (String) cls.getDeclaredMethod("tap", float.class, float.class)
                         .invoke(null, x, y);
             } catch (Exception err) {
-                return "错误：" + err.getMessage();
+                return UiText.t("错误：") + err.getMessage();
             }
         }
     }
@@ -2928,12 +2928,12 @@ public final class MainActivity extends Activity {
                 android.app.NotificationManager manager = getSystemService(android.app.NotificationManager.class);
                 boolean allowed = manager != null && manager.areNotificationsEnabled();
                 if (!allowed) {
-                    return "系统把这台设备的通知关掉了：到「设置 → 应用 → DSH Everywhere → 通知」里打开";
+                    return UiText.t("系统把这台设备的通知关掉了：到「设置 → 应用 → DSH Everywhere → 通知」里打开");
                 }
                 Notifier.showDone(MainActivity.this, "这是一条测试通知 · 如果你看到它，说明通知这条路是通的");
-                return "已发送。没看到的话，检查一下是否被下拉栏折叠进了「其他通知」";
+                return UiText.t("已发送。没看到的话，检查一下是否被下拉栏折叠进了「其他通知」");
             } catch (Exception err) {
-                return "发送失败：" + err.getMessage();
+                return UiText.t("发送失败：") + err.getMessage();
             }
         }
     }
@@ -3218,7 +3218,7 @@ public final class MainActivity extends Activity {
                         if (out.exists() && expectedSha256 != null && !expectedSha256.isEmpty()) {
                             String cached = sha256Of(out);
                             if (!expectedSha256.equalsIgnoreCase(cached)) {
-                                android.util.Log.i("MiniBridge", "缓存包指纹不符，删掉重下");
+                                android.util.Log.i("MiniBridge", UiText.t("缓存包指纹不符，删掉重下"));
                                 //noinspection ResultOfMethodCallIgnored
                                 out.delete();
                             }
@@ -3245,11 +3245,11 @@ public final class MainActivity extends Activity {
                             // 用户在外面用流量，必须知道是"该换网络"还是"再点一次就行"。
                             String detail;
                             if (!outcome.connected) {
-                                detail = "连不上" + (remoteSource ? "更新服务器" : "电脑")
-                                        + "。手机能上网吗？稍后再试一次。";
+                                detail = UiText.t("连不上") + (remoteSource ? UiText.t("更新服务器") : UiText.t("电脑"))
+                                        + UiText.t("。手机能上网吗？稍后再试一次。");
                             } else {
-                                detail = "下载没完成（已收 " + (outcome.written / 1024) + " KB / 共 "
-                                        + (total / 1024) + " KB）。再点一次会接着下。";
+                                detail = UiText.t("下载没完成（已收 ") + (outcome.written / 1024) + UiText.t(" KB / 共 ")
+                                        + (total / 1024) + UiText.t(" KB）。再点一次会接着下。");
                             }
                             // 落到更新那一行，而不是一闪而过的提示（之前只 toast，界面看着像卡死）。
                             runOnUiThread(() -> {
@@ -3268,13 +3268,13 @@ public final class MainActivity extends Activity {
                             String actual = sha256Of(out);
                             if (!expectedSha256.equalsIgnoreCase(actual)) {
                                 // 不删文件：留着给续传排查；但**绝不安装**。
-                                toastOnUi("下载的安装包内容对不上（可能中途换过包），没有安装。请再点一次检查。");
+                                toastOnUi(UiText.t("下载的安装包内容对不上（可能中途换过包），没有安装。请再点一次检查。"));
                                 return;
                             }
                         }
                         launchInstaller(out);
                     } catch (Exception err) {
-                        toastOnUi("安装包下载失败：" + err.getMessage());
+                        toastOnUi(UiText.t("安装包下载失败：") + err.getMessage());
                     } finally {
                         downloading = false;
                         if (heldLock != null && heldLock.isHeld()) {
@@ -3322,7 +3322,7 @@ public final class MainActivity extends Activity {
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(intent);
             } catch (Exception err) {
-                Toast.makeText(this, "打不开安装器：" + err.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, UiText.t("打不开安装器：") + err.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -3388,7 +3388,7 @@ public final class MainActivity extends Activity {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, target));
             } catch (Exception err) {
-                Toast.makeText(MainActivity.this, "这台手机打不开这个链接。", Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, UiText.t("这台手机打不开这个链接。"), Toast.LENGTH_SHORT).show();
             }
             return true;
         }

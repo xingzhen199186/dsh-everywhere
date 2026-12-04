@@ -30,7 +30,7 @@ public final class ApprovalReceiver extends BroadcastReceiver {
                 try {
                     PairingStore.Credentials credentials = new PairingStore(appContext).load();
                     if (credentials == null) {
-                        message = "尚未配对，请打开应用完成配对。";
+                        message = UiText.t("尚未配对，请打开应用完成配对。");
                     } else {
                         String decision = Notifier.ACTION_APPROVE.equals(action) ? "allow" : "deny";
                         String body = "{\"id\":" + PairingStore.jsonQuote(approvalId)
@@ -38,19 +38,19 @@ public final class ApprovalReceiver extends BroadcastReceiver {
                         Net.Response response = Net.postJson(baseUrl + "/mini/api/approval",
                                 body, credentials.deviceCredential());
                         if (response.status == 409) {
-                            message = "已在别处处理";
+                            message = UiText.t("已在别处处理");
                         } else if (response.isSuccess()) {
-                            message = Notifier.ACTION_APPROVE.equals(action) ? "已批准" : "已拒绝";
+                            message = Notifier.ACTION_APPROVE.equals(action) ? UiText.t("已批准") : UiText.t("已拒绝");
                         } else {
                             message = response.chineseError();
                         }
                     }
                 } catch (IOException e) {
-                    message = e.getMessage() == null ? "网络请求失败，请稍后重试。" : e.getMessage();
+                    message = e.getMessage() == null ? UiText.t("网络请求失败，请稍后重试。") : e.getMessage();
                 } catch (GeneralSecurityException e) {
-                    message = "设备凭据无法解密，请打开应用重新配对。";
+                    message = UiText.t("设备凭据无法解密，请打开应用重新配对。");
                 } catch (RuntimeException e) {
-                    message = "审批操作失败，请打开应用重试。";
+                    message = UiText.t("审批操作失败，请打开应用重试。");
                 }
                 try {
                     Notifier.showResult(appContext, approvalId, message);

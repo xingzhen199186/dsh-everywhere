@@ -32,7 +32,7 @@ public final class QuestionReceiver extends BroadcastReceiver {
                 try {
                     PairingStore.Credentials credentials = new PairingStore(appContext).load();
                     if (credentials == null) {
-                        message = "尚未配对，请打开应用完成配对。";
+                        message = UiText.t("尚未配对，请打开应用完成配对。");
                     } else {
                         // 协议和页面上那条完全一样：{id, answers:[{id: 题号, selected: [选项文字]}]}
                         String body = "{\"id\":" + PairingStore.jsonQuote(askId)
@@ -41,19 +41,19 @@ public final class QuestionReceiver extends BroadcastReceiver {
                         Net.Response response = Net.postJson(baseUrl + "/mini/api/answer",
                                 body, credentials.deviceCredential());
                         if (response.status == 409) {
-                            message = "这道题已经结束了";
+                            message = UiText.t("这道题已经结束了");
                         } else if (response.isSuccess()) {
-                            message = "已答：" + label;
+                            message = UiText.t("已答：") + label;
                         } else {
                             message = response.chineseError();
                         }
                     }
                 } catch (IOException e) {
-                    message = e.getMessage() == null ? "网络请求失败，请稍后重试。" : e.getMessage();
+                    message = e.getMessage() == null ? UiText.t("网络请求失败，请稍后重试。") : e.getMessage();
                 } catch (GeneralSecurityException e) {
-                    message = "设备凭据无法解密，请打开应用重新配对。";
+                    message = UiText.t("设备凭据无法解密，请打开应用重新配对。");
                 } catch (RuntimeException e) {
-                    message = "回答失败，请打开应用重试。";
+                    message = UiText.t("回答失败，请打开应用重试。");
                 }
                 try {
                     Notifier.showResult(appContext, askId, message);

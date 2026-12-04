@@ -69,7 +69,7 @@ final class AdbKey {
             // **把真实原因记下来**：昨天那版只说"内部错误"，等于让用户对着黑箱。
             lastError = err.getClass().getSimpleName()
                     + (err.getMessage() == null ? "" : "：" + err.getMessage());
-            android.util.Log.w("MiniBridge", "生成 adb 钥匙失败：" + lastError);
+            android.util.Log.w("MiniBridge", UiText.t("生成 adb 钥匙失败：") + lastError);
             return null;
         }
     }

@@ -36,9 +36,9 @@ final class AdbChannelCheck {
         } catch (Exception err) {
             try {
                 JSONObject one = new JSONObject();
-                one.put("name", "内部错误");
+                one.put("name", UiText.t("内部错误"));
                 one.put("pass", false);
-                one.put("detail", err.getMessage() == null ? "未知" : err.getMessage());
+                one.put("detail", err.getMessage() == null ? UiText.t("未知") : err.getMessage());
                 checks.put(one);
             } catch (Exception ignored) {
             }
@@ -58,7 +58,7 @@ final class AdbChannelCheck {
 
     private static JSONObject checkWhoami(Context context) throws Exception {
         String raw = ShellBackend.exec(context, "whoami", 20, null, null);
-        return judge("身份是 shell", raw, "shell");
+        return judge(UiText.t("身份是 shell"), raw, "shell");
     }
 
     private static JSONObject checkUnicode(Context context) throws Exception {
@@ -68,18 +68,18 @@ final class AdbChannelCheck {
 
     private static JSONObject checkPipe(Context context) throws Exception {
         String raw = ShellBackend.exec(context, "echo abc | tr a-z A-Z", 20, null, null);
-        return judge("管道可用", raw, "ABC");
+        return judge(UiText.t("管道可用"), raw, "ABC");
     }
 
     private static JSONObject checkBackground(Context context) throws Exception {
         JSONObject one = new JSONObject();
-        one.put("name", "后台任务能起、能读、能停");
+        one.put("name", UiText.t("后台任务能起、能读、能停"));
         String started = ShellBackend.startJob(context,
                 "selfcheck" + (System.currentTimeMillis() % 1000),
                 "for i in 1 2 3; do echo b$i; sleep 1; done", null);
         if (started == null) {
             one.put("pass", false);
-            one.put("detail", "起不来（可能没配对）");
+            one.put("detail", UiText.t("起不来（可能没配对）"));
             return one;
         }
         JSONObject startedJson = new JSONObject(started);
@@ -97,18 +97,18 @@ final class AdbChannelCheck {
     /** 喂输入：内容能不能真的送到命令手上。 */
     private static JSONObject checkStdin(Context context) throws Exception {
         JSONObject one = new JSONObject();
-        one.put("name", "能喂输入");
-        String raw = ShellBackend.exec(context, "cat", 20, null, "喂进去了 stdin");
-        boolean ok = raw != null && raw.contains("喂进去了 stdin");
+        one.put("name", UiText.t("能喂输入"));
+        String raw = ShellBackend.exec(context, "cat", 20, null, UiText.t("喂进去了 stdin"));
+        boolean ok = raw != null && raw.contains(UiText.t("喂进去了 stdin"));
         one.put("pass", ok);
-        one.put("detail", raw == null ? "没有返回" : raw.replaceAll("\\s+", " ").trim());
+        one.put("detail", raw == null ? UiText.t("没有返回") : raw.replaceAll("\\s+", " ").trim());
         return one;
     }
 
     /** 连接复用：连续几条命令应当明显快于每条都重新握手。 */
     private static JSONObject checkReuse(Context context) throws Exception {
         JSONObject one = new JSONObject();
-        one.put("name", "连接复用：连续 5 条命令");
+        one.put("name", UiText.t("连接复用：连续 5 条命令"));
         long started = System.currentTimeMillis();
         boolean allOk = true;
         for (int i = 0; i < 5; i++) {
@@ -117,7 +117,7 @@ final class AdbChannelCheck {
         }
         long elapsed = System.currentTimeMillis() - started;
         one.put("pass", allOk && elapsed < 4000);
-        one.put("detail", "5 条共 " + elapsed + "ms（每条重建连接时通常在 1500ms 以上）");
+        one.put("detail", UiText.t("5 条共 ") + elapsed + UiText.t("ms（每条重建连接时通常在 1500ms 以上）"));
         return one;
     }
 
@@ -130,7 +130,7 @@ final class AdbChannelCheck {
      */
     private static JSONObject checkFallback(Context context) throws Exception {
         JSONObject one = new JSONObject();
-        one.put("name", "没配对时安静退回");
+        one.put("name", UiText.t("没配对时安静退回"));
         String raw = ShellBackend.execForcedTermux(context, "echo fallback");
         JSONObject parsed = new JSONObject(raw);
         String backend = parsed.optString("backend", "");

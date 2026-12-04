@@ -22,7 +22,7 @@ final class AdbPairingWatcher {
     private static Thread worker;
     private static volatile boolean running;
     private static volatile String phase = "idle";
-    private static volatile String message = "还没开始";
+    private static volatile String message = UiText.t("还没开始");
     private static volatile String pendingCode = null;
     private static volatile Context appContext = null;
 
@@ -36,7 +36,7 @@ final class AdbPairingWatcher {
         running = true;
         pendingCode = null;
         phase = "waiting-port";
-        message = "等着配对端口出现：现在去开发者选项里打开「使用配对码配对设备」";
+        message = UiText.t("等着配对端口出现：现在去开发者选项里打开「使用配对码配对设备」");
         AdbPairingNotify.show(app);
         worker = new Thread(new Runnable() {
             @Override
@@ -51,7 +51,7 @@ final class AdbPairingWatcher {
                         if (port == 0) {
                             if (now - start > PORT_WINDOW_MS) {
                                 phase = "timeout";
-                                message = "三分钟没看到配对端口：确认那个对话框还开着，再来一次";
+                                message = UiText.t("三分钟没看到配对端口：确认那个对话框还开着，再来一次");
                                 break;
                             }
                             if (now - lastScan > 4000) {
@@ -75,7 +75,7 @@ final class AdbPairingWatcher {
                                 host = pairingHost;
                                 port = pairingPort;
                                 phase = "waiting-code";
-                                message = "看到配对口 " + port + " 了：在通知里填 6 位配对码";
+                                message = UiText.t("看到配对口 ") + port + UiText.t(" 了：在通知里填 6 位配对码");
                             }
                             Thread.sleep(600);
                             continue;
@@ -84,7 +84,7 @@ final class AdbPairingWatcher {
                         if (code == null) {
                             if (now - start > CODE_WINDOW_MS) {
                                 phase = "timeout";
-                                message = "没收到配对码：通知里点「填写配对码」再试";
+                                message = UiText.t("没收到配对码：通知里点「填写配对码」再试");
                                 break;
                             }
                             Thread.sleep(300);
@@ -100,7 +100,7 @@ final class AdbPairingWatcher {
                             // 记住"配过了"，以后 phone_shell 会优先走这条通道。
                             ShellBackend.markPaired(app, host, port);
                             phase = "ok";
-                            message = "配对成功" + (result.peer.isEmpty() ? "" : "：" + result.peer);
+                            message = UiText.t("配对成功") + (result.peer.isEmpty() ? "" : "：" + result.peer);
                         } else {
                             phase = "failed";
                             message = result.error;
@@ -109,7 +109,7 @@ final class AdbPairingWatcher {
                     }
                 } catch (Exception err) {
                     phase = "failed";
-                    message = err.getMessage() == null ? "内部错误" : err.getMessage();
+                    message = err.getMessage() == null ? UiText.t("内部错误") : err.getMessage();
                 } finally {
                     running = false;
                     AdbPairingNotify.done(app, message);
@@ -123,7 +123,7 @@ final class AdbPairingWatcher {
     static void submitCode(Context context, String code) {
         String trimmed = code == null ? "" : code.trim();
         if (!trimmed.matches("\\d{6}")) {
-            message = "配对码要是 6 位数字，刚才那个不算";
+            message = UiText.t("配对码要是 6 位数字，刚才那个不算");
             return;
         }
         pendingCode = trimmed;

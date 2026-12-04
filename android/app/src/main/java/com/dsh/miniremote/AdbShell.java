@@ -20,12 +20,12 @@ final class AdbShell {
     static Result run(android.content.Context context, String host, int port, String command) {
         Result out = new Result();
         if (!AdbPairing.load()) {
-            out.error = "配对库没有加载";
+            out.error = UiText.t("配对库没有加载");
             return out;
         }
         AdbKey.Keys keys = AdbKey.loadOrCreate(context);
         if (keys == null) {
-            out.error = "生成钥匙失败：" + AdbKey.lastError();
+            out.error = UiText.t("生成钥匙失败：") + AdbKey.lastError();
             return out;
         }
         try {
@@ -87,7 +87,7 @@ final class AdbShell {
         synchronized Result exec(String command) {
             Result out = new Result();
             if (handle == 0) {
-                out.error = "会话已关闭";
+                out.error = UiText.t("会话已关闭");
                 return out;
             }
             try {
@@ -97,7 +97,7 @@ final class AdbShell {
                 out.error = json.optString("error", "");
                 lastUsed = System.currentTimeMillis();
             } catch (Throwable err) {
-                out.error = err.getMessage() == null ? "会话执行失败" : err.getMessage();
+                out.error = err.getMessage() == null ? UiText.t("会话执行失败") : err.getMessage();
             }
             return out;
         }
@@ -126,12 +126,12 @@ final class AdbShell {
     static Result execReusing(android.content.Context context, String host, int port, String command) {
         Result failed = new Result();
         if (!AdbPairing.load()) {
-            failed.error = "配对库没有加载";
+            failed.error = UiText.t("配对库没有加载");
             return failed;
         }
         AdbKey.Keys keys = AdbKey.loadOrCreate(context);
         if (keys == null) {
-            failed.error = "生成钥匙失败：" + AdbKey.lastError();
+            failed.error = UiText.t("生成钥匙失败：") + AdbKey.lastError();
             return failed;
         }
         Reuse reuse = current;
@@ -145,11 +145,11 @@ final class AdbShell {
             try {
                 handle = nativeSessionOpen(host, port, keys.cert.getEncoded(), keys.key.getEncoded());
             } catch (Throwable err) {
-                failed.error = err.getMessage() == null ? "开会话失败" : err.getMessage();
+                failed.error = err.getMessage() == null ? UiText.t("开会话失败") : err.getMessage();
                 return failed;
             }
             if (handle == 0) {
-                failed.error = "开不了会话（端口或钥匙不对）";
+                failed.error = UiText.t("开不了会话（端口或钥匙不对）");
                 return failed;
             }
             reuse = new Reuse(host, port, handle);

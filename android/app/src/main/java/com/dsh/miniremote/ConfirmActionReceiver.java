@@ -34,7 +34,7 @@ public final class ConfirmActionReceiver extends android.content.BroadcastReceiv
                 !Notifier.DECISION_DENY.equals(decision),
                 Notifier.DECISION_ALLOW_TASK.equals(decision));
         if (!handled) {
-            android.util.Log.w("MiniBridge", "这条确认已经处理过或已过期，忽略");
+            android.util.Log.w("MiniBridge", UiText.t("这条确认已经处理过或已过期，忽略"));
         }
     }
 }

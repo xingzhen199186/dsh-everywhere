@@ -19,7 +19,7 @@ final class AdbPairing {
             System.loadLibrary("adb_pairing");
             loaded = true;
         } catch (Throwable err) {
-            android.util.Log.w("MiniBridge", "加载配对库失败：" + err.getMessage());
+            android.util.Log.w("MiniBridge", UiText.t("加载配对库失败：") + err.getMessage());
         }
         return loaded;
     }
@@ -34,12 +34,12 @@ final class AdbPairing {
     static Result pair(android.content.Context context, String host, int port, String code) {
         Result out = new Result();
         if (!load()) {
-            out.error = "配对库没有加载（这个安装包可能不含 arm64 的原生库）";
+            out.error = UiText.t("配对库没有加载（这个安装包可能不含 arm64 的原生库）");
             return out;
         }
         AdbKey.Keys keys = AdbKey.loadOrCreate(context);
         if (keys == null) {
-            out.error = "生成钥匙失败：" + AdbKey.lastError();
+            out.error = UiText.t("生成钥匙失败：") + AdbKey.lastError();
             return out;
         }
         try {

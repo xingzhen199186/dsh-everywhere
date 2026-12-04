@@ -26,7 +26,7 @@ public final class AddressPool {
 
         public Entry(String baseUrl, String type) {
             if (baseUrl == null) {
-                throw new IllegalArgumentException("地址不能为空。");
+                throw new IllegalArgumentException(UiText.t("地址不能为空。"));
             }
             String normalized = baseUrl.trim();
             while (normalized.endsWith("/")) {
@@ -36,13 +36,13 @@ public final class AddressPool {
             try {
                 uri = URI.create(normalized);
             } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("服务器地址格式不正确。", e);
+                throw new IllegalArgumentException(UiText.t("服务器地址格式不正确。"), e);
             }
             String scheme = uri.getScheme();
             if (scheme == null
                     || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
                     || uri.getHost() == null) {
-                throw new IllegalArgumentException("服务器地址必须是完整的 HTTP 或 HTTPS 地址。");
+                throw new IllegalArgumentException(UiText.t("服务器地址必须是完整的 HTTP 或 HTTPS 地址。"));
             }
             this.baseUrl = normalized;
             this.type = type == null ? "" : type;
@@ -123,7 +123,7 @@ public final class AddressPool {
 
     public AddressPool(List<Entry> source) {
         if (source == null || source.isEmpty()) {
-            throw new IllegalArgumentException("配对响应中没有可用地址。");
+            throw new IllegalArgumentException(UiText.t("配对响应中没有可用地址。"));
         }
         entries = new ArrayList<Entry>(source);
         Collections.sort(entries, new Comparator<Entry>() {
@@ -152,7 +152,7 @@ public final class AddressPool {
      */
     public ProbeResult probe(Prober prober) {
         if (prober == null) {
-            throw new IllegalArgumentException("必须提供地址探测器。");
+            throw new IllegalArgumentException(UiText.t("必须提供地址探测器。"));
         }
         final List<Entry> snapshot;
         final Entry previous;
