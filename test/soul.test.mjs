@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { unwrapL } from './util-unwrap.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -991,7 +992,7 @@ test('P3：附件按内容寻址补齐，已有的不重写；回滚只删新增
 
 test('设置页：移魂面板存在、默认收起、写入动作要二次确认', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.match(client, /function soulBlock\(/, '要有面板渲染函数')
   assert.match(client, /settingsGroup\('soul', '移魂大法'/, '要在设置页注册这一组')
   assert.match(client, /var soulGroupState = useState\(false\)/, '默认收起')
@@ -1016,7 +1017,7 @@ test('设置页：五条接口都在，写入的两条各自要求 confirm', asy
 
 test('设置页：移魂这一组的 children 必须传数组，否则整组被静默丢掉', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   // settingsGroup 开头是 `if (!children.length) return null`：单个元素没有 length，
   // 传错了不会报错，只会"什么都没显示"——这条测试专门钉住它。
   assert.match(client, /settingsGroup\('soul', '移魂大法', groups\.soulOpen, groups\.toggleSoul,\s*\[soulBlock\(/, '要传数组')
@@ -1130,7 +1131,7 @@ test('打开目录：只认 DSH 自己的目录，且不存在要如实说', asy
 
 test('设置页：导出结果里的目录可以点开', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.match(client, /open-folder/, '要调那条接口')
   assert.match(client, /dirLink\(b\.outDir\)/, '导出目录要能点')
   assert.match(client, /dirLink\(ap\.snapshotDir\)/, '快照目录也要能点')
@@ -1188,7 +1189,7 @@ test('选包：设置页能浏览目录挑一个，而不是只能手填', async
   // 复用 browse.js 而不是自己写一套：那份已经处理了跨平台盘符与权限边界。
   assert.match(routes, /from '\.\.\/browse\.js'/, '要复用 lib/browse.js')
 
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   // 按钮现在先弹系统对话框，内联列表只作退路：两种入口都要在。
   assert.match(client, /onClick: chooseFolder/, '要有个"选择…"按钮')
   assert.match(client, /var openPicker = function/, '退路：内联列表')
@@ -1235,7 +1236,7 @@ test('选包：优先弹系统文件夹对话框，弹不出来才退回列表',
 
   // ④ 界面里的按钮要先调这条，再决定要不要退回内联列表
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.match(client, /onClick: chooseFolder/, '按钮要调原生选择')
   assert.match(client, /pick-folder/, '要打这条接口')
   assert.match(client, /body\.kind === 'browse'/, '宿主只能给列表时要退回')
@@ -1243,7 +1244,7 @@ test('选包：优先弹系统文件夹对话框，弹不出来才退回列表',
 
 test('设置页：接口 404 时要提示"重启 DSH"，别让人以为功能坏了', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.match(client, /请重启一次 DSH 再试/)
   // 405 在"新路由还没注册"时和 404 是一回事，别让用户看到一串状态码发呆
   assert.match(client, /r\.status === 404 \|\| r\.status === 405/)
@@ -1252,7 +1253,7 @@ test('设置页：接口 404 时要提示"重启 DSH"，别让人以为功能坏
 
 test('设置页：结果要显示在各自按钮下面，不能堆到板块底部', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   const exportTitle = client.indexOf('导出这台电脑的灵魂')
   const exportResult = client.indexOf("key: 'soul-export-result'")
@@ -1456,7 +1457,7 @@ test('同步：只保留最近若干份，旧的连目录一起清掉', async ()
 
 test('设置页：错误要显示在它自己那一段，不能跑到板块顶上', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   // 每一段都有自己的错误位
   assert.match(client, /errorNode\('export'\)/)
@@ -1475,7 +1476,7 @@ test('设置页：错误要显示在它自己那一段，不能跑到板块顶�
 
 test('设置页：缺前置条件要说人话，不能靠禁用把人晾着', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   // 同步三个按钮只在"忙"的时候禁用；缺目录/缺包要点下去给人一句解释。
   assert.match(client, /disabled: Boolean\(soul\.busy\), onClick: doSyncPush/, '推送不该因为缺前置就禁用')
@@ -1541,7 +1542,7 @@ test('一步推送：接口在，且按当前选项打包（不依赖本地已�
   assert.match(routes, /pluginData: body\.pluginData === true/)
   assert.match(routes, /adoptSnapshot\(/, '导出完要登记索引')
 
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.match(client, /sync\/push-live/, '按钮要打这条')
   // 推送请求体里不该再出现本地包目录：它自己会导出
   const pushBody = client.slice(client.indexOf("sync/push-live"), client.indexOf("sync/push-live") + 600)
@@ -1551,7 +1552,7 @@ test('一步推送：接口在，且按当前选项打包（不依赖本地已�
 
 test('设置页：面板里不许调钩子（那会让整个设置页白屏）', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   const start = client.indexOf('function soulBlock(')
   const end = client.indexOf('function collapsibleSub(')
   assert.ok(start > 0 && end > start, '要能切出面板函数体')
@@ -1569,7 +1570,7 @@ test('设置页：面板里不许调钩子（那会让整个设置页白屏）',
 
 test('设置页：弹框选中的目录也要存住，且"只读一次"的旗标在模块作用域', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   // 手打路径有 onChange 兜着；弹框选中的那条路以前谁来存？没人。
   assert.match(client, /if \(field === 'syncDir'\) savePrefs\(\{ syncDir: body\.path \}\)/, '选完目录要保存')
@@ -1621,7 +1622,7 @@ test('选项记忆：同一条路由能读也能写（不要注册两次，后�
 
 test('设置页：选项要能存住，而且存的是"这次改完的值"', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   // 旧写法 setTimeout(savePrefs, 0) 执行的是改动前的闭包，会把上一次的值存进去
   assert.equal(/setTimeout\(savePrefs/.test(client), false, '不能再用延迟保存（会存成上一次的值）')
@@ -1640,21 +1641,21 @@ test('设置页：选项要能存住，而且存的是"这次改完的值"', asy
 
 test('设置页：读保存值失败时要能重试，不能永远停在默认值', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.match(client, /if \(!r\.body \|\| r\.body\.ok !== true\) return;/, '读失败就保持原样')
   assert.match(client, /prefsLoaded: true/, '开始读就标记')
 })
 
 test('设置页：读保存值的那一拍必须包成函数，否则求值到 undefined', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.equal(/setTimeout\(loadPrefs,/.test(client), false, '不能直接把函数名交给 setTimeout')
   assert.match(client, /setTimeout\(function \(\) \{ loadPrefs\(\); \}, 0\)/, '要包一层立即调用的壳')
 })
 
 test('设置页：导出区不再挂那两行说明（用户要求删掉）', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.equal(client.includes('改任何一项都会自动保存'), false)
   assert.equal(client.includes('会话只有两端 DSH 版本一致时才会真正搬过去'), false)
   // 但"保存失败要说"这条不能跟着一起删
@@ -1663,7 +1664,7 @@ test('设置页：导出区不再挂那两行说明（用户要求删掉）', as
 
 test('设置页：保存与开始导出在同一行', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   const row = client.slice(client.indexOf('动作在左、保存靠右'), client.indexOf('动作在左、保存靠右') + 1200)
   // 同一行：先是导出的主按钮，再是一个撑开的占位，最后是保存（贴右）
   assert.ok(row.indexOf('开始导出') < row.indexOf("'保存'"), '导出在左、保存在右')
@@ -1672,7 +1673,7 @@ test('设置页：保存与开始导出在同一行', async () => {
 
 test('设置页：进行中的状态要显示在按钮上，不占板面顶部一行', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   // 顶部那行"推送中…"已经删掉
   assert.equal(client.includes("soul.busy + '…'"), false, '不该在顶部再挂一行进度')
@@ -1686,14 +1687,14 @@ test('设置页：进行中的状态要显示在按钮上，不占板面顶部�
 
 test('设置页：同步区不再挂"按上面选项直接打包"那行说明', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.equal(client.includes('不需要先导出'), false)
   assert.equal(client.includes('默认只保留最近 5 份，旧的自动清掉'), false)
 })
 
 test('设置页：选完同步目录要把具体路径显示出来', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.match(client, /'目标目录：' \+ soul\.syncDir/, '要显示完整路径')
   assert.match(client, /soul\.prefsStatus === 'saved' \? '（已保存）' : ''/, '保存后要标出来')
   // 选中即保存，之后除非重选不该被改
@@ -1739,7 +1740,7 @@ test('体检：本机版本读不出来时不算"版本不同"，核心包也不
 
 test('设置页：执行注入要自带清单，不再要求先点"生成计划"', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   // 导入区只有两个按钮：体检 + 执行注入（主按钮）
   assert.match(client, /onClick: doPrepareApply, style: styles\.btnPrimary/)
@@ -1755,7 +1756,7 @@ test('设置页：执行注入要自带清单，不再要求先点"生成计划"
 
 test('B 端面板：连上之前显示"正在连接…"，不要一口断言"还没连上"', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   assert.match(client, /on \? '正在连接…' : '未开启/, '开启后在连上之前要说正在连接')
   assert.equal(client.includes("'还没连上 A。（尝试 Ctrl+F5 强制刷新）'"), false, '旧文案要删掉')
   // 出错时仍然显示真正的原因，不能被"正在连接"盖住
@@ -1796,7 +1797,7 @@ test('同步根目录：挑到快照那一层也能自动找回去', async () =>
 test('同步：后端失败原因要能被前端读到（字段名不能各说各话）', async () => {
   const { readFileSync } = await import('node:fs')
   const routes = readFileSync(new URL('../lib/soul/routes.js', import.meta.url), 'utf8')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   // 后端是 reason，前端原来只读 error → 用户看到的是"请求失败（HTTP 400）"
   assert.match(client, /r\.body\.error \|\| r\.body\.reason/, '前端要读 reason')
@@ -1808,7 +1809,7 @@ test('同步：后端失败原因要能被前端读到（字段名不能各说�
 
 test('B 端：可以给自己的电脑起名字，名字随心跳带给 A', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   const hub = readFileSync(new URL('../lib/agent-hub.js', import.meta.url), 'utf8')
   const idx = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
 
@@ -1825,7 +1826,7 @@ test('B 端：可以给自己的电脑起名字，名字随心跳带给 A', asyn
 
 test('B 端面板：小标题的外边距必须写在 style 里', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   // { style: styles.muted, marginTop: 10 } 里 marginTop 不是样式，会被 React 丢掉
   // 全文件扫一遍：`{ style: styles.muted, marginTop: N }` 里 marginTop 会被丢掉。
   const offenders = client.split('\n').filter((line) => /style: styles\.muted, marginTop/.test(line) && !line.includes('//'))
@@ -1940,7 +1941,7 @@ test('插件自更新：B 主动问版本、只取包不代装', async () => {
   const { readFileSync } = await import('node:fs')
   const hub = readFileSync(new URL('../lib/agent-hub.js', import.meta.url), 'utf8')
   const idx = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
 
   // A 端只提供版本与包（读），装在 B 上由人执行命令
   assert.match(hub, /sub === 'self' && method === 'GET'/, 'A 要有 self 元信息端点')
@@ -1971,7 +1972,7 @@ test('版本比较：预发布低于同号正式版', async () => {
 
 test('设置页：bAgentBlock 只能用自己作用域里的东西（跨作用域引用会把整页打白）', async () => {
   const { readFileSync } = await import('node:fs')
-  const client = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  const client = unwrapL(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'))
   const start = client.indexOf('function bAgentBlock(')
   assert.ok(start > 0)
   // 取到函数结尾（下一个同缩进的 function 声明前）
