@@ -3945,7 +3945,7 @@ window.__ModuleLoader__.load({
           return h('div', { key: 'map' + i, style: { display: 'flex', gap: 6, marginTop: 6 } },
             h('input', {
               value: soul['from' + i] || '',
-              placeholder: '旧前缀，例如 I:\\项目',
+              placeholder: L('旧前缀，例如 I:\\项目'),
               onChange: function (e) { var part = {}; part['from' + i] = e.target.value; patch(part); },
               style: styles.input,
             }),
