@@ -90,24 +90,24 @@ final class ConfirmationControl {
          * 排查时只能靠猜。现在换成两句互相排斥的结论，各自说清按下去会发生什么。
          */
         String modeText() {
-            if (ConfirmationState.TASK.equals(mode)) return "本轮不再询问";
-            return "本次有效，下个动作还会问";
+            if (ConfirmationState.TASK.equals(mode)) return UiText.t("本轮不再询问");
+            return UiText.t("本次有效，下个动作还会问");
         }
 
         /** 动作说人话；通知正文和浮层共用同一句，两个入口不许各说各的。 */
         String actionText() {
             switch (tool) {
-                case "phone_tap": return "点一下屏幕上这个控件";
-                case "phone_open": return "打开一个 App";
-                case "phone_notify": return "发一条通知";
-                case "phone_swipe": return "滑动屏幕";
-                case "phone_back": return "按返回键";
-                case "phone_input": return "往输入框里填字";
-                case "phone_screenshot": return "截一张屏";
-                case "phone_observe": return "读一次屏幕文字";
-                case "phone_wake": return "点亮屏幕";
-                case "phone_send_file": return "把一个文件存到手机";
-                default: return "执行 " + tool;
+                case "phone_tap": return UiText.t("点一下屏幕上这个控件");
+                case "phone_open": return UiText.t("打开一个 App");
+                case "phone_notify": return UiText.t("发一条通知");
+                case "phone_swipe": return UiText.t("滑动屏幕");
+                case "phone_back": return UiText.t("按返回键");
+                case "phone_input": return UiText.t("往输入框里填字");
+                case "phone_screenshot": return UiText.t("截一张屏");
+                case "phone_observe": return UiText.t("读一次屏幕文字");
+                case "phone_wake": return UiText.t("点亮屏幕");
+                case "phone_send_file": return UiText.t("把一个文件存到手机");
+                default: return UiText.t("执行 ") + tool;
             }
         }
 
@@ -244,7 +244,7 @@ final class ConfirmationControl {
             synchronized (LOCK) {
                 if (requestedEpoch != epoch) return stopped();
                 if (!BridgeControl.isArmed(app)) {
-                    return failure("not_armed", "手机桥已关闭，动作未执行");
+                    return failure("not_armed", UiText.t("手机桥已关闭，动作未执行"));
                 }
                 String mode = state.modeForTask(taskId, selected);
                 if (ConfirmationState.OFF.equals(mode)) return allow();
@@ -279,7 +279,7 @@ final class ConfirmationControl {
             }
             if (!awaitSlot(occupied, deadline)) {
                 if (requestedEpoch != epoch) return stopped();
-                return failure("confirm_timeout", "90 秒内未确认，动作未执行");
+                return failure("confirm_timeout", UiText.t("90 秒内未确认，动作未执行"));
             }
         }
     }
@@ -287,7 +287,7 @@ final class ConfirmationControl {
     /** 摆出确认通知并通知浮层；**不持锁**，因为它会碰系统服务与主线程。 */
     private static void startPrompt(Context app, Pending created) {
         if (!Notifier.showConfirmCard(app, created.card)) {
-            settle(created, failure("confirm_unavailable", "确认通知发不出来，动作未执行"));
+            settle(created, failure("confirm_unavailable", UiText.t("确认通知发不出来，动作未执行")));
             return;
         }
         MAIN.post(() -> {
@@ -336,7 +336,7 @@ final class ConfirmationControl {
                         .edit().putString(AUTO_OFF_TASK, sessionOfTask(current.card.taskId)).apply();
             }
             target = current;
-            outcome = allow ? allow() : failure("user_rejected", "用户拒绝了这次操作，动作未执行");
+            outcome = allow ? allow() : failure("user_rejected", UiText.t("用户拒绝了这次操作，动作未执行"));
         }
         // 记住这一轮要落到盘上，且**在锁外**写（写盘是系统调用）。
         if (granted) rememberGrant(target.app, target.card.taskId);
@@ -409,14 +409,14 @@ final class ConfirmationControl {
                 }
             }
             if (created.decision == null && System.currentTimeMillis() >= created.card.deadline) {
-                settle(created, failure("confirm_timeout", "90 秒内未确认，动作未执行"));
+                settle(created, failure("confirm_timeout", UiText.t("90 秒内未确认，动作未执行")));
             }
         } catch (InterruptedException err) {
             Thread.currentThread().interrupt();
             settle(created, stopped());
         }
         return created.decision == null
-                ? failure("confirm_timeout", "90 秒内未确认，动作未执行") : created.decision;
+                ? failure("confirm_timeout", UiText.t("90 秒内未确认，动作未执行")) : created.decision;
     }
 
     private static boolean awaitSlot(Pending occupied, long deadline) {
@@ -487,7 +487,7 @@ final class ConfirmationControl {
     }
 
     private static Decision stopped() {
-        return failure("stopped_by_user", "用户停止了手机桥，动作未执行");
+        return failure("stopped_by_user", UiText.t("用户停止了手机桥，动作未执行"));
     }
 
     private static Decision failure(String reason, String error) {

@@ -52,7 +52,7 @@ final class AdbDiscover {
         Context app = context.getApplicationContext();
         NsdManager nsd = (NsdManager) app.getSystemService(Context.NSD_SERVICE);
         if (nsd == null) {
-            lastError = "这台手机不提供 mDNS 搜索";
+            lastError = UiText.t("这台手机不提供 mDNS 搜索");
             return;
         }
         manager = nsd;
@@ -66,7 +66,7 @@ final class AdbDiscover {
         NsdManager.DiscoveryListener listener = new NsdManager.DiscoveryListener() {
             @Override
             public void onStartDiscoveryFailed(String serviceType, int errorCode) {
-                lastError = "搜索被系统拒绝（" + errorCode + "）";
+                lastError = UiText.t("搜索被系统拒绝（") + errorCode + "）";
             }
 
             @Override
@@ -98,7 +98,7 @@ final class AdbDiscover {
         try {
             manager.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener);
         } catch (Exception err) {
-            lastError = "搜索 " + type + " 失败：" + (err.getMessage() == null ? "原因未知" : err.getMessage());
+            lastError = UiText.t("搜索 ") + type + UiText.t(" 失败：") + (err.getMessage() == null ? UiText.t("原因未知") : err.getMessage());
         }
     }
 
@@ -107,7 +107,7 @@ final class AdbDiscover {
             manager.resolveService(info, new NsdManager.ResolveListener() {
                 @Override
                 public void onResolveFailed(NsdServiceInfo serviceInfo, int errorCode) {
-                    lastError = "找到了端口但解析不出地址（" + errorCode + "）";
+                    lastError = UiText.t("找到了端口但解析不出地址（") + errorCode + "）";
                 }
 
                 @Override
@@ -153,17 +153,17 @@ final class AdbDiscover {
 
     /** 给界面看的一句话（自检页用）。 */
     static synchronized String describe() {
-        if (lastError != null && !lastError.isEmpty()) return "无线调试口：" + lastError;
+        if (lastError != null && !lastError.isEmpty()) return UiText.t("无线调试口：") + lastError;
         Endpoint pairing = firstOf(PAIRING);
         Endpoint connect = firstOf(CONNECT);
         if (pairing == null && connect == null) {
-            return "无线调试口：没找到（开发者选项里的「无线调试」关着时就是这样）";
+            return UiText.t("无线调试口：没找到（开发者选项里的「无线调试」关着时就是这样）");
         }
-        StringBuilder text = new StringBuilder("无线调试口：");
-        if (pairing != null) text.append("配对 ").append(pairing.port);
+        StringBuilder text = new StringBuilder(UiText.t("无线调试口："));
+        if (pairing != null) text.append(UiText.t("配对 ")).append(pairing.port);
         if (connect != null) {
             if (pairing != null) text.append(" · ");
-            text.append("连接 ").append(connect.port);
+            text.append(UiText.t("连接 ")).append(connect.port);
         }
         return text.toString();
     }

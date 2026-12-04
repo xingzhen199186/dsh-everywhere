@@ -123,7 +123,7 @@ public class CaptureActivity extends Activity {
         bar.setPadding(24, 24, 24, 48);
 
         Button cancel = new Button(this);
-        cancel.setText(AppLocale.t(this, "取消", "Cancel"));
+        cancel.setText(AppLocale.t(this, UiText.t("取消"), "Cancel"));
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -135,7 +135,7 @@ public class CaptureActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button shutter = new Button(this);
-        shutter.setText(AppLocale.t(this, "拍一张", "Take photo"));
+        shutter.setText(AppLocale.t(this, UiText.t("拍一张"), "Take photo"));
         shutter.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -159,7 +159,7 @@ public class CaptureActivity extends Activity {
             if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
                 openCamera();
             } else {
-                Toast.makeText(this, AppLocale.t(this, "没有相机权限，拍不了照。", "Camera permission denied."), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, AppLocale.t(this, UiText.t("没有相机权限，拍不了照。"), "Camera permission denied."), Toast.LENGTH_LONG).show();
                 finish();
             }
         }
@@ -184,7 +184,7 @@ public class CaptureActivity extends Activity {
                 }
             }
             if (cameraId == null) {
-                throw new IllegalStateException("这台手机没有后置相机");
+                throw new IllegalStateException(UiText.t("这台手机没有后置相机"));
             }
             manager.openCamera(cameraId, new CameraDevice.StateCallback() {
                 @Override
@@ -201,14 +201,14 @@ public class CaptureActivity extends Activity {
 
                 @Override
                 public void onError(CameraDevice camera, int error) {
-                    Toast.makeText(CaptureActivity.this, "相机出错（" + error + "）", Toast.LENGTH_LONG).show();
+                    Toast.makeText(CaptureActivity.this, UiText.t("相机出错（") + error + "）", Toast.LENGTH_LONG).show();
                     camera.close();
                     device = null;
                     finish();
                 }
             }, handler);
         } catch (Exception err) {
-            Toast.makeText(this, "相机打不开：" + err.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, UiText.t("相机打不开：") + err.getMessage(), Toast.LENGTH_LONG).show();
             finish();
         }
     }
@@ -234,7 +234,7 @@ public class CaptureActivity extends Activity {
                     } catch (Exception err) {
                         taking = false;
                         Toast.makeText(CaptureActivity.this,
-                                "保存照片失败：" + err.getMessage(), Toast.LENGTH_LONG).show();
+                                UiText.t("保存照片失败：") + err.getMessage(), Toast.LENGTH_LONG).show();
                     } finally {
                         image.close();
                     }
@@ -255,17 +255,17 @@ public class CaptureActivity extends Activity {
                                 ready.setRepeatingRequest(builder.build(), null, handler);
                             } catch (Exception err) {
                                 Toast.makeText(CaptureActivity.this,
-                                        "预览失败：" + err.getMessage(), Toast.LENGTH_LONG).show();
+                                        UiText.t("预览失败：") + err.getMessage(), Toast.LENGTH_LONG).show();
                             }
                         }
 
                         @Override
                         public void onConfigureFailed(CameraCaptureSession failed) {
-                            Toast.makeText(CaptureActivity.this, "相机配置失败", Toast.LENGTH_LONG).show();
+                            Toast.makeText(CaptureActivity.this, UiText.t("相机配置失败"), Toast.LENGTH_LONG).show();
                         }
                     }, handler);
         } catch (Exception err) {
-            Toast.makeText(this, "相机打不开：" + err.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, UiText.t("相机打不开：") + err.getMessage(), Toast.LENGTH_LONG).show();
             finish();
         }
     }
@@ -339,7 +339,7 @@ public class CaptureActivity extends Activity {
 
     private void shoot() {
         if (device == null || session == null || taking) {
-            Toast.makeText(this, "相机还在准备，稍等一下", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, UiText.t("相机还在准备，稍等一下"), Toast.LENGTH_SHORT).show();
             return;
         }
         taking = true;
@@ -351,7 +351,7 @@ public class CaptureActivity extends Activity {
             session.capture(still.build(), null, handler);
         } catch (Exception err) {
             taking = false;
-            Toast.makeText(this, "拍照失败：" + err.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, UiText.t("拍照失败：") + err.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -402,7 +402,7 @@ public class CaptureActivity extends Activity {
         try {
             File dir = new File(getCacheDir(), "camera");
             if (!dir.exists() && !dir.mkdirs()) {
-                throw new IllegalStateException("缓存目录建不出来");
+                throw new IllegalStateException(UiText.t("缓存目录建不出来"));
             }
             File file = File.createTempFile("shot-", ".jpg", dir);
             Matrix matrix = new Matrix();
@@ -421,7 +421,7 @@ public class CaptureActivity extends Activity {
             setResult(RESULT_OK, new Intent().setData(uri));
             finish();
         } catch (Exception err) {
-            Toast.makeText(this, "保存照片失败：" + err.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, UiText.t("保存照片失败：") + err.getMessage(), Toast.LENGTH_LONG).show();
         } finally {
             taking = false;
         }

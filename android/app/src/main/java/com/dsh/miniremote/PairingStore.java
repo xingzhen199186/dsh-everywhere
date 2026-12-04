@@ -36,7 +36,7 @@ public final class PairingStore {
         }
         String[] parts = payload.split("\\.", 2);
         if (parts.length != 2) {
-            throw new IOException("本机配对数据不完整，请重新配对。");
+            throw new IOException(UiText.t("本机配对数据不完整，请重新配对。"));
         }
         final byte[] iv;
         final byte[] encrypted;
@@ -44,11 +44,11 @@ public final class PairingStore {
             iv = Base64.decode(parts[0], Base64.NO_WRAP);
             encrypted = Base64.decode(parts[1], Base64.NO_WRAP);
         } catch (IllegalArgumentException e) {
-            throw new IOException("本机配对数据无法读取，请重新配对。", e);
+            throw new IOException(UiText.t("本机配对数据无法读取，请重新配对。"), e);
         }
         javax.crypto.SecretKey key = getKey(false);
         if (key == null) {
-            throw new GeneralSecurityException("本机加密密钥已丢失，请重新配对。");
+            throw new GeneralSecurityException(UiText.t("本机加密密钥已丢失，请重新配对。"));
         }
         javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
@@ -58,7 +58,7 @@ public final class PairingStore {
 
     public void save(Credentials credentials) throws GeneralSecurityException, IOException {
         if (credentials == null) {
-            throw new IllegalArgumentException("不能保存空凭据。");
+            throw new IllegalArgumentException(UiText.t("不能保存空凭据。"));
         }
         javax.crypto.SecretKey key = getKey(true);
         javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
@@ -76,7 +76,7 @@ public final class PairingStore {
             keyStore.load(null);
             keyStore.deleteEntry(KEY_ALIAS);
         } catch (IOException e) {
-            throw new GeneralSecurityException("无法清除本机加密密钥。", e);
+            throw new GeneralSecurityException(UiText.t("无法清除本机加密密钥。"), e);
         }
         preferences.edit().remove(PAYLOAD).apply();
     }
@@ -89,7 +89,7 @@ public final class PairingStore {
                 return (javax.crypto.SecretKey) keyStore.getKey(KEY_ALIAS, null);
             }
         } catch (IOException e) {
-            throw new GeneralSecurityException("无法打开 Android Keystore。", e);
+            throw new GeneralSecurityException(UiText.t("无法打开 Android Keystore。"), e);
         }
         if (!create) {
             return null;
@@ -116,10 +116,10 @@ public final class PairingStore {
         public Credentials(String deviceId, String deviceSecret, List<AddressPool.Entry> addresses,
                            String keyId, String keyFp) {
             if (deviceId == null || deviceId.isEmpty() || deviceSecret == null || deviceSecret.isEmpty()) {
-                throw new IllegalArgumentException("设备凭据不能为空。");
+                throw new IllegalArgumentException(UiText.t("设备凭据不能为空。"));
             }
             if (addresses == null || addresses.isEmpty()) {
-                throw new IllegalArgumentException("配对地址池不能为空。");
+                throw new IllegalArgumentException(UiText.t("配对地址池不能为空。"));
             }
             this.deviceId = deviceId;
             this.deviceSecret = deviceSecret;
@@ -136,7 +136,7 @@ public final class PairingStore {
         public static Credentials fromJson(String json) throws IOException {
             Object parsed = new JsonParser(json).parse();
             if (!(parsed instanceof Map)) {
-                throw new IOException("配对响应不是 JSON 对象。");
+                throw new IOException(UiText.t("配对响应不是 JSON 对象。"));
             }
             Map<?, ?> root = (Map<?, ?>) parsed;
             String deviceId = requiredString(root, "deviceId");
@@ -180,7 +180,7 @@ public final class PairingStore {
         private static String requiredString(Map<?, ?> object, String name) throws IOException {
             String value = optionalString(object, name);
             if (value.isEmpty()) {
-                throw new IOException("配对响应缺少字段：" + name);
+                throw new IOException(UiText.t("配对响应缺少字段：") + name);
             }
             return value;
         }
@@ -192,7 +192,7 @@ public final class PairingStore {
 
         private static List<AddressPool.Entry> readAddresses(Object value) throws IOException {
             if (!(value instanceof List)) {
-                throw new IOException("配对响应缺少地址池。");
+                throw new IOException(UiText.t("配对响应缺少地址池。"));
             }
             List<AddressPool.Entry> result = new ArrayList<AddressPool.Entry>();
             for (Object item : (List<?>) value) {
@@ -206,16 +206,16 @@ public final class PairingStore {
                     type = firstString(entry, "type", "kind");
                 }
                 if (url == null || url.trim().isEmpty()) {
-                    throw new IOException("配对响应里有一条无效地址。");
+                    throw new IOException(UiText.t("配对响应里有一条无效地址。"));
                 }
                 try {
                     result.add(new AddressPool.Entry(url, type));
                 } catch (IllegalArgumentException e) {
-                    throw new IOException("配对响应里有一条无效地址。", e);
+                    throw new IOException(UiText.t("配对响应里有一条无效地址。"), e);
                 }
             }
             if (result.isEmpty()) {
-                throw new IOException("配对响应中的地址池为空。");
+                throw new IOException(UiText.t("配对响应中的地址池为空。"));
             }
             return result;
         }
@@ -285,7 +285,7 @@ public final class PairingStore {
 
         JsonParser(String input) throws IOException {
             if (input == null) {
-                throw new IOException("配对响应为空。");
+                throw new IOException(UiText.t("配对响应为空。"));
             }
             this.input = input;
         }
@@ -481,7 +481,7 @@ public final class PairingStore {
         }
 
         private IOException error() {
-            return new IOException("配对数据中的 JSON 格式不正确。");
+            return new IOException(UiText.t("配对数据中的 JSON 格式不正确。"));
         }
     }
 }

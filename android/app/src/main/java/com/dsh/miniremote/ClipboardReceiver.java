@@ -29,7 +29,7 @@ public final class ClipboardReceiver extends android.content.BroadcastReceiver {
         if (callId == null || callId.isEmpty()) return;
         synchronized (consumed) {
             if (!consumed.add(callId)) {
-                android.util.Log.w("MiniBridge", "重复的剪贴板确认已拒绝");
+                android.util.Log.w("MiniBridge", UiText.t("重复的剪贴板确认已拒绝"));
                 return;
             }
         }
@@ -41,33 +41,33 @@ public final class ClipboardReceiver extends android.content.BroadcastReceiver {
             try {
                 if (text == null || baseUrl == null || baseUrl.isEmpty()
                         || credential == null || credential.isEmpty()) {
-                    message = "确认信息不完整，已拒绝复制";
+                    message = UiText.t("确认信息不完整，已拒绝复制");
                 } else if (expiresAt <= System.currentTimeMillis()) {
-                    message = "这条复制确认已经过期，请让电脑重新发送";
+                    message = UiText.t("这条复制确认已经过期，请让电脑重新发送");
                 } else if (!armedLocally(app)) {
-                    message = "手机桥已经关闭，这条复制确认作废";
+                    message = UiText.t("手机桥已经关闭，这条复制确认作废");
                 } else if (!armedOnComputer(baseUrl, credential)) {
-                    message = "电脑端已经没有授权，这条复制确认作废";
+                    message = UiText.t("电脑端已经没有授权，这条复制确认作废");
                 } else {
                     android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
                             app.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
                     if (clipboard == null) {
-                        message = "系统没有提供剪贴板服务";
+                        message = UiText.t("系统没有提供剪贴板服务");
                     } else {
                         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("DSH", text));
                         ok = true;
-                        message = "已复制到剪贴板";
+                        message = UiText.t("已复制到剪贴板");
                     }
                 }
             } catch (Exception err) {
-                message = "复制失败：" + err.getMessage();
+                message = UiText.t("复制失败：") + err.getMessage();
             } finally {
                 pending.finish();
                 // 点过就撤掉这张确认，减少被重复点击的机会；进程内去重是第二道。
                 Notifier.cancelClipboardAsk(app, callId);
             }
             BridgePoller.reportStatic(baseUrl, credential, callId, ok, message);
-            Notifier.showFromComputer(app, ok ? "已复制" : "复制失败", message);
+            Notifier.showFromComputer(app, ok ? UiText.t("已复制") : UiText.t("复制失败"), message);
         }, "mini-clipboard").start();
     }
 
@@ -84,7 +84,7 @@ public final class ClipboardReceiver extends android.content.BroadcastReceiver {
             org.json.JSONObject root = new org.json.JSONObject(response.body);
             return root.optBoolean("ok", false) && root.optBoolean("armed", false);
         } catch (Exception err) {
-            android.util.Log.w("MiniBridge", "剪贴板写入前的授权核验失败", err);
+            android.util.Log.w("MiniBridge", UiText.t("剪贴板写入前的授权核验失败"), err);
             return false;
         }
     }

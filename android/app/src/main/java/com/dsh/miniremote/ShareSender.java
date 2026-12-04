@@ -96,7 +96,7 @@ final class ShareSender {
             JSONObject json = new JSONObject(uploaded.body);
             String id = json.optString("uploadId", "");
             if (id.isEmpty()) {
-                throw new Exception("电脑没有返回文件编号。");
+                throw new Exception(UiText.t("电脑没有返回文件编号。"));
             }
             JSONObject one = new JSONObject();
             one.put("uploadId", id);
@@ -133,7 +133,7 @@ final class ShareSender {
     private static byte[] readAll(ContentResolver resolver, Uri uri) throws Exception {
         InputStream input = resolver.openInputStream(uri);
         if (input == null) {
-            throw new Exception("读不到这个文件。");
+            throw new Exception(UiText.t("读不到这个文件。"));
         }
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -142,7 +142,7 @@ final class ShareSender {
             while ((count = input.read(buffer)) != -1) {
                 out.write(buffer, 0, count);
                 if (out.size() > MAX_BYTES) {
-                    throw new Exception("文件太大，手机上最多发 20 MB。");
+                    throw new Exception(UiText.t("文件太大，手机上最多发 20 MB。"));
                 }
             }
             return out.toByteArray();

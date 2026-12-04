@@ -96,21 +96,21 @@ public final class Net {
 
         public String chineseError() {
             if (status == 400) {
-                return "请求格式不正确，请升级客户端和服务端后再试。";
+                return UiText.t("请求格式不正确，请升级客户端和服务端后再试。");
             }
             if (status == 401 || status == 403) {
-                return "设备凭据无效，请重新配对。";
+                return UiText.t("设备凭据无效，请重新配对。");
             }
             if (status == 404) {
-                return "服务端没有提供这个接口。";
+                return UiText.t("服务端没有提供这个接口。");
             }
             if (status == 409) {
-                return "这项请求已在别处处理。";
+                return UiText.t("这项请求已在别处处理。");
             }
             if (status >= 500) {
-                return "服务端暂时出错（HTTP " + status + "），请稍后重试。";
+                return UiText.t("服务端暂时出错（HTTP ") + status + UiText.t("），请稍后重试。");
             }
-            return "请求失败（HTTP " + status + "）。";
+            return UiText.t("请求失败（HTTP ") + status + "）。";
         }
     }
 
@@ -336,17 +336,17 @@ public final class Net {
                                 finished = true;
                                 break;
                             }
-                            last = new IOException("请求超出文件范围（已收 " + offset + " / " + total + " 字节）");
+                            last = new IOException(UiText.t("请求超出文件范围（已收 ") + offset + " / " + total + UiText.t(" 字节）"));
                             break;
                         }
                         if (status == 200 && offset > 0) {
                             // 服务端不认续传，回了一整份：接着写会把前面的字节写重、整包错位。
                             // 宁可如实失败，也不交付一个坏包裹。
-                            last = new IOException("服务器不支持断点续传");
+                            last = new IOException(UiText.t("服务器不支持断点续传"));
                             break;
                         }
                         if (status != 206 && status != 200) {
-                            last = new IOException("下载失败（HTTP " + status + "）");
+                            last = new IOException(UiText.t("下载失败（HTTP ") + status + "）");
                             continue;
                         }
                         try (java.io.InputStream in = connection.getInputStream()) {
@@ -475,9 +475,9 @@ public final class Net {
             String body = input == null ? "" : readUtf8(input);
             return new Response(status, body);
         } catch (SocketTimeoutException e) {
-            throw new IOException("连接服务器超时，请检查网络后重试。", e);
+            throw new IOException(UiText.t("连接服务器超时，请检查网络后重试。"), e);
         } catch (MalformedURLException e) {
-            throw new IOException("服务器地址格式不正确。", e);
+            throw new IOException(UiText.t("服务器地址格式不正确。"), e);
         } finally {
             connection.disconnect();
         }
@@ -549,11 +549,11 @@ public final class Net {
             String body = input == null ? "" : readUtf8(input);
             return new Response(status, body);
         } catch (SocketTimeoutException e) {
-            throw new IOException("连接服务器超时，请检查网络后重试。", e);
+            throw new IOException(UiText.t("连接服务器超时，请检查网络后重试。"), e);
         } catch (MalformedURLException e) {
-            throw new IOException("服务器地址格式不正确。", e);
+            throw new IOException(UiText.t("服务器地址格式不正确。"), e);
         } catch (IOException e) {
-            throw new IOException("无法连接服务器，请检查网络以及电脑端服务是否在线。", e);
+            throw new IOException(UiText.t("无法连接服务器，请检查网络以及电脑端服务是否在线。"), e);
         } finally {
             if (connection != null) {
                 connection.disconnect();

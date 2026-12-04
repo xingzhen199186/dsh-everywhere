@@ -78,7 +78,7 @@ final class BridgePoller {
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire();
         } catch (Exception err) {
-            android.util.Log.w("MiniBridge", "拿不到唤醒锁：" + err.getMessage());
+            android.util.Log.w("MiniBridge", UiText.t("拿不到唤醒锁：") + err.getMessage());
             wakeLock = null;
         }
     }
@@ -233,7 +233,7 @@ final class BridgePoller {
                         handleCalls(dropReplayed(root.optJSONArray("calls")), token);
                     } else if (root.optJSONArray("calls") != null
                             && root.optJSONArray("calls").length() > 0) {
-                        android.util.Log.w("MiniBridge", "未武装响应带有调用，已整批拒绝");
+                        android.util.Log.w("MiniBridge", UiText.t("未武装响应带有调用，已整批拒绝"));
                     }
                     failures = 0;
                     backoffMs = 5_000;
@@ -259,7 +259,7 @@ final class BridgePoller {
                 } else {
                     failures++;
                     online = false;
-                    android.util.Log.w("MiniBridge", "轮询失败：HTTP " + response.status);
+                    android.util.Log.w("MiniBridge", UiText.t("轮询失败：HTTP ") + response.status);
                     refreshBaseUrlFromPrefs();
                     notifyChange();
                     sleepQuietly(nextBackoff(), token);
@@ -268,7 +268,7 @@ final class BridgePoller {
                 if (!running || generation != token) {
                     return;
                 }
-                android.util.Log.w("MiniBridge", "轮询异常", err);
+                android.util.Log.w("MiniBridge", UiText.t("轮询异常"), err);
                 failures++;
                 online = false;
                 refreshBaseUrlFromPrefs();
@@ -298,7 +298,7 @@ final class BridgePoller {
         }
         final java.util.concurrent.ExecutorService pool = actions;
         if (pool == null) {
-            android.util.Log.w("MiniBridge", "执行线程不在了，这一批动作不排队");
+            android.util.Log.w("MiniBridge", UiText.t("执行线程不在了，这一批动作不排队"));
             return;
         }
         for (int i = 0; i < calls.length(); i++) {
@@ -308,7 +308,7 @@ final class BridgePoller {
                 pool.execute(() -> executeCall(call, token));
             } catch (java.util.concurrent.RejectedExecutionException stopped) {
                 // 停止时 shutdownNow 会让后来的排队直接失败：不许再执行，也不许重投。
-                android.util.Log.w("MiniBridge", "手机桥已停止，剩余调用不再执行");
+                android.util.Log.w("MiniBridge", UiText.t("手机桥已停止，剩余调用不再执行"));
                 return;
             }
         }
@@ -334,7 +334,7 @@ final class BridgePoller {
     private void executeCall(org.json.JSONObject call, long token) {
         // 排到队尾时桥可能已经停了或换了线路：老动作一律不执行。
         if (!running || generation != token) {
-            android.util.Log.w("MiniBridge", "手机桥已停止或换代，剩余调用不再执行");
+            android.util.Log.w("MiniBridge", UiText.t("手机桥已停止或换代，剩余调用不再执行"));
             return;
         }
         final String id = call.optString("id", "");
@@ -346,7 +346,7 @@ final class BridgePoller {
             if (id.isEmpty()) return;
             // 到期时间由服务端签发；缺失或已过期的动作一律不执行。
             if (expiresAt <= System.currentTimeMillis()) {
-                report(id, false, "调用已经过期，手机拒绝执行");
+                report(id, false, UiText.t("调用已经过期，手机拒绝执行"));
                 return;
             }
             // C1 任务级空闲超时：这个 taskId 已经 10 分钟没动作了，就结束它。
@@ -356,7 +356,7 @@ final class BridgePoller {
                 Long last = TASK_LAST_ACTION.get(taskId);
                 if (last != null && System.currentTimeMillis() - last > IDLE_TIMEOUT_MS) {
                     lastIdleStopAt = System.currentTimeMillis();
-                    report(id, false, "这个任务已连续 10 分钟没有手机操作，已自动停止（idle_timeout）");
+                    report(id, false, UiText.t("这个任务已连续 10 分钟没有手机操作，已自动停止（idle_timeout）"));
                     return;
                 }
             }
@@ -379,7 +379,7 @@ final class BridgePoller {
                 // 等待可能持续了 30 秒；放行后必须重新确认代次与到期时刻。
                 if (!running || generation != token) return;
                 if (expiresAt <= System.currentTimeMillis()) {
-                    report(id, false, "确认完成时调用已经过期，动作未执行");
+                    report(id, false, UiText.t("确认完成时调用已经过期，动作未执行"));
                     return;
                 }
             }
@@ -480,7 +480,7 @@ final class BridgePoller {
             if ("phone_shell_output".equals(tool)) {
                 String jobId = args == null ? "" : args.optString("job", "");
                 if (jobId.isEmpty()) {
-                    report(id, false, "要指定 job（发起后台命令时拿到的编号）");
+                    report(id, false, UiText.t("要指定 job（发起后台命令时拿到的编号）"));
                     return;
                 }
                 // 先尝试自连通道；任务不在那边再退回 Termux（2026-11-15）。
@@ -495,7 +495,7 @@ final class BridgePoller {
             if ("phone_shell_stop".equals(tool)) {
                 String jobId = args == null ? "" : args.optString("job", "");
                 if (jobId.isEmpty()) {
-                    report(id, false, "要指定 job（发起后台命令时拿到的编号）");
+                    report(id, false, UiText.t("要指定 job（发起后台命令时拿到的编号）"));
                     return;
                 }
                 // 先尝试自连通道；任务不在那边再退回 Termux（2026-11-15）。
@@ -517,9 +517,9 @@ final class BridgePoller {
                 }
                 try {
                     Notifier.showFromComputer(context, title, body);
-                    report(id, true, "已显示通知");
+                    report(id, true, UiText.t("已显示通知"));
                 } catch (Exception err) {
-                    report(id, false, "通知显示失败：" + err.getMessage());
+                    report(id, false, UiText.t("通知显示失败：") + err.getMessage());
                 }
             } else if ("phone_wake".equals(tool)) {
                 try {
@@ -528,14 +528,14 @@ final class BridgePoller {
                         // 如实说"亮不了"，并告诉用户去哪儿开——比报一句假成功有用得多。
                         report(id, false, "这台手机没允许本应用发「全屏通知」，所以屏幕不会亮。\n"
                                 + "可以这样做：App 设置页点「全屏通知设置」跳过去允许；\n"
-                                + "或者更省事的办法——在系统设置里搜「通知亮屏提示」并打开，"
-                                + "以后收到通知就会自动亮屏（不需要全屏通知）。");
+                                + UiText.t("或者更省事的办法——在系统设置里搜「通知亮屏提示」并打开，")
+                                + UiText.t("以后收到通知就会自动亮屏（不需要全屏通知）。"));
                         return;
                     }
                     Notifier.showWake(context, text);
-                    report(id, true, "已发全屏通知；手机有锁屏密码时仍需要用户自己解锁");
+                    report(id, true, UiText.t("已发全屏通知；手机有锁屏密码时仍需要用户自己解锁"));
                 } catch (Exception err) {
-                    report(id, false, "唤醒失败：" + err.getMessage());
+                    report(id, false, UiText.t("唤醒失败：") + err.getMessage());
                 }
             } else if ("phone_screenshot".equals(tool)) {
                 try {
@@ -543,9 +543,9 @@ final class BridgePoller {
                     String json = (String) cls.getDeclaredMethod("shotBase64").invoke(null);
                     reportRaw(id, json.contains("\"ok\":true"), json);
                 } catch (ClassNotFoundException err) {
-                    report(id, false, "这个版本没有截图能力（需要实验版）");
+                    report(id, false, UiText.t("这个版本没有截图能力（需要实验版）"));
                 } catch (Exception err) {
-                    report(id, false, "截图失败：" + err.getMessage());
+                    report(id, false, UiText.t("截图失败：") + err.getMessage());
                 }
             } else if ("phone_screen_meta".equals(tool)) {
                 // 只回包名和几行可见文字，给电脑那侧判断"这能不能替你点"。
@@ -554,9 +554,9 @@ final class BridgePoller {
                     String json = (String) cls.getDeclaredMethod("screenMeta").invoke(null);
                     reportRaw(id, json.contains("\"ok\":true"), json);
                 } catch (ClassNotFoundException err) {
-                    report(id, false, "这个版本不支持界面识别（需要实验版）");
+                    report(id, false, UiText.t("这个版本不支持界面识别（需要实验版）"));
                 } catch (Exception err) {
-                    report(id, false, "读界面失败：" + err.getMessage());
+                    report(id, false, UiText.t("读界面失败：") + err.getMessage());
                 }
             } else if ("phone_tap_at".equals(tool) || "phone_long_press_at".equals(tool)
                     || "phone_swipe_at".equals(tool)) {
@@ -588,9 +588,9 @@ final class BridgePoller {
                     }
                     reportRaw(id, json.contains("\"ok\":true"), json);
                 } catch (ClassNotFoundException err) {
-                    report(id, false, "这个版本不支持按坐标操作（需要实验版）");
+                    report(id, false, UiText.t("这个版本不支持按坐标操作（需要实验版）"));
                 } catch (Exception err) {
-                    report(id, false, "按坐标操作失败：" + err.getMessage());
+                    report(id, false, UiText.t("按坐标操作失败：") + err.getMessage());
                 }
             } else if ("phone_back".equals(tool) || "phone_swipe".equals(tool) || "phone_input".equals(tool)) {
                 try {
@@ -609,16 +609,16 @@ final class BridgePoller {
                     // 动作做完顺手看一眼：把"做一步"和"看一眼"并成一次往返（2026-11-10）。
                     reportRaw(id, json.contains("\"ok\":true"), withScreen(cls, json));
                 } catch (ClassNotFoundException err) {
-                    report(id, false, "这个版本没有操作能力（需要实验版）");
+                    report(id, false, UiText.t("这个版本没有操作能力（需要实验版）"));
                 } catch (Exception err) {
-                    report(id, false, "操作失败：" + err.getMessage());
+                    report(id, false, UiText.t("操作失败：") + err.getMessage());
                 }
             } else if ("phone_open".equals(tool)) {
                 try {
                     String pkg = args == null ? "" : args.optString("package", "").trim();
                     report(id, true, openApp(context, pkg));
                 } catch (Exception err) {
-                    report(id, false, "打开失败：" + err.getMessage());
+                    report(id, false, UiText.t("打开失败：") + err.getMessage());
                 }
             } else if ("phone_tap".equals(tool)) {
                 try {
@@ -629,9 +629,9 @@ final class BridgePoller {
                     // 点完顺手带回一眼，和返回/滑动/输入保持一致。
                     reportRaw(id, json.contains("\"ok\":true"), withScreen(cls, json));
                 } catch (ClassNotFoundException err) {
-                    report(id, false, "这个版本没有点击能力（需要实验版）");
+                    report(id, false, UiText.t("这个版本没有点击能力（需要实验版）"));
                 } catch (Exception err) {
-                    report(id, false, "点击失败：" + err.getMessage());
+                    report(id, false, UiText.t("点击失败：") + err.getMessage());
                 }
             } else if ("phone_observe".equals(tool)) {
                 try {
@@ -643,12 +643,12 @@ final class BridgePoller {
                     if (observed.optBoolean("ok", false)) {
                         reportRaw(id, true, json);
                     } else {
-                        report(id, false, observed.optString("error", "观察失败"));
+                        report(id, false, observed.optString("error", UiText.t("观察失败")));
                     }
                 } catch (ClassNotFoundException err) {
-                    report(id, false, "这个版本没有屏幕观察能力（需要实验版）");
+                    report(id, false, UiText.t("这个版本没有屏幕观察能力（需要实验版）"));
                 } catch (Exception err) {
-                    report(id, false, "观察失败：" + err.getMessage());
+                    report(id, false, UiText.t("观察失败：") + err.getMessage());
                 }
             } else if ("phone_set_clipboard".equals(tool)) {
                 // **不直接写**：只弹一条带按钮的通知，用户点了才算数。
@@ -661,37 +661,37 @@ final class BridgePoller {
                     String text = args == null ? "" : args.optString("text", "");
                     Notifier.showClipboardAsk(context, id, text, baseUrl, credential, expiresAt);
                 } catch (Exception err) {
-                    report(id, false, "剪贴板确认通知显示失败：" + err.getMessage());
+                    report(id, false, UiText.t("剪贴板确认通知显示失败：") + err.getMessage());
                 }
             } else if ("phone_send_file".equals(tool)) {
                 try {
-                    String name = args == null ? "文件.txt" : args.optString("name", "文件.txt");
+                    String name = args == null ? UiText.t("文件.txt") : args.optString("name", UiText.t("文件.txt"));
                     String text = args == null ? "" : args.optString("text", "");
                     String saved = saveToDownloads(name, text);
                     try {
-                        Notifier.showFromComputer(context, "已保存到手机", "「" + name + "」已存到「下载/DSH」");
+                        Notifier.showFromComputer(context, UiText.t("已保存到手机"), "「" + name + UiText.t("」已存到「下载/DSH」"));
                     } catch (Exception err) {
                         // 文件已经存好，不能把通知失败误报成文件失败，诱导电脑再写一次。
-                        android.util.Log.w("MiniBridge", "文件已保存，但通知显示失败", err);
+                        android.util.Log.w("MiniBridge", UiText.t("文件已保存，但通知显示失败"), err);
                     }
-                    report(id, true, "已保存：" + saved);
+                    report(id, true, UiText.t("已保存：") + saved);
                 } catch (Exception err) {
-                    report(id, false, "存文件失败：" + err.getMessage());
+                    report(id, false, UiText.t("存文件失败：") + err.getMessage());
                 }
             } else if ("phone_status".equals(tool)) {
                 try {
                     String json = statusJson();
                     org.json.JSONObject status = new org.json.JSONObject(json);
                     if (status.has("error")) {
-                        report(id, false, "读不到手机状态：" + status.optString("error", "未知错误"));
+                        report(id, false, UiText.t("读不到手机状态：") + status.optString("error", UiText.t("未知错误")));
                     } else {
                         report(id, true, json);
                     }
                 } catch (Exception err) {
-                    report(id, false, "读不到手机状态：" + err.getMessage());
+                    report(id, false, UiText.t("读不到手机状态：") + err.getMessage());
                 }
             } else {
-                report(id, false, "这个动作这台手机还不支持：" + tool);
+                report(id, false, UiText.t("这个动作这台手机还不支持：") + tool);
             }
     }
 
@@ -702,7 +702,7 @@ final class BridgePoller {
             return SensitiveText.mask(args == null ? "" : args.optString("title", ""));
         }
         if ("phone_send_file".equals(tool)) {
-            return SensitiveText.mask(args == null ? "" : args.optString("name", "文件.txt"));
+            return SensitiveText.mask(args == null ? "" : args.optString("name", UiText.t("文件.txt")));
         }
         if ("phone_tap".equals(tool) || "phone_input".equals(tool)) {
             int index = args == null ? -1 : args.optInt("index", -1);
@@ -713,12 +713,12 @@ final class BridgePoller {
             } catch (Exception ignored) {
                 // 读不到标签就只给序号，不为了画确认卡把原文拿到别处。
             }
-            return "控件 #" + index;
+            return UiText.t("控件 #") + index;
         }
-        if ("phone_swipe".equals(tool)) return "向" + (args == null ? "" : args.optString("direction", "")) + "滑动";
-        if ("phone_back".equals(tool)) return "返回键";
-        if ("phone_observe".equals(tool) || "phone_screenshot".equals(tool)) return "当前屏幕";
-        if ("phone_wake".equals(tool)) return "点亮屏幕";
+        if ("phone_swipe".equals(tool)) return UiText.t("向") + (args == null ? "" : args.optString("direction", "")) + "滑动";
+        if ("phone_back".equals(tool)) return UiText.t("返回键");
+        if ("phone_observe".equals(tool) || "phone_screenshot".equals(tool)) return UiText.t("当前屏幕");
+        if ("phone_wake".equals(tool)) return UiText.t("点亮屏幕");
         return tool;
     }
 
@@ -737,11 +737,11 @@ final class BridgePoller {
 
     /** 通知没权限时必须明确失败，不能向电脑谎报“已显示”。 */
     private String notificationProblem() {
-        if (context == null) return "手机页面还没准备好，通知没有显示";
+        if (context == null) return UiText.t("手机页面还没准备好，通知没有显示");
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && context.checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            return "手机没有通知权限，请在系统设置里允许后再试";
+            return UiText.t("手机没有通知权限，请在系统设置里允许后再试");
         }
         return null;
     }
@@ -754,15 +754,15 @@ final class BridgePoller {
      * 文件冲掉（这是"送东西"该有的保守）。
      */
     private String saveToDownloads(String name, String text) throws Exception {
-        String safe = name == null ? "文件.txt" : name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
-        if (safe.isEmpty()) safe = "文件.txt";
+        String safe = name == null ? UiText.t("文件.txt") : name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        if (safe.isEmpty()) safe = UiText.t("文件.txt");
         byte[] bytes = text == null ? new byte[0] : text.getBytes("UTF-8");
         // MediaStore.Downloads / RELATIVE_PATH 是 Android 10（API 29）才有的；minSdk 是 28，
         // 直接引用会在 Android 9 上崩，而不是“存不进去”。
         if (android.os.Build.VERSION.SDK_INT < 29) {
             java.io.File dir = new java.io.File(context.getExternalFilesDir(
                     android.os.Environment.DIRECTORY_DOWNLOADS), "DSH");
-            if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("建不出存放目录");
+            if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException(UiText.t("建不出存放目录"));
             java.io.File out = new java.io.File(dir, safe);
             try (java.io.FileOutputStream os = new java.io.FileOutputStream(out)) {
                 os.write(bytes);
@@ -777,10 +777,10 @@ final class BridgePoller {
         android.net.Uri uri = context.getContentResolver().insert(
                 android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         if (uri == null) {
-            throw new IllegalStateException("系统没有给出存放位置");
+            throw new IllegalStateException(UiText.t("系统没有给出存放位置"));
         }
         try (java.io.OutputStream os = context.getContentResolver().openOutputStream(uri)) {
-            if (os == null) throw new IllegalStateException("写不进去");
+            if (os == null) throw new IllegalStateException(UiText.t("写不进去"));
             os.write(bytes);
         }
         return safe;
@@ -893,21 +893,21 @@ final class BridgePoller {
             missing.put("android_data");
             out.put("missing", missing);
             if (allFiles) {
-                out.put("next", "全盘模式已开启：公共目录可读；其他 App 的 Android/data 仍不可见。");
+                out.put("next", UiText.t("全盘模式已开启：公共目录可读；其他 App 的 Android/data 仍不可见。"));
             } else if (!workGranted) {
-                out.put("next", "请先在 App 设置里选一个工作文件夹");
+                out.put("next", UiText.t("请先在 App 设置里选一个工作文件夹"));
             } else if (!workReadable) {
-                out.put("next", "工作文件夹已选但读不了，请重新选择");
+                out.put("next", UiText.t("工作文件夹已选但读不了，请重新选择"));
             } else if (!termuxInstalled) {
-                out.put("next", "工作文件夹可读；公共文档仍不可见，需要系统文件管理或再授权文件夹。可选装 Termux 获得完整 Linux 环境");
+                out.put("next", UiText.t("工作文件夹可读；公共文档仍不可见，需要系统文件管理或再授权文件夹。可选装 Termux 获得完整 Linux 环境"));
             } else if (!termuxPermitted) {
-                out.put("next", "工作文件夹可读；公共文档仍不可见。请在 App 设置里授权 Termux，或使用系统文件管理");
+                out.put("next", UiText.t("工作文件夹可读；公共文档仍不可见。请在 App 设置里授权 Termux，或使用系统文件管理"));
             } else if (!termuxStorage) {
-                out.put("next", "工作文件夹可读；公共文档仍不可见。请在 Termux 前台运行 termux-setup-storage，或使用系统文件管理");
+                out.put("next", UiText.t("工作文件夹可读；公共文档仍不可见。请在 Termux 前台运行 termux-setup-storage，或使用系统文件管理"));
             } else if (!adb.optBoolean("adbReady", false)) {
-                out.put("next", "工作文件夹可读；无线调试未开或不可用，公共文档请用系统文件管理或 SAF 授权");
+                out.put("next", UiText.t("工作文件夹可读；无线调试未开或不可用，公共文档请用系统文件管理或 SAF 授权"));
             } else {
-                out.put("next", "工作文件夹可读；无线调试可用，但公共文档仍建议用系统文件管理或 SAF 授权");
+                out.put("next", UiText.t("工作文件夹可读；无线调试可用，但公共文档仍建议用系统文件管理或 SAF 授权"));
             }
         } catch (Exception err) {
             try {
@@ -996,15 +996,15 @@ final class BridgePoller {
      */
     private static String openApp(android.content.Context context, String pkg) {
         if (pkg == null || pkg.isEmpty()) {
-            throw new IllegalArgumentException("没有说要打开哪个 App");
+            throw new IllegalArgumentException(UiText.t("没有说要打开哪个 App"));
         }
         if (pkg.equals(context.getPackageName())) {
-            throw new IllegalArgumentException("不用打开我自己");
+            throw new IllegalArgumentException(UiText.t("不用打开我自己"));
         }
         android.content.pm.PackageManager pm = context.getPackageManager();
         android.content.Intent launch = pm.getLaunchIntentForPackage(pkg);
         if (launch == null) {
-            throw new IllegalArgumentException("这台手机上没有可打开的「" + pkg + "」");
+            throw new IllegalArgumentException(UiText.t("这台手机上没有可打开的「") + pkg + "」");
         }
         launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(launch);
@@ -1018,31 +1018,31 @@ final class BridgePoller {
             org.json.JSONObject snap = new org.json.JSONObject(screen);
             String front = snap.optString("pkg", "");
             String texts = snap.optJSONArray("texts") == null ? "" : snap.optJSONArray("texts").toString();
-            boolean blocked = !front.equals(pkg) && (texts.contains("想要打开") || texts.contains("是否允许"));
+            boolean blocked = !front.equals(pkg) && (texts.contains(UiText.t("想要打开")) || texts.contains(UiText.t("是否允许")));
             if (blocked) {
-                String guide = "系统在问「" + pkg + " 想要打开…是否允许」。\n\n"
+                String guide = UiText.t("系统在问「") + pkg + " 想要打开…是否允许」。\n\n"
                         + "要么眼下直接点那一屏上的「允许」——这一次就能打开。\n"
                         + "要么一次性关掉这个提醒：设置 → 隐私 → 其他隐私设置 → 应用自动跳转提醒。\n"
-                        + "不同手机路径不同，找不到就在设置里搜「跳转」。";
+                        + UiText.t("不同手机路径不同，找不到就在设置里搜「跳转」。");
                 // 通知：不管用户在看哪个界面都能看到。
-                Notifier.showFromComputer(context, "打开 App 被系统拦住了", "点开看怎么解决（也可以直接点屏幕上的「允许」）");
+                Notifier.showFromComputer(context, UiText.t("打开 App 被系统拦住了"), UiText.t("点开看怎么解决（也可以直接点屏幕上的「允许」）"));
                 // 弹窗：等用户回到我们界面再弹，不凭空盖在别人头上。
                 MainActivity.pendingGuide = guide;
                 return guide + "\n\n（已发通知提醒用户）\n"
                         + "请用户在系统设置里关掉这个提醒，之后不再问：设置 → 隐私 → 其他隐私设置 → 应用自动跳转提醒。\n"
                         + "不同手机路径不同，找不到就让用户自己在设置里搜「跳转」。\n"
-                        + "眼下也可以直接点那一屏上的「允许」，这一次就能打开。";
+                        + UiText.t("眼下也可以直接点那一屏上的「允许」，这一次就能打开。");
             }
         } catch (Exception ignored) {
             // 检测不到就当正常打开了：宁可少说一句，也不要误报。
         }
-        return "已打开 " + pkg;
+        return UiText.t("已打开 ") + pkg;
     }
 
     /** 给接收器用的静态回报（它拿不到 poller 实例）。 */
     static void reportStatic(String baseUrl, String credential, String id, boolean ok, String message) {
         if (baseUrl == null || credential == null || id == null) {
-            android.util.Log.w("MiniBridge", "结果回报缺少地址、凭据或调用 id");
+            android.util.Log.w("MiniBridge", UiText.t("结果回报缺少地址、凭据或调用 id"));
             return;
         }
         new Thread(() -> {
@@ -1051,11 +1051,11 @@ final class BridgePoller {
                         + ",\"result\":" + org.json.JSONObject.quote(message) + "}";
                 Net.Response response = Net.postJson(baseUrl + "/mini/api/bridge/result", payload, credential);
                 if (!response.isSuccess()) {
-                    android.util.Log.w("MiniBridge", "结果未被电脑接受：HTTP " + response.status);
+                    android.util.Log.w("MiniBridge", UiText.t("结果未被电脑接受：HTTP ") + response.status);
                 }
             } catch (Exception err) {
                 // 回报失败不重试；至少留下不含内容、不含凭据的诊断。
-                android.util.Log.w("MiniBridge", "结果回报失败", err);
+                android.util.Log.w("MiniBridge", UiText.t("结果回报失败"), err);
             }
         }, "mini-bridge-report").start();
     }
@@ -1073,7 +1073,7 @@ final class BridgePoller {
         final String base = baseUrl;
         final String cred = credential;
         if (base == null || cred == null) {
-            android.util.Log.w("MiniBridge", "结果回报缺少地址或设备凭据");
+            android.util.Log.w("MiniBridge", UiText.t("结果回报缺少地址或设备凭据"));
             return;
         }
         new Thread(() -> {
@@ -1082,11 +1082,11 @@ final class BridgePoller {
                         + ",\"result\":" + resultJson + "}";
                 Net.Response response = Net.postJson(base + "/mini/api/bridge/result", payload, cred);
                 if (!response.isSuccess()) {
-                    android.util.Log.w("MiniBridge", "结果未被电脑接受：HTTP " + response.status);
+                    android.util.Log.w("MiniBridge", UiText.t("结果未被电脑接受：HTTP ") + response.status);
                 }
             } catch (Exception err) {
                 // 回报失败不重试：重试可能让同一件事执行两遍。
-                android.util.Log.w("MiniBridge", "结果回报失败", err);
+                android.util.Log.w("MiniBridge", UiText.t("结果回报失败"), err);
             }
         }, "mini-bridge-report").start();
     }
@@ -1105,13 +1105,13 @@ final class BridgePoller {
         try {
             String latest = Connections.preferred(context);
             if (latest != null && !latest.isEmpty() && !latest.equals(baseUrl)) {
-                android.util.Log.i("MiniBridge", "换用新地址重连：" + latest);
+                android.util.Log.i("MiniBridge", UiText.t("换用新地址重连：") + latest);
                 baseUrl = latest;
                 failures = 0;
                 backoffMs = 5_000;
             }
         } catch (Exception err) {
-            android.util.Log.w("MiniBridge", "重读地址失败：" + err.getMessage());
+            android.util.Log.w("MiniBridge", UiText.t("重读地址失败：") + err.getMessage());
         }
     }
 
@@ -1163,11 +1163,11 @@ final class BridgePoller {
                 prefs.edit().putLong("lastSeq", highest).apply();
             }
             if (sawSmaller) {
-                android.util.Log.w("MiniBridge", "有重放的调用被挡下（序号不大于已处理的最高值）");
+                android.util.Log.w("MiniBridge", UiText.t("有重放的调用被挡下（序号不大于已处理的最高值）"));
             }
             return kept;
         } catch (Exception err) {
-            android.util.Log.w("MiniBridge", "序号检查出错，按原样执行：" + err.getMessage());
+            android.util.Log.w("MiniBridge", UiText.t("序号检查出错，按原样执行：") + err.getMessage());
             return calls;
         }
     }

@@ -138,32 +138,32 @@ final class Connections {
         boolean en = context != null && AppLocale.isEn(context);
         String t = type == null ? "" : type.toLowerCase(Locale.ROOT);
         if (t.contains("lan") || t.contains("internal") || t.contains("private")) {
-            return en ? "LAN Direct" : "内网直连";
+            return en ? "LAN Direct" : UiText.t("内网直连");
         }
         if (t.contains("tailscale-https")) {
-            return en ? "Tailscale (HTTPS)" : "Tailscale（加密）";
+            return en ? "Tailscale (HTTPS)" : UiText.t("Tailscale（加密）");
         }
         if (t.contains("tailscale")) {
             return "Tailscale";
         }
         if (t.contains("b-relay")) {
-            return en ? "Public (Dedicated)" : "公网（专属固定）";
+            return en ? "Public (Dedicated)" : UiText.t("公网（专属固定）");
         }
         if (t.contains("multi-relay")) {
-            return en ? "Public (Multi-user Relay)" : "公网（自建多用户）";
+            return en ? "Public (Multi-user Relay)" : UiText.t("公网（自建多用户）");
         }
         if (t.contains("self-relay")) {
-            return en ? "Self-hosted Relay" : "自建中继";
+            return en ? "Self-hosted Relay" : UiText.t("自建中继");
         }
         if (t.contains("public-relay")) {
-            return en ? "Public (Shared Fixed)" : "公网（共享固定）";
+            return en ? "Public (Shared Fixed)" : UiText.t("公网（共享固定）");
         }
         if (t.contains("manual")) {
-            return en ? "Manual URL" : "手动地址";
+            return en ? "Manual URL" : UiText.t("手动地址");
         }
         if (t.contains("public") || t.contains("tunnel")) {
-            return en ? "Public Tunnel" : "公网";
+            return en ? "Public Tunnel" : UiText.t("公网");
         }
-        return en ? "Other URL" : "其他地址";
+        return en ? "Other URL" : UiText.t("其他地址");
     }
 }

@@ -98,17 +98,17 @@ final class TailNet {
         try {
             File nativeLib = new File(app.getApplicationInfo().nativeLibraryDir, "libtailscale.so");
             if (!nativeLib.exists()) {
-                return "这个安装包里没有内置内核（可能装错了版本）。";
+                return UiText.t("这个安装包里没有内置内核（可能装错了版本）。");
             }
             appctr.StartOptions options = buildOptions(app, "");
-            Log.i(TAG, "登录：启动内核");
+            Log.i(TAG, UiText.t("登录：启动内核"));
             appctr.Appctr.setExternalSocketPath("");
             appctr.Appctr.start(options);
             for (int i = 0; i < 40 && !appctr.Appctr.isRunning(); i++) {
                 Thread.sleep(500);
             }
             if (!appctr.Appctr.isRunning()) {
-                return "内核没有起来：" + lastCoreLog();
+                return UiText.t("内核没有起来：") + lastCoreLog();
             }
             if ("Running".equals(backendState())) {
                 return null; // 已经登录过，直接可用。
@@ -125,14 +125,14 @@ final class TailNet {
                 Thread.sleep(500);
             }
             if (url.isEmpty()) {
-                return "拿不到登录网址：" + lastCoreLog();
+                return UiText.t("拿不到登录网址：") + lastCoreLog();
             }
             pendingLoginUrl = url;
-            Log.i(TAG, "登录网址已就绪");
+            Log.i(TAG, UiText.t("登录网址已就绪"));
             return null;
         } catch (Throwable e) {
-            Log.w(TAG, "登录启动失败", e);
-            return "启动登录失败：" + e.getClass().getSimpleName();
+            Log.w(TAG, UiText.t("登录启动失败"), e);
+            return UiText.t("启动登录失败：") + e.getClass().getSimpleName();
         }
     }
 
@@ -155,10 +155,10 @@ final class TailNet {
                 Thread.sleep(1000);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return "等待登录被打断。";
+                return UiText.t("等待登录被打断。");
             }
         }
-        return "还没等到登录完成（" + backendState() + "）。";
+        return UiText.t("还没等到登录完成（") + backendState() + "）。";
     }
 
     /**
@@ -172,7 +172,7 @@ final class TailNet {
             String body = "{\"Hostname\":\"" + deviceName() + "\"}";
             appctr.Appctr.doLocalAPIRequest("PATCH", "/localapi/v0/prefs", body);
         } catch (Throwable e) {
-            Log.w(TAG, "改设备名失败", e);
+            Log.w(TAG, UiText.t("改设备名失败"), e);
         }
     }
 
@@ -191,17 +191,17 @@ final class TailNet {
         // 账号登录过的手机上，身份在内核状态里，不需要再拿密钥；只有既没登录过、
         // 也没密钥时才真的没得启动（2026-11-08：这里曾把"登录成功"误判成"没登录"）。
         if (key.isEmpty() && !hasSession(app)) {
-            return "还没有登录 Tailscale 账号。";
+            return UiText.t("还没有登录 Tailscale 账号。");
         }
         try {
             File nativeLib = new File(app.getApplicationInfo().nativeLibraryDir, "libtailscale.so");
             if (!nativeLib.exists()) {
-                return "这个安装包里没有内置内核（可能装错了版本）。";
+                return UiText.t("这个安装包里没有内置内核（可能装错了版本）。");
             }
             appctr.StartOptions options = buildOptions(app, key);
 
             if (appctr.Appctr.isRunning() && "Running".equals(backendState())) {
-                Log.i(TAG, "内核已在运行，直接复用");
+                Log.i(TAG, UiText.t("内核已在运行，直接复用"));
                 return null; // 已经在跑，直接复用。
             }
 
@@ -214,7 +214,7 @@ final class TailNet {
                 Thread.sleep(500);
             }
             if (!appctr.Appctr.isRunning()) {
-                return "内核没有起来：" + lastCoreLog();
+                return UiText.t("内核没有起来：") + lastCoreLog();
             }
 
             if (!"Running".equals(backendState()) && !key.isEmpty()) {
@@ -226,20 +226,20 @@ final class TailNet {
             for (int i = 0; i < 40; i++) {
                 String state = backendState();
                 if ("Running".equals(state)) {
-                    Log.i(TAG, "已连上，用时约 " + (i * 500) + "ms");
+                    Log.i(TAG, UiText.t("已连上，用时约 ") + (i * 500) + "ms");
                     applyHostname();
                     return null;
                 }
                 if ("Stopped".equals(state)) {
-                    return "内核停住了：" + lastCoreLog();
+                    return UiText.t("内核停住了：") + lastCoreLog();
                 }
                 Thread.sleep(500);
             }
             Log.w(TAG, "等不到 Running，当前=" + backendState() + " 日志=" + lastCoreLog());
-            return "还没连上（" + backendState() + "）：" + lastCoreLog();
+            return UiText.t("还没连上（") + backendState() + "）：" + lastCoreLog();
         } catch (Throwable e) {
-            Log.w(TAG, "启动失败", e);
-            return "启动失败：" + e.getClass().getSimpleName();
+            Log.w(TAG, UiText.t("启动失败"), e);
+            return UiText.t("启动失败：") + e.getClass().getSimpleName();
         }
     }
 
@@ -309,7 +309,7 @@ final class TailNet {
             out.put("tailnet", tailnet == null ? "" : tailnet.optString("Name"));
             return out.toString();
         } catch (Throwable e) {
-            Log.w(TAG, "读账号信息失败", e);
+            Log.w(TAG, UiText.t("读账号信息失败"), e);
             return null;
         }
     }
@@ -321,8 +321,8 @@ final class TailNet {
                 appctr.Appctr.logout();
             }
         } catch (Throwable e) {
-            Log.w(TAG, "退出登录失败", e);
-            return "退出登录失败：" + e.getClass().getSimpleName();
+            Log.w(TAG, UiText.t("退出登录失败"), e);
+            return UiText.t("退出登录失败：") + e.getClass().getSimpleName();
         }
         setAuthKey(context, "");
         return null;
@@ -361,7 +361,7 @@ final class TailNet {
         try {
             appctr.Appctr.stop();
         } catch (Throwable e) {
-            Log.w(TAG, "停止内核失败", e);
+            Log.w(TAG, UiText.t("停止内核失败"), e);
         }
     }
 

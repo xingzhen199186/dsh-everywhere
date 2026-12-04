@@ -30,14 +30,14 @@ public final class Notifier {
 
     public static void showApproval(Context context, String baseUrl, String approvalId) {
         if (baseUrl == null || baseUrl.isEmpty() || approvalId == null || approvalId.isEmpty()) {
-            throw new IllegalArgumentException("通知必须带审批 id 和服务器地址。");
+            throw new IllegalArgumentException(UiText.t("通知必须带审批 id 和服务器地址。"));
         }
         Context appContext = context.getApplicationContext();
         Notification.Builder builder = baseBuilder(appContext, approvalId)
-                .setContentTitle(AppLocale.t(appContext, "DSH 有一项待审批", "DSH Approval Needed"))
-                .setContentText(AppLocale.t(appContext, "电脑端有一项操作等待你处理。", "An action on your PC is waiting for your approval."))
-                .addAction(0, AppLocale.t(appContext, "批准", "Approve"), actionIntent(appContext, baseUrl, approvalId, ACTION_APPROVE))
-                .addAction(0, AppLocale.t(appContext, "拒绝", "Deny"), actionIntent(appContext, baseUrl, approvalId, ACTION_REJECT));
+                .setContentTitle(AppLocale.t(appContext, UiText.t("DSH 有一项待审批"), "DSH Approval Needed"))
+                .setContentText(AppLocale.t(appContext, UiText.t("电脑端有一项操作等待你处理。"), "An action on your PC is waiting for your approval."))
+                .addAction(0, AppLocale.t(appContext, UiText.t("批准"), "Approve"), actionIntent(appContext, baseUrl, approvalId, ACTION_APPROVE))
+                .addAction(0, AppLocale.t(appContext, UiText.t("拒绝"), "Deny"), actionIntent(appContext, baseUrl, approvalId, ACTION_REJECT));
         post(appContext, notificationId(approvalId), builder, approvalId);
     }
 
@@ -73,8 +73,8 @@ public final class Notifier {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(context, SERVICE_CHANNEL_ID) : new Notification.Builder(context);
         return builder.setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle(AppLocale.t(context, "DSH 正在连电脑", "DSH connecting to PC"))
-                .setContentText(AppLocale.t(context, "马上就好", "Almost ready"))
+                .setContentTitle(AppLocale.t(context, UiText.t("DSH 正在连电脑"), "DSH connecting to PC"))
+                .setContentText(AppLocale.t(context, UiText.t("马上就好"), "Almost ready"))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
@@ -96,7 +96,7 @@ public final class Notifier {
     static void showResult(Context context, String approvalId, String message) {
         Context appContext = context.getApplicationContext();
         Notification.Builder builder = baseBuilder(appContext, approvalId)
-                .setContentTitle(AppLocale.t(appContext, "DSH 审批结果", "DSH Approval Result"))
+                .setContentTitle(AppLocale.t(appContext, UiText.t("DSH 审批结果"), "DSH Approval Result"))
                 .setContentText(message)
                 .setStyle(new Notification.BigTextStyle().bigText(message));
         post(appContext, notificationId(approvalId), builder, approvalId);
@@ -112,8 +112,8 @@ public final class Notifier {
         open.putExtra(MainActivity.EXTRA_BACKGROUND_HINT, true);
         PendingIntent contentIntent = PendingIntent.getActivity(appContext, 0x52, open, pendingIntentFlags());
         Notification.Builder builder = baseBuilder(appContext, "background-hint")
-                .setContentTitle(AppLocale.t(appContext, "DSH 后台连接被系统挂起", "DSH background connection suspended"))
-                .setContentText(AppLocale.t(appContext, "锁屏提醒可能收不到，点这里检查电池设置。", "Lock-screen alerts may be missed. Tap to check battery settings."))
+                .setContentTitle(AppLocale.t(appContext, UiText.t("DSH 后台连接被系统挂起"), "DSH background connection suspended"))
+                .setContentText(AppLocale.t(appContext, UiText.t("锁屏提醒可能收不到，点这里检查电池设置。"), "Lock-screen alerts may be missed. Tap to check battery settings."))
                 .setContentIntent(contentIntent);
         post(appContext, notificationId("background-hint"), builder, "background-hint");
     }
@@ -123,10 +123,10 @@ public final class Notifier {
         Context appContext = context.getApplicationContext();
         String text = detail == null ? "" : detail.trim();
         String body = text.isEmpty()
-                ? AppLocale.t(appContext, "可以回到会话里看结果了。", "Return to the chat to view the result.")
+                ? AppLocale.t(appContext, UiText.t("可以回到会话里看结果了。"), "Return to the chat to view the result.")
                 : text;
         Notification.Builder builder = baseBuilder(appContext, "done")
-                .setContentTitle(AppLocale.t(appContext, "DSH 任务完成", "DSH Task Finished"))
+                .setContentTitle(AppLocale.t(appContext, UiText.t("DSH 任务完成"), "DSH Task Finished"))
                 .setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body));
         post(appContext, notificationId("done"), builder, "done");
@@ -141,8 +141,8 @@ public final class Notifier {
     static void showConfirmHint(Context context) {
         Context appContext = context.getApplicationContext();
         Notification.Builder builder = baseBuilder(appContext, "confirm-hint")
-                .setContentTitle(AppLocale.t(appContext, "电脑想操作手机，需要你确认", "PC wants to control phone — confirmation needed"))
-                .setContentText(AppLocale.t(appContext, "解锁后打开这个提醒即可看到。", "Unlock and tap this alert to review."));
+                .setContentTitle(AppLocale.t(appContext, UiText.t("电脑想操作手机，需要你确认"), "PC wants to control phone — confirmation needed"))
+                .setContentText(AppLocale.t(appContext, UiText.t("解锁后打开这个提醒即可看到。"), "Unlock and tap this alert to review."));
         post(appContext, notificationId("confirm-hint"), builder, "confirm-hint");
     }
 
@@ -247,7 +247,7 @@ public final class Notifier {
                     .setSmallIcon(R.drawable.ic_notify)
                     .setLargeIcon(android.graphics.BitmapFactory.decodeResource(
                             appContext.getResources(), R.mipmap.ic_launcher))
-                    .setContentTitle("电脑想操作你的手机")
+                    .setContentTitle(UiText.t("电脑想操作你的手机"))
                     .setContentText(card.actionText())
                     .setStyle(new Notification.BigTextStyle().bigText(card.bodyText()))
                     .setCategory(Notification.CATEGORY_ALARM)
@@ -260,11 +260,11 @@ public final class Notifier {
                 // 本任务档只留两个按钮（2026-11-11 用户要求）：
                 // 这档的意思就是"问一次、之后整轮别问"，所以「允许」就直接授权整个任务，
                 // 不必再多一个"允许本任务"——那会让人以为还有别的选择。
-                builder.addAction(gateAction(appContext, gateAction, "拒绝", DECISION_DENY, 2));
-                builder.addAction(gateAction(appContext, gateAction, "允许", DECISION_ALLOW_TASK, 3));
+                builder.addAction(gateAction(appContext, gateAction, UiText.t("拒绝"), DECISION_DENY, 2));
+                builder.addAction(gateAction(appContext, gateAction, UiText.t("允许"), DECISION_ALLOW_TASK, 3));
             } else {
-                builder.addAction(gateAction(appContext, gateAction, "拒绝", DECISION_DENY, 2));
-                builder.addAction(gateAction(appContext, gateAction, "允许", DECISION_ALLOW, 3));
+                builder.addAction(gateAction(appContext, gateAction, UiText.t("拒绝"), DECISION_DENY, 2));
+                builder.addAction(gateAction(appContext, gateAction, UiText.t("允许"), DECISION_ALLOW, 3));
             }
             // 划掉通知 = 拒绝：系统会把"被划掉"当成一次回答，不用自己盯着。
             builder.setDeleteIntent(gateIntent(appContext, gateAction, DECISION_DENY, 7));
@@ -280,7 +280,7 @@ public final class Notifier {
             mgr.notify(confirmNotificationId(card.id), builder.build());
             return true;
         } catch (Exception err) {
-            android.util.Log.w("MiniBridge", "确认通知发不出来：" + err.getMessage());
+            android.util.Log.w("MiniBridge", UiText.t("确认通知发不出来：") + err.getMessage());
             return false;
         }
     }
@@ -322,13 +322,13 @@ public final class Notifier {
     static String confirmUnavailableReason(Context context) {
         try {
             NotificationManager mgr = manager(context);
-            if (mgr == null) return "系统通知服务不可用，确认卡显示不出来，动作未执行";
+            if (mgr == null) return UiText.t("系统通知服务不可用，确认卡显示不出来，动作未执行");
             if (!mgr.areNotificationsEnabled()) {
-                return "这台手机把本应用的通知关掉了，确认卡显示不出来，动作未执行（设置 → 应用 → DSH Everywhere → 通知）";
+                return UiText.t("这台手机把本应用的通知关掉了，确认卡显示不出来，动作未执行（设置 → 应用 → DSH Everywhere → 通知）");
             }
-            return "确认通知发送失败（系统限制），动作未执行";
+            return UiText.t("确认通知发送失败（系统限制），动作未执行");
         } catch (Exception err) {
-            return "确认通知发送失败：" + err.getMessage() + "，动作未执行";
+            return UiText.t("确认通知发送失败：") + err.getMessage() + UiText.t("，动作未执行");
         }
     }
 
@@ -339,8 +339,8 @@ public final class Notifier {
         NotificationManager mgr = manager(context);
         if (mgr == null || mgr.getNotificationChannel(CONFIRM_CHANNEL_ID) != null) return;
         NotificationChannel channel = new NotificationChannel(
-                CONFIRM_CHANNEL_ID, "确认电脑操作", NotificationManager.IMPORTANCE_HIGH);
-        channel.setDescription("电脑要操作这台手机时，在这里点允许或拒绝。");
+                CONFIRM_CHANNEL_ID, UiText.t("确认电脑操作"), NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription(UiText.t("电脑要操作这台手机时，在这里点允许或拒绝。"));
         channel.setSound(null, null);
         channel.enableVibration(false);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
@@ -367,7 +367,7 @@ public final class Notifier {
         String heading = title == null ? "" : title.trim();
         String text = body == null ? "" : body.trim();
         Notification.Builder builder = baseBuilder(appContext, "done")
-                .setContentTitle(heading.isEmpty() ? "来自电脑的消息" : heading)
+                .setContentTitle(heading.isEmpty() ? UiText.t("来自电脑的消息") : heading)
                 .setContentText(text.isEmpty() ? heading : text)
                 .setStyle(new Notification.BigTextStyle().bigText(text.isEmpty() ? heading : text));
         post(appContext, notificationId("done"), builder, "done");
@@ -397,10 +397,10 @@ public final class Notifier {
                 | (android.os.Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pending = PendingIntent.getBroadcast(appContext, callId.hashCode(), confirm, flags);
         Notification.Builder builder = baseBuilder(appContext, "clip:" + callId)
-                .setContentTitle("电脑想复制以下全文（请展开核对）")
+                .setContentTitle(UiText.t("电脑想复制以下全文（请展开核对）"))
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
-                .addAction(new Notification.Action.Builder(null, "核对全文后复制", pending).build());
+                .addAction(new Notification.Action.Builder(null, UiText.t("核对全文后复制"), pending).build());
         post(appContext, notificationId("clip:" + callId), builder, "clip");
     }
 
@@ -449,17 +449,17 @@ public final class Notifier {
 
         NotificationManager mgr = manager(appContext);
         if (android.os.Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel channel = new NotificationChannel(WAKE_CHANNEL, "唤醒手机",
+            NotificationChannel channel = new NotificationChannel(WAKE_CHANNEL, UiText.t("唤醒手机"),
                     NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("任务需要手机亮屏时使用");
+            channel.setDescription(UiText.t("任务需要手机亮屏时使用"));
             channel.setSound(null, null);
             mgr.createNotificationChannel(channel);
         }
         Notification.Builder builder = new Notification.Builder(appContext, WAKE_CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("手机需要亮一下")
-                .setContentText(text == null || text.isEmpty() ? "点开继续" : text)
-                .setStyle(new Notification.BigTextStyle().bigText(text == null ? "点开继续" : text))
+                .setContentTitle(UiText.t("手机需要亮一下"))
+                .setContentText(text == null || text.isEmpty() ? UiText.t("点开继续") : text)
+                .setStyle(new Notification.BigTextStyle().bigText(text == null ? UiText.t("点开继续") : text))
                 .setContentIntent(pending)
                 .setFullScreenIntent(pending, true)
                 .setAutoCancel(true)
@@ -491,7 +491,7 @@ public final class Notifier {
                 ? new Notification.Builder(context, CHANNEL_ID) : new Notification.Builder(context);
         return builder.setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("DSH Everywhere")
-                .setContentText("有新进展，解锁查看")
+                .setContentText(UiText.t("有新进展，解锁查看"))
                 .setShowWhen(false)
                 .setGroup(group)
                 .build();
@@ -509,8 +509,8 @@ public final class Notifier {
         mgr.notify(id, one);
         // 分组摘要：没有它，几条同组提醒在通知栏里会散着排，收不起来。
         Notification.Builder summary = baseBuilder(context, group)
-                .setContentTitle("DSH 有 " + group.substring("dsh:".length()) + " 提醒")
-                .setContentText("点开看这一组")
+                .setContentTitle(UiText.t("DSH 有 ") + group.substring("dsh:".length()) + UiText.t(" 提醒"))
+                .setContentText(UiText.t("点开看这一组"))
                 .setGroup(group)
                 .setGroupSummary(true)
                 .setOnlyAlertOnce(true)
@@ -554,8 +554,8 @@ public final class Notifier {
                              java.util.List<String> labels) {
         Context appContext = context.getApplicationContext();
         Notification.Builder builder = baseBuilder(appContext, askId)
-                .setContentTitle(AppLocale.t(appContext, "DSH 有一道题等你回答", "DSH has a question for you"))
-                .setContentText(AppLocale.t(appContext, "选一个就行，不用打开应用。", "Pick an option directly from this notification."));
+                .setContentTitle(AppLocale.t(appContext, UiText.t("DSH 有一道题等你回答"), "DSH has a question for you"))
+                .setContentText(AppLocale.t(appContext, UiText.t("选一个就行，不用打开应用。"), "Pick an option directly from this notification."));
         for (String label : labels) {
             builder.addAction(0, label, answerIntent(appContext, baseUrl, askId, questionId, label));
         }
@@ -613,8 +613,8 @@ public final class Notifier {
             return;
         }
         NotificationChannel channel = new NotificationChannel(
-                SERVICE_CHANNEL_ID, "后台任务连接", NotificationManager.IMPORTANCE_MIN);
-        channel.setDescription("有任务在跑时才保持连接，锁屏也能收到提醒；平时不通知。");
+                SERVICE_CHANNEL_ID, UiText.t("后台任务连接"), NotificationManager.IMPORTANCE_MIN);
+        channel.setDescription(UiText.t("有任务在跑时才保持连接，锁屏也能收到提醒；平时不通知。"));
         channel.setShowBadge(false);
         channel.setSound(null, null);
         channel.enableVibration(false);
@@ -625,8 +625,8 @@ public final class Notifier {
     private static void createChannel(Context context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "待审批提醒", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("电脑端需要你批准或拒绝操作时显示提醒。");
+                    CHANNEL_ID, UiText.t("待审批提醒"), NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription(UiText.t("电脑端需要你批准或拒绝操作时显示提醒。"));
             manager(context).createNotificationChannel(channel);
         }
     }

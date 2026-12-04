@@ -95,18 +95,18 @@ final class SelfCheck {
 
     private static List<String> lines(Context context) {
         List<String> rows = new ArrayList<>();
-        rows.add((accessibilityOn(context) ? "✓ " : "✗ ") + "无障碍服务"
-                + (accessibilityOn(context) ? "：已开启，能读屏和点按" : "：没开，读屏和点按都不能用"));
-        rows.add((notificationsOn(context) ? "✓ " : "✗ ") + "通知"
-                + (notificationsOn(context) ? "：可以提醒" : "：没给权限，任务跑完不会提醒你"));
+        rows.add((accessibilityOn(context) ? "✓ " : "✗ ") + UiText.t("无障碍服务")
+                + (accessibilityOn(context) ? UiText.t("：已开启，能读屏和点按") : UiText.t("：没开，读屏和点按都不能用")));
+        rows.add((notificationsOn(context) ? "✓ " : "✗ ") + UiText.t("通知")
+                + (notificationsOn(context) ? UiText.t("：可以提醒") : UiText.t("：没给权限，任务跑完不会提醒你")));
         boolean batteryOk = !batteryOptimizedAway(context);
-        rows.add((batteryOk ? "✓ " : "✗ ") + "后台存活"
-                + (batteryOk ? "：已忽略电池优化" : "：还在被电池优化管，锁屏后可能被系统杀掉"));
-        rows.add((canScreenshot() ? "✓ " : "✗ ") + "截图"
-                + (canScreenshot() ? "：系统支持" : "：这台手机系统太旧（要 Android 11 以上）"));
-        rows.add((accessibilityOn(context) ? "✓ " : "✗ ") + "手势"
-                + (accessibilityOn(context) ? "：能点按和滑动" : "：无障碍没开，手势发不出去"));
-        rows.add("· 通道状态看上面「手机桥」那一行：它才是手机和电脑连没连上的判据。");
+        rows.add((batteryOk ? "✓ " : "✗ ") + UiText.t("后台存活")
+                + (batteryOk ? UiText.t("：已忽略电池优化") : UiText.t("：还在被电池优化管，锁屏后可能被系统杀掉")));
+        rows.add((canScreenshot() ? "✓ " : "✗ ") + UiText.t("截图")
+                + (canScreenshot() ? UiText.t("：系统支持") : UiText.t("：这台手机系统太旧（要 Android 11 以上）")));
+        rows.add((accessibilityOn(context) ? "✓ " : "✗ ") + UiText.t("手势")
+                + (accessibilityOn(context) ? UiText.t("：能点按和滑动") : UiText.t("：无障碍没开，手势发不出去")));
+        rows.add(UiText.t("· 通道状态看上面「手机桥」那一行：它才是手机和电脑连没连上的判据。"));
         return rows;
     }
 
@@ -125,8 +125,8 @@ final class SelfCheck {
             boolean paired = backend.optBoolean("paired", false);
             boolean ready = backend.optBoolean("adbReady", false);
             long probed = backend.optLong("lastProbeAt", 0);
-            String when = probed == 0 ? "还没探过"
-                    : ("上次确认：" + Math.max(0, (System.currentTimeMillis() - probed) / 1000) + " 秒前");
+            String when = probed == 0 ? UiText.t("还没探过")
+                    : (UiText.t("上次确认：") + Math.max(0, (System.currentTimeMillis() - probed) / 1000) + UiText.t(" 秒前"));
             if ("adb".equals(kind)) {
                 text.append(AppLocale.pick("自连通道：已配对且可用（", "Self-connect channel: paired and ready ("))
                         .append(when)
@@ -140,11 +140,11 @@ final class SelfCheck {
         }
         text.append(AdbDiscover.describe()).append("\n\n");
         new AlertDialog.Builder(activity)
-                .setTitle("手机操控自检")
+                .setTitle(UiText.t("手机操控自检"))
                 .setMessage(text.toString().trim())
-                .setPositiveButton("无障碍", (d, w) -> open(activity, "accessibility"))
-                .setNeutralButton("通知", (d, w) -> open(activity, "notifications"))
-                .setNegativeButton("关闭", null)
+                .setPositiveButton(UiText.t("无障碍"), (d, w) -> open(activity, "accessibility"))
+                .setNeutralButton(UiText.t("通知"), (d, w) -> open(activity, "notifications"))
+                .setNegativeButton(UiText.t("关闭"), null)
                 .show();
     }
 

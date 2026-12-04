@@ -106,7 +106,7 @@ public final class MiniForegroundService extends Service {
             // 服务被系统重启时这种空 Intent 很常见，所以这条不是理论上的分支。
             try {
                 startForeground(NOTIFICATION_ID,
-                        Notifier.serviceNotification(this, "正在整理连接", "等一下就好"));
+                        Notifier.serviceNotification(this, UiText.t("正在整理连接"), UiText.t("等一下就好")));
             } catch (RuntimeException ignored) {
                 // 挂不上也只能退出，别硬撑。
             }
@@ -120,7 +120,7 @@ public final class MiniForegroundService extends Service {
             startForeground(NOTIFICATION_ID, Notifier.minimalServiceNotification(this));
             ((android.app.NotificationManager) getSystemService(android.content.Context.NOTIFICATION_SERVICE))
                     .notify(NOTIFICATION_ID,
-                            Notifier.serviceNotification(this, "正在盯着任务", "锁屏后也能收到审批提醒"));
+                            Notifier.serviceNotification(this, UiText.t("正在盯着任务"), UiText.t("锁屏后也能收到审批提醒")));
         } catch (RuntimeException e) {
             // 挂不上前台通知就别硬撑，否则系统五秒后会判我们超时并把进程杀掉。
             stopSelf();
@@ -281,7 +281,7 @@ public final class MiniForegroundService extends Service {
     private void pollOnce() throws Exception {
         Net.Response response = Net.get(baseUrl + "/mini/api/pending", credential);
         if (!response.isSuccess() || response.body == null || response.body.isEmpty()) {
-            throw new IllegalStateException("查询没拿到结果（" + response.status + "）");
+            throw new IllegalStateException(UiText.t("查询没拿到结果（") + response.status + "）");
         }
         JSONObject root = new JSONObject(response.body);
         boolean nowRunning = root.has("running") ? root.optBoolean("running", false) : true;
@@ -341,7 +341,7 @@ public final class MiniForegroundService extends Service {
                         }
                         Notifier.showQuestion(this, baseUrl, id, questionId, labels);
                     } else {
-                        Notifier.showInfo(this, "DSH 有一道题等你回答", "打开应用作答。", id);
+                        Notifier.showInfo(this, UiText.t("DSH 有一道题等你回答"), UiText.t("打开应用作答。"), id);
                     }
                 }
             }
@@ -362,7 +362,7 @@ public final class MiniForegroundService extends Service {
         Net.Response response = Net.getStream(url, credential, 15000);
         trace("stream: 头部到手 " + (System.currentTimeMillis() - t0) + "ms status=" + response.status);
         if (!response.isSuccess() || response.stream == null) {
-            throw new IllegalStateException("推送连接没建立起来");
+            throw new IllegalStateException(UiText.t("推送连接没建立起来"));
         }
         BufferedReader reader = new BufferedReader(new InputStreamReader(response.stream, "UTF-8"));
         android.util.Log.i("MiniSSE", "stream open: " + url);
@@ -453,7 +453,7 @@ public final class MiniForegroundService extends Service {
                     // 读不出来就退回原来那句提示。
                 }
                 if (!drawn) {
-                    Notifier.showInfo(this, "DSH 有一道题等你回答", "打开应用作答。", id);
+                    Notifier.showInfo(this, UiText.t("DSH 有一道题等你回答"), UiText.t("打开应用作答。"), id);
                 }
             }
         }

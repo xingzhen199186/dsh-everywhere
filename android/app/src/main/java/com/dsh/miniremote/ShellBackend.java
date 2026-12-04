@@ -105,7 +105,7 @@ final class ShellBackend {
         }
         String reasonToSkip = "";
         if (!paired(context)) {
-            reasonToSkip = "还没配对";
+            reasonToSkip = UiText.t("还没配对");
         }
         if (reasonToSkip.isEmpty()) {
             String viaAdb = tryAdb(context, command, workdir, stdin);
@@ -153,7 +153,7 @@ final class ShellBackend {
             // 端口每次都可能变：缓存那次失败就现扫一次。
             AdbDiscover.Endpoint fresh = AdbShell.connectEndpoint(context);
             if (fresh == null) {
-                if (lastAdbError.isEmpty()) lastAdbError = "没找到无线调试的连接口";
+                if (lastAdbError.isEmpty()) lastAdbError = UiText.t("没找到无线调试的连接口");
                 return null;
             }
             result = AdbShell.execReusing(context, fresh.host, fresh.port, effective);

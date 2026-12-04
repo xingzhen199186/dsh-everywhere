@@ -82,7 +82,7 @@ final class NativeShell {
                 reader.join(500);
                 return new JSONObject()
                         .put("ok", false)
-                        .put("error", "命令超过 " + timeoutSeconds + " 秒还没结束，已中止")
+                        .put("error", UiText.t("命令超过 ") + timeoutSeconds + UiText.t(" 秒还没结束，已中止"))
                         .put("stdout", textOf(buffer))
                         .toString();
             }

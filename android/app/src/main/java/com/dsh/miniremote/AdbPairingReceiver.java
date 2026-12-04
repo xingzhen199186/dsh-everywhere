@@ -75,7 +75,7 @@ public final class AdbPairingReceiver extends BroadcastReceiver {
             text = intent.getStringExtra(AdbPairingNotify.EXTRA_TEXT);
         }
         if (text == null) {
-            AdbPairingNotify.done(context, "没读到配对码，再点一次「填写配对码」");
+            AdbPairingNotify.done(context, UiText.t("没读到配对码，再点一次「填写配对码」"));
             return;
         }
         AdbPairingWatcher.submitCode(context, text.toString());

@@ -104,7 +104,7 @@ final class BridgeControl {
                     BridgePoller.stopAll();
                 }
             }
-            android.util.Log.w("MiniBridge", "武装状态提交失败：" + failure);
+            android.util.Log.w("MiniBridge", UiText.t("武装状态提交失败：") + failure);
             if (onFailure != null) onFailure.onFailure(failure);
         });
     }
@@ -119,12 +119,12 @@ final class BridgeControl {
                 Net.Response response = Net.postJson(baseUrl + "/mini/api/bridge/arm",
                         "{\"armed\":true}", credential);
                 if (response.isSuccess()) {
-                    android.util.Log.i("MiniBridge", "电脑端不记得这台手机了，已补发一次武装");
+                    android.util.Log.i("MiniBridge", UiText.t("电脑端不记得这台手机了，已补发一次武装"));
                 } else {
-                    android.util.Log.w("MiniBridge", "补发武装失败：HTTP " + response.status);
+                    android.util.Log.w("MiniBridge", UiText.t("补发武装失败：HTTP ") + response.status);
                 }
             } catch (Exception err) {
-                android.util.Log.w("MiniBridge", "补发武装失败：" + err.getMessage());
+                android.util.Log.w("MiniBridge", UiText.t("补发武装失败：") + err.getMessage());
             }
         });
     }
@@ -166,7 +166,7 @@ final class BridgeControl {
                                 new String[]{savedBase, savedCredential});
                     }
                 } catch (Exception err) {
-                    android.util.Log.w("MiniBridge", "停止通知找不到保存的线路：" + err.getMessage());
+                    android.util.Log.w("MiniBridge", UiText.t("停止通知找不到保存的线路：") + err.getMessage());
                 }
             }
         }

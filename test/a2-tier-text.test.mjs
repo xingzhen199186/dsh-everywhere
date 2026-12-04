@@ -12,8 +12,8 @@ test('档位文字互斥：本任务说“本轮不再询问”，每次说“�
   assert.match(control, /本次有效/)
   // 两句话不能出现在同一个分支里，否则档位又分不出来了。
   const task = control.slice(control.indexOf('String modeText()'), control.indexOf('String actionText()'))
-  assert.match(task, /if \(ConfirmationState\.TASK\.equals\(mode\)\) return "本轮不再询问";/)
-  assert.match(task, /return "本次有效，下个动作还会问";/)
+  assert.match(task, /if \(ConfirmationState\.TASK\.equals\(mode\)\) return (?:UiText\.t\()?"本轮不再询问"(?:\))?;/)
+  assert.match(task, /return (?:UiText\.t\()?"本次有效，下个动作还会问"(?:\))?;/)
 })
 
 test('屏幕上的卡也印出档位，不只通知里印', () => {

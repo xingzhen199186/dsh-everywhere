@@ -114,8 +114,8 @@ final class TermuxRun {
         if (stdin != null) {
             intent.putExtra(EXTRA_STDIN, stdin);
         }
-        intent.putExtra(EXTRA_LABEL, "电脑请求执行命令");
-        intent.putExtra(EXTRA_DESCRIPTION, "由手机遥控执行");
+        intent.putExtra(EXTRA_LABEL, UiText.t("电脑请求执行命令"));
+        intent.putExtra(EXTRA_DESCRIPTION, UiText.t("由手机遥控执行"));
 
         Intent back = new Intent(context, TermuxResultService.class);
         back.putExtra(TermuxResultService.EXTRA_EXECUTION_ID, id);

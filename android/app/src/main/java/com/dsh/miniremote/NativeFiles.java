@@ -90,7 +90,7 @@ final class NativeFiles {
         String rootPath = root.getCanonicalPath();
         String filePath = file.getCanonicalPath();
         if (!filePath.equals(rootPath) && !filePath.startsWith(rootPath + File.separator)) {
-            throw new IllegalArgumentException("路径越界：只能访问公共存储目录");
+            throw new IllegalArgumentException(UiText.t("路径越界：只能访问公共存储目录"));
         }
         return file;
     }
@@ -98,7 +98,7 @@ final class NativeFiles {
     /** `app:`、`work:` 两种默认前缀；`public:` 仅在用户开启全盘模式后允许。 */
     static JSONObject resolve(Context context, String path) throws Exception {
         if (path == null || path.trim().isEmpty()) {
-            throw new IllegalArgumentException("路径是空的");
+            throw new IllegalArgumentException(UiText.t("路径是空的"));
         }
         String p = path.trim();
         if (p.startsWith("app:")) {
@@ -106,17 +106,17 @@ final class NativeFiles {
         }
         if (p.startsWith("work:")) {
             if (workUri(context).isEmpty()) {
-                throw new IllegalStateException("还没有选工作文件夹。请到「设置 → 屏幕操作 → 工作文件夹」选一个。");
+                throw new IllegalStateException(UiText.t("还没有选工作文件夹。请到「设置 → 屏幕操作 → 工作文件夹」选一个。"));
             }
             return new JSONObject().put("kind", "work").put("rel", strip(p.substring(5)));
         }
         if (p.startsWith("public:")) {
             if (!allFilesAllowed(context)) {
-                throw new IllegalStateException("全盘模式没有开启。请到 App 设置 →「全盘模式（实验）」打开，并在系统设置里允许「所有文件访问」。");
+                throw new IllegalStateException(UiText.t("全盘模式没有开启。请到 App 设置 →「全盘模式（实验）」打开，并在系统设置里允许「所有文件访问」。"));
             }
             return new JSONObject().put("kind", "public").put("rel", strip(p.substring(7)));
         }
-        throw new IllegalArgumentException("路径要以 app:、work: 或 public: 开头（例如 work:下载/a.txt）");
+        throw new IllegalArgumentException(UiText.t("路径要以 app:、work: 或 public: 开头（例如 work:下载/a.txt）"));
     }
 
     private static String strip(String value) {
@@ -173,11 +173,11 @@ final class NativeFiles {
             boolean truncated = false;
             if (!"work".equals(target.getString("kind"))) {
                 File dir = plainFile(context, target);
-                if (dir == null) return err("这个目录不存在：" + path);
-                if (!dir.exists()) return err("这个目录不存在：" + path);
-                if (!dir.isDirectory()) return err("这不是目录：" + path);
+                if (dir == null) return err(UiText.t("这个目录不存在：") + path);
+                if (!dir.exists()) return err(UiText.t("这个目录不存在：") + path);
+                if (!dir.isDirectory()) return err(UiText.t("这不是目录：") + path);
                 File[] children = dir.listFiles();
-                if (children == null) return err("读不了这个目录");
+                if (children == null) return err(UiText.t("读不了这个目录"));
                 for (File child : children) {
                     if (scanned >= MAX_LIST) { truncated = true; break; }
                     scanned++;
@@ -189,7 +189,7 @@ final class NativeFiles {
             } else {
                 androidx.documentfile.provider.DocumentFile dir =
                         walk(context, target.getString("rel"), false);
-                if (dir == null || !dir.isDirectory()) return err("这个目录不存在或不是目录：" + path);
+                if (dir == null || !dir.isDirectory()) return err(UiText.t("这个目录不存在或不是目录：") + path);
                 for (androidx.documentfile.provider.DocumentFile child : dir.listFiles()) {
                     if (scanned >= MAX_LIST) { truncated = true; break; }
                     scanned++;
@@ -215,12 +215,12 @@ final class NativeFiles {
             JSONObject target = resolve(context, path);
             // 二进制文件（docx/zip/pdf 等）不能按文本读：先探一下是不是文本。
             if (isBinaryPath(path)) {
-                return err("这是二进制文件（" + binaryKind(path) + "），不能按文本读。请用手机上的文件管理或文档应用打开，或先转成文本。");
+                return err(UiText.t("这是二进制文件（") + binaryKind(path) + UiText.t("），不能按文本读。请用手机上的文件管理或文档应用打开，或先转成文本。"));
             }
             List<String> lines = new ArrayList<>();
             File plain = plainFile(context, target);
             if (plain != null) {
-                if (!plain.exists() || plain.isDirectory()) return err("没有这个文件：" + path);
+                if (!plain.exists() || plain.isDirectory()) return err(UiText.t("没有这个文件：") + path);
                 try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(new FileInputStream(plain), StandardCharsets.UTF_8))) {
                     String line;
@@ -229,9 +229,9 @@ final class NativeFiles {
             } else {
                 androidx.documentfile.provider.DocumentFile file =
                         walk(context, target.getString("rel"), false);
-                if (file == null || !file.isFile()) return err("没有这个文件：" + path);
+                if (file == null || !file.isFile()) return err(UiText.t("没有这个文件：") + path);
                 try (InputStream in = context.getContentResolver().openInputStream(file.getUri())) {
-                    if (in == null) return err("打不开这个文件");
+                    if (in == null) return err(UiText.t("打不开这个文件"));
                     BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
                     String line;
                     while ((line = reader.readLine()) != null) lines.add(line);
@@ -277,31 +277,31 @@ final class NativeFiles {
 
     private static String binaryKind(String path) {
         String lower = path.toLowerCase(java.util.Locale.ROOT);
-        if (lower.endsWith(".docx") || lower.endsWith(".doc")) return "Word 文档";
-        if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) return "Excel 表格";
-        if (lower.endsWith(".pptx") || lower.endsWith(".ppt")) return "PPT 演示";
+        if (lower.endsWith(".docx") || lower.endsWith(".doc")) return UiText.t("Word 文档");
+        if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) return UiText.t("Excel 表格");
+        if (lower.endsWith(".pptx") || lower.endsWith(".ppt")) return UiText.t("PPT 演示");
         if (lower.endsWith(".pdf")) return "PDF";
-        if (lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z")) return "压缩包";
-        if (lower.endsWith(".apk") || lower.endsWith(".aab")) return "安装包";
+        if (lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z")) return UiText.t("压缩包");
+        if (lower.endsWith(".apk") || lower.endsWith(".aab")) return UiText.t("安装包");
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")
-                || lower.endsWith(".gif")) return "图片";
-        if (lower.endsWith(".mp3") || lower.endsWith(".wav")) return "音频";
+                || lower.endsWith(".gif")) return UiText.t("图片");
+        if (lower.endsWith(".mp3") || lower.endsWith(".wav")) return UiText.t("音频");
         if (lower.endsWith(".mp4") || lower.endsWith(".avi") || lower.endsWith(".mov")
-                || lower.endsWith(".mkv")) return "视频";
-        return "二进制";
+                || lower.endsWith(".mkv")) return UiText.t("视频");
+        return UiText.t("二进制");
     }
 
     static String write(Context context, String path, String content) {
         try {
             if (content != null && content.length() > MAX_WRITE_CHARS) {
-                return err("内容太长（超过 6 万字符），分成几次写。");
+                return err(UiText.t("内容太长（超过 6 万字符），分成几次写。"));
             }
             JSONObject target = resolve(context, path);
             String body = content == null ? "" : content;
             File plain = plainFile(context, target);
             if (plain != null) {
                 File parent = plain.getParentFile();
-                if (parent != null && !parent.exists() && !parent.mkdirs()) return err("建不了上级目录");
+                if (parent != null && !parent.exists() && !parent.mkdirs()) return err(UiText.t("建不了上级目录"));
                 try (FileOutputStream out = new FileOutputStream(plain, false)) {
                     out.write(body.getBytes(StandardCharsets.UTF_8));
                 }
@@ -312,14 +312,14 @@ final class NativeFiles {
             int slash = rel.lastIndexOf('/');
             String dirRel = slash < 0 ? "" : rel.substring(0, slash);
             String name = slash < 0 ? rel : rel.substring(slash + 1);
-            if (name.isEmpty()) return err("路径要以文件名结尾");
+            if (name.isEmpty()) return err(UiText.t("路径要以文件名结尾"));
             androidx.documentfile.provider.DocumentFile dir = walk(context, dirRel, true);
-            if (dir == null || !dir.isDirectory()) return err("建不了上级目录");
+            if (dir == null || !dir.isDirectory()) return err(UiText.t("建不了上级目录"));
             androidx.documentfile.provider.DocumentFile file = dir.findFile(name);
             if (file == null) file = dir.createFile("text/plain", name);
-            if (file == null) return err("建不了这个文件");
+            if (file == null) return err(UiText.t("建不了这个文件"));
             try (OutputStream out = context.getContentResolver().openOutputStream(file.getUri(), "wt")) {
-                if (out == null) return err("打不开这个文件写");
+                if (out == null) return err(UiText.t("打不开这个文件写"));
                 out.write(body.getBytes(StandardCharsets.UTF_8));
             }
             return new JSONObject().put("ok", true).put("path", path)
@@ -331,15 +331,15 @@ final class NativeFiles {
 
     static String edit(Context context, String path, String from, String to) {
         try {
-            if (from == null || from.isEmpty()) return err("要指定 old（要被替换掉的原文）");
+            if (from == null || from.isEmpty()) return err(UiText.t("要指定 old（要被替换掉的原文）"));
             String current = read(context, path, 1, Integer.MAX_VALUE / 4);
             JSONObject parsed = new JSONObject(current);
             if (!parsed.optBoolean("ok")) return current;
             String text = parsed.optString("text", "");
             int first = text.indexOf(from);
-            if (first < 0) return err("文件里没有找到要替换的文字");
+            if (first < 0) return err(UiText.t("文件里没有找到要替换的文字"));
             if (text.indexOf(from, first + from.length()) >= 0) {
-                return err("要替换的文字出现了不止一次，先写得更具体一些");
+                return err(UiText.t("要替换的文字出现了不止一次，先写得更具体一些"));
             }
             String next = text.substring(0, first) + (to == null ? "" : to) + text.substring(first + from.length());
             return write(context, path, next);
@@ -383,7 +383,7 @@ final class NativeFiles {
             } else {
                 androidx.documentfile.provider.DocumentFile dir =
                         walk(context, target.getString("rel"), false);
-                if (dir == null || !dir.isDirectory()) return err("这个目录不存在或不是目录：" + path);
+                if (dir == null || !dir.isDirectory()) return err(UiText.t("这个目录不存在或不是目录：") + path);
                 truncated = walkTree(dir, "", 0, rx, hits, scanned);
             }
             return new JSONObject().put("ok", true)
@@ -440,7 +440,7 @@ final class NativeFiles {
 
     static String grep(Context context, String path, String pattern) {
         try {
-            if (pattern == null || pattern.isEmpty()) return err("要指定 pattern");
+            if (pattern == null || pattern.isEmpty()) return err(UiText.t("要指定 pattern"));
             JSONObject target = resolve(context, path);
             JSONArray hits = new JSONArray();
             int[] budget = {MAX_SCAN_FILES};
@@ -452,7 +452,7 @@ final class NativeFiles {
             } else {
                 androidx.documentfile.provider.DocumentFile dir =
                         walk(context, target.getString("rel"), false);
-                if (dir == null) return err("这个位置不存在：" + path);
+                if (dir == null) return err(UiText.t("这个位置不存在：") + path);
                 truncated = grepTree(context, dir, "", 0, pattern, hits, budget, scanned);
             }
             return new JSONObject().put("ok", true)
@@ -567,12 +567,12 @@ final class NativeFiles {
             String mime = mimeOf(rel);
             File plain = plainFile(context, target);
             if (plain != null) {
-                if (!plain.exists() || plain.isDirectory()) return err("没有这个文件：" + path);
+                if (!plain.exists() || plain.isDirectory()) return err(UiText.t("没有这个文件：") + path);
                 uri = androidx.core.content.FileProvider.getUriForFile(
                         context, context.getPackageName() + ".fileprovider", plain);
             } else {
                 androidx.documentfile.provider.DocumentFile file = walk(context, rel, false);
-                if (file == null || !file.isFile()) return err("没有这个文件：" + path);
+                if (file == null || !file.isFile()) return err(UiText.t("没有这个文件：") + path);
                 uri = file.getUri();
             }
             android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
@@ -582,7 +582,7 @@ final class NativeFiles {
             try {
                 context.startActivity(intent);
             } catch (Exception err) {
-                return err("打不开这个文件：没有能处理 " + mime + " 的应用");
+                return err(UiText.t("打不开这个文件：没有能处理 ") + mime + UiText.t(" 的应用"));
             }
             return new JSONObject().put("ok", true).put("path", path)
                     .put("uri", uri.toString()).put("mime", mime).put("opened", true).toString();
@@ -635,12 +635,12 @@ final class NativeFiles {
     /** 把系统异常翻成人话，别把整段堆栈丢给模型。 */
     private static String reason(Exception e) {
         if (e instanceof IllegalStateException || e instanceof IllegalArgumentException) {
-            return e.getMessage() == null ? "参数不对" : e.getMessage();
+            return e.getMessage() == null ? UiText.t("参数不对") : e.getMessage();
         }
         String name = e.getClass().getSimpleName();
         String msg = e.getMessage() == null ? "" : e.getMessage();
-        if (name.contains("Security")) return "没有权限访问这个位置（如果刚授权过，重新选一次文件夹）";
-        if (name.contains("FileNotFound")) return "没有这个文件或目录";
+        if (name.contains("Security")) return UiText.t("没有权限访问这个位置（如果刚授权过，重新选一次文件夹）");
+        if (name.contains("FileNotFound")) return UiText.t("没有这个文件或目录");
         return (name + " " + msg).trim();
     }
 }
