@@ -1917,5 +1917,12 @@
  "在 Cloudflare Zero Trust 创建命名隧道，把 Public Hostname 指向 http://127.0.0.1:3090，再复制隧道 token 填到这里。地址固定，DSH 重启不用重新扫码。": "Create a named tunnel in Cloudflare Zero Trust, point Public Hostname at http://127.0.0.1:3090, then copy the tunnel token here. The address is fixed, so a DSH restart needs no new scan.",
  "旧前缀，例如 I:\\项目": "Old prefix, e.g. I:\\Project",
  "新前缀，例如 D:\\work": "New prefix, e.g. D:\\work",
- "如果你已经在插件外配好 Tailscale Funnel、反向代理或其他固定入口，把完整基础地址填在这里，例如 https://machine.tailnet.ts.net:8443。": "If you already set up Tailscale Funnel, a reverse proxy or another fixed entry outside the plugin, put the full base address here, for example https://machine.tailnet.ts.net:8443."
+ "如果你已经在插件外配好 Tailscale Funnel、反向代理或其他固定入口，把完整基础地址填在这里，例如 https://machine.tailnet.ts.net:8443。": "If you already set up Tailscale Funnel, a reverse proxy or another fixed entry outside the plugin, put the full base address here, for example https://machine.tailnet.ts.net:8443.",
+ " · 接口": " · routes: ",
+ "一共 ": "All ",
+ " 条，都在": " routes are mounted",
+ " 条，其中 ": " routes, of which ",
+ " 条不在": " are not mounted",
+ " · 最近出错 ": " · recent errors ",
+ " 条": " items"
 }
