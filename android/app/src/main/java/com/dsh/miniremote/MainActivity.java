@@ -644,7 +644,17 @@ public final class MainActivity extends Activity {
         webView.evaluateJavascript(js, null);
         String connJs = CONN_SECTION_JS.replace("__SUFCN__", UiText.t(" 条已配置").replace("'", "\\'"));
         webView.evaluateJavascript(localizeConnScript(connJs), null);
-        webView.evaluateJavascript(UPDATE_UI_JS, null);
+        // 占位符在这里替换：常量是类加载时拼的，那时语言还没定，直接拼会永远得到中文。
+        String updateJs = UPDATE_UI_JS
+                .replace("__VERP__", UiText.t("当前版本 ").replace("'", "\\'"))
+                .replace("__VERH__", UiText.t(" · 点检查看有没有新版").replace("'", "\\'"))
+                .replace("__UD__", UiText.t("正在下载 ").replace("'", "\\'"))
+                .replace("__UL__", UiText.t("已经是最新版本（").replace("'", "\\'"))
+                .replace("__ULT__", UiText.t("）。").replace("'", "\\'"))
+                .replace("__US__", UiText.t("发现新版本：本机 ").replace("'", "\\'"))
+                .replace("__UW__", UiText.t("这条线路整块传不动，改成分段下载…").replace("'", "\\'"))
+                .replace("__UN__", UiText.t("电脑端暂时没有可发的安装包。").replace("'", "\\'"));
+        webView.evaluateJavascript(updateJs, null);
         webView.evaluateJavascript(BACK_UI_JS, null);
         webView.evaluateJavascript(SETTINGS_UI_JS, null);
         webView.evaluateJavascript(BRIDGE_UI_JS, null);
@@ -1303,7 +1313,7 @@ public final class MainActivity extends Activity {
             + "var selfTag='';"
             + "try{var hh=window.MiniUpdate&&window.MiniUpdate.selfHash?window.MiniUpdate.selfHash():'';"
             + "if(hh)selfTag=hh.slice(0,8);}catch(e){}"
-            + "var TXC={ver:" + jsText("当前版本 ") + ",hint:" + jsText(" · 点检查看有没有新版") + "};"
+            + "var TXC={ver:'__VERP__',hint:'__VERH__'};"
             + "if(selfTag)say(TXC.ver+selfTag+TXC.hint);"
             + "btn.addEventListener('click',function(){"
             + "if(!window.MiniUpdate){say('这个版本还不支持自动更新。');return;}"
@@ -1327,10 +1337,7 @@ public final class MainActivity extends Activity {
             + "btn.disabled=false;return;}"
             + "var remoteTag=o.localDebug?String(o.sha256||'').slice(0,8):('v'+(o.version||'?'));"
             + "say('发现新版本：本机 '+tag+' → '+src+' '+remoteTag+'，开始下载（'+(Math.round((o.size||0)/1048576))+' MB）…');"
-            + "var TXU={down:" + jsText("正在下载 ") + ",latest:" + jsText("已经是最新版本（")
-            + ",latestTail:" + jsText("）。") + ",start:" + jsText("发现新版本：本机 ")
-            + ",switching:" + jsText("这条线路整块传不动，改成分段下载…")
-            + ",none:" + jsText("电脑端暂时没有可发的安装包。") + "};"
+            + "var TXU={down:'__UD__',latest:'__UL__',latestTail:'__ULT__',start:'__US__',switching:'__UW__',none:'__UN__'};"
             + "window.__miniUpdateProgress=function(p,mb){say(TXU.down+p+'%'+(mb?' ('+mb+')':'')+'…');};"
             + "window.__miniUpdateSwitch=function(){say(TXU.switching);};"
             + "window.__miniUpdateFail=function(detail){say(detail);};"
