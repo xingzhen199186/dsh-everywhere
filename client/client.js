@@ -892,15 +892,16 @@ window.__ModuleLoader__.load({
         // 切语言后重载一次（2026-12-05 真机）：设置页里的文案来源不止一处
         // （本文件词典、宿主给的表、注入脚本），只靠 React 重画会剩下半英半中的页面。
         // 重载最干净：页面按新语言从头渲染，一处不漏。
+        // 不整页重载（2026-12-06 用户要求）：重载会丢滚动位置、折叠状态和输入内容。
+        // 页面自己重画即可；App 注入的那几块让它按新语言重写一遍。
         try {
-          if (typeof setTimeout === 'function') {
-            setTimeout(function () {
-              if (typeof location !== 'undefined' && location && typeof location.reload === 'function') {
-                location.reload();
-              }
-            }, 40);
+          if (typeof window !== 'undefined' && window.DshMiniUi
+              && typeof window.DshMiniUi.rerenderBlocks === 'function') {
+            if (typeof setTimeout === 'function') {
+              setTimeout(function () { window.DshMiniUi.rerenderBlocks(); }, 40);
+            }
           }
-        } catch (e) { /* 重载不了就等下次渲染 */ }
+        } catch (e) { /* 不在 App 里就没有这一步 */ }
       };
       var ttsDraftState = useState({ apiKey: '', apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' });
       var ttsDraft = ttsDraftState[0];

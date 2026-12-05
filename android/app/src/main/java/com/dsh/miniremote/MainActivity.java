@@ -640,23 +640,7 @@ public final class MainActivity extends Activity {
                 + "s.textContent=" + org.json.JSONObject.quote(css) + ";"
                 + "(document.head||document.documentElement).appendChild(s);"
                 + "})();";
-        webView.evaluateJavascript(STICKY_BOTTOM_JS, null);
-        webView.evaluateJavascript(js, null);
-        String connJs = CONN_SECTION_JS.replace("__SUFCN__", UiText.t(" 条已配置").replace("'", "\\'"));
-        webView.evaluateJavascript(localizeConnScript(connJs), null);
-        // 占位符在这里替换：常量是类加载时拼的，那时语言还没定，直接拼会永远得到中文。
-        String updateJs = UPDATE_UI_JS
-                .replace("__VERP__", UiText.t("当前版本 ").replace("'", "\\'"))
-                .replace("__VERH__", UiText.t(" · 点检查看有没有新版").replace("'", "\\'"))
-                .replace("__UD__", UiText.t("正在下载 ").replace("'", "\\'"))
-                .replace("__UL__", UiText.t("已经是最新版本（").replace("'", "\\'"))
-                .replace("__ULT__", UiText.t("）。").replace("'", "\\'"))
-                .replace("__US__", UiText.t("发现新版本：本机 ").replace("'", "\\'"))
-                .replace("__UW__", UiText.t("这条线路整块传不动，改成分段下载…").replace("'", "\\'"))
-                .replace("__UN__", UiText.t("电脑端暂时没有可发的安装包。").replace("'", "\\'"))
-                .replace("__UU__", UiText.t("这个版本还不支持自动更新。").replace("'", "\\'"))
-                .replace("__UX__", UiText.t("已是最新（同版本号），但电脑上那份内容不同——发布时应先改版本号。").replace("'", "\\'"));
-        webView.evaluateJavascript(updateJs, null);
+        injectSettingsBlocks();
         webView.evaluateJavascript(BACK_UI_JS, null);
         webView.evaluateJavascript(SETTINGS_UI_JS, null);
         webView.evaluateJavascript(BRIDGE_UI_JS, null);
@@ -2370,7 +2354,50 @@ public final class MainActivity extends Activity {
     }
 
     /** 页面能调的那一端：读一份全量、写单个键、删单个键。 */
+
+    /**
+     * 重新把「连接 / 手机桥 / App 更新」这三块塞进设置页（2026-12-06）。
+     *
+     * 为什么需要它：页面切换语言时，这三块是 App 写进去的，React 重画管不到。
+     * 以前的办法是**整页重载**——正确，但会丢掉滚动位置和展开状态。
+     * 现在改成：删掉旧的、按新语言重写一遍，页面不动。
+     */
+    private void injectSettingsBlocks() {
+        String clear = "(function(){['miniConnBlock','miniBridgeBlock','miniUpdateBlock']"
+                + ".forEach(function(id){var e=document.getElementById(id);if(e&&e.parentNode)e.parentNode.removeChild(e);});"
+                + "window.__miniConnUi=0;window.__miniBridgeUi=0;window.__miniUpdateUi=0;"
+                + "window.__miniConnProbe=null;})();";
+        webView.evaluateJavascript(clear, null);
+        webView.evaluateJavascript(STICKY_BOTTOM_JS, null);
+        String connJs = CONN_SECTION_JS.replace("__SUFCN__", UiText.t(" 条已配置").replace("'", "\\'"));
+        webView.evaluateJavascript(localizeConnScript(connJs), null);
+        // 占位符在这里替换：常量是类加载时拼的，那时语言还没定，直接拼会永远得到中文。
+        String updateJs = UPDATE_UI_JS
+                .replace("__VERP__", UiText.t("当前版本 ").replace("'", "\\'"))
+                .replace("__VERH__", UiText.t(" · 点检查看有没有新版").replace("'", "\\'"))
+                .replace("__UD__", UiText.t("正在下载 ").replace("'", "\\'"))
+                .replace("__UL__", UiText.t("已经是最新版本（").replace("'", "\\'"))
+                .replace("__ULT__", UiText.t("）。").replace("'", "\\'"))
+                .replace("__US__", UiText.t("发现新版本：本机 ").replace("'", "\\'"))
+                .replace("__UW__", UiText.t("这条线路整块传不动，改成分段下载…").replace("'", "\\'"))
+                .replace("__UN__", UiText.t("电脑端暂时没有可发的安装包。").replace("'", "\\'"))
+                .replace("__UU__", UiText.t("这个版本还不支持自动更新。").replace("'", "\\'"))
+                .replace("__UX__", UiText.t("已是最新（同版本号），但电脑上那份内容不同——发布时应先改版本号。").replace("'", "\\'"));
+        webView.evaluateJavascript(updateJs, null);
+    }
+
     private final class UiPrefsBridge {
+        /** 页面切语言后调用：不重载页面，只把 App 写进去的那几块按新语言重写（2026-12-06）。 */
+        @android.webkit.JavascriptInterface
+        public void rerenderBlocks() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    injectSettingsBlocks();
+                }
+            });
+        }
+
         @android.webkit.JavascriptInterface
         public String all() {
             org.json.JSONObject out = new org.json.JSONObject();
