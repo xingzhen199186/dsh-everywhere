@@ -87,6 +87,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 先把语言读进来（2026-12-05）：注入脚本里的文案靠 AppLocale 的缓存判断中英，
+        // 缓存没预热时一律按中文拼，于是页面已经切英文、那几行还是中文。
+        AppLocale.isEn(this);
         applyWakeIntent(getIntent());
         PairingStore store = new PairingStore(this);
         try {
@@ -296,6 +299,8 @@ public final class MainActivity extends Activity {
               var body = block.querySelector('#miniConnBody');
               var summary = block.querySelector('#miniConnSummary');
               var statusSlot = block.querySelector('#miniConnStatus');
+              // 「条已配置」由 Java 侧按当前语言替换占位符（这段是注入脚本，页面词表管不到）
+              var SUFCN = '__SUFCN__';
               var actions = block.querySelector('#miniConnActions');
 
               var toggle = document.createElement('button');
@@ -345,7 +350,7 @@ public final class MainActivity extends Activity {
                 tailnetSession = tn.session === true;
                 tailnetConnected = tn.connected === true;
                 var configured = items.filter(function(it){ return it.configured; }).length;
-                summary.textContent = configured + ' / ' + items.length + ' 条已配置';
+                summary.textContent = configured + ' / ' + items.length + SUFCN;
                 var html = '';
                 items.forEach(function(it){
                   var hint;
@@ -637,7 +642,8 @@ public final class MainActivity extends Activity {
                 + "})();";
         webView.evaluateJavascript(STICKY_BOTTOM_JS, null);
         webView.evaluateJavascript(js, null);
-        webView.evaluateJavascript(localizeConnScript(CONN_SECTION_JS), null);
+        String connJs = CONN_SECTION_JS.replace("__SUFCN__", UiText.t(" 条已配置").replace("'", "\\'"));
+        webView.evaluateJavascript(localizeConnScript(connJs), null);
         webView.evaluateJavascript(UPDATE_UI_JS, null);
         webView.evaluateJavascript(BACK_UI_JS, null);
         webView.evaluateJavascript(SETTINGS_UI_JS, null);
@@ -1297,7 +1303,8 @@ public final class MainActivity extends Activity {
             + "var selfTag='';"
             + "try{var hh=window.MiniUpdate&&window.MiniUpdate.selfHash?window.MiniUpdate.selfHash():'';"
             + "if(hh)selfTag=hh.slice(0,8);}catch(e){}"
-            + "if(selfTag)say('当前版本 '+selfTag+' · 点检查看有没有新版');"
+            + "var TXC={ver:" + jsText("当前版本 ") + ",hint:" + jsText(" · 点检查看有没有新版") + "};"
+            + "if(selfTag)say(TXC.ver+selfTag+TXC.hint);"
             + "btn.addEventListener('click',function(){"
             + "if(!window.MiniUpdate){say('这个版本还不支持自动更新。');return;}"
             + "btn.disabled=true;say('正在查询…');"

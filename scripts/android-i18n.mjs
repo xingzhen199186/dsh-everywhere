@@ -35,6 +35,9 @@ function escape(text) {
 }
 
 const used = new Map() // zh -> en
+
+// 文本块（"""..."""）里的句子扫不到引号，这里补上必须进词表的几条。
+const ALWAYS = [' 条已配置', '当前版本 ', ' · 点检查看有没有新版']
 let sites = 0
 const skipped = { comment: 0, caseLabel: 0, already: 0, noTable: 0 }
 
@@ -110,6 +113,10 @@ for (const name of readdirSync(SRC).filter(n => n.endsWith('.java') && n !== 'Ap
 
 console.log(`包了 ${sites} 处，涉及 ${used.size} 条不同文案${write ? '（已写）' : '（预览）'}`)
 console.log(`跳过：case 标签 ${skipped.caseLabel}，已包过 ${skipped.already}，表里没有 ${skipped.noTable}`)
+
+for (const key of ALWAYS) {
+  if (table[key]) used.set(key, table[key])
+}
 
 if (write) {
   // 生成 UiText.java：一张静态表 + 一个查表函数
