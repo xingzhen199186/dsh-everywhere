@@ -34,7 +34,9 @@ if (!account || !accessKey || !secretKey) {
 const bucket = 'dsh-everywhere'
 const key = 'app-update.json'
 const publicBase = 'https://pub-d07b53ae593c42e295ea5482d0860d37.r2.dev'
-const apkName = 'DSH-Everywhere-0.1.0.apk'
+// 文件名跟着将要上传的那份走（2026-12-06）：版本变了就该换名字，
+// 否则 0.1.1 的包会挂在 0.1.0 的名字下面，翻日志时对不上。
+const apkName = process.env.APK_NAME || 'DSH-Everywhere-0.1.1.apk'
 
 // 从 APK 里读版本号：宁可读文件，也不手填（手填过一次就错过一次）。
 const { execFileSync } = await import('node:child_process')

@@ -1298,14 +1298,14 @@ public final class MainActivity extends Activity {
             // **把"我现在是哪个版本"写在脸上**（2026-11-09）。之前反复出现"到底装没装上"
             // 的扯皮：界面只回答"是不是最新"，不回答"我是谁"。这里显示本机安装包的指纹前 8 位，
             // 和电脑端报的那串一比，一眼就能看出是不是同一份。
+            + "var TXU={down:'__UD__',latest:'__UL__',latestTail:'__ULT__',start:'__US__',switching:'__UW__',none:'__UN__',unsupported:'__UU__',diff:'__UX__',vname:'__VNAME__'};"
             + "var selfTag='';"
             + "try{var hh=window.MiniUpdate&&window.MiniUpdate.selfHash?window.MiniUpdate.selfHash():'';"
             + "if(hh)selfTag=hh.slice(0,8);}catch(e){}"
             + "var TXC={ver:'__VERP__',hint:'__VERH__'};"
-            + "if(selfTag)say(TXC.ver+selfTag+TXC.hint);"
+            + "if(selfTag)say(TXC.ver+(__DEBUG__?selfTag:TXU.vname)+TXC.hint);"
             + "btn.addEventListener('click',function(){"
             + "if(!window.MiniUpdate){say(TXU.unsupported);return;}"
-            + "var TXU={down:'__UD__',latest:'__UL__',latestTail:'__ULT__',start:'__US__',switching:'__UW__',none:'__UN__',unsupported:'__UU__',diff:'__UX__'};"
             + "setBusy(true);say('正在查询…');"
             + "var raw='';try{raw=window.MiniUpdate.checkUpdate();}catch(e){raw='';}"
             + "var o=null;try{o=JSON.parse(raw||'{}');}catch(e){o=null;}"
@@ -2382,6 +2382,10 @@ public final class MainActivity extends Activity {
                 .replace("__UW__", UiText.t("这条线路整块传不动，改成分段下载…").replace("'", "\\'"))
                 .replace("__UN__", UiText.t("电脑端暂时没有可发的安装包。").replace("'", "\\'"))
                 .replace("__UU__", UiText.t("这个版本还不支持自动更新。").replace("'", "\\'"))
+                .replace("__VNAME__", "v" + BuildConfig.VERSION_NAME)
+                // 调试包显示指纹（开发时认"是不是刚打的那份"）；正式包显示版本名。
+                .replace("__DEBUG__", String.valueOf((getApplicationInfo().flags
+                        & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0))
                 .replace("__UX__", UiText.t("已是最新（同版本号），但电脑上那份内容不同——发布时应先改版本号。").replace("'", "\\'"));
         webView.evaluateJavascript(updateJs, null);
     }
