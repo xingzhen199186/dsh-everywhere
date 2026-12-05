@@ -49,12 +49,13 @@ android {
 
         // 两个 flavor 都继承这里的版本号；禁止给 bridge 单独设置更高的号段。
         // 2026-11-27：新项目版本重新起算，versionName 为 0.1.0。
+        // 2026-12-06：对外发布 0.1.1（英文界面、更新流程修正、语言切换不重载）。
         // versionCode 从 18 起：真机上已装过的开发包最高到 17（11-16 对外包是 10），
         // 写更小的号会被系统判为降级而拒装。对外显示始终是 0.1.0；
         // 内部构建号只在系统比较新旧时起作用。
         // 旧开发包号段更大，系统会拒绝降级安装；老用户需先卸载，不能覆盖更新。
-        versionCode = providers.gradleProperty("appVersionCode").orElse("41").get().toInt()
-        versionName = providers.gradleProperty("appVersionName").orElse("0.1.0").get()
+        versionCode = providers.gradleProperty("appVersionCode").orElse("42").get().toInt()
+        versionName = providers.gradleProperty("appVersionName").orElse("0.1.1").get()
 
         // 正式版的应用内更新直接读公开更新清单，不再依赖电脑上的开发产物；
         // 清单里给出正式签名包的地址、大小和 SHA-256（2026-11-16）。
