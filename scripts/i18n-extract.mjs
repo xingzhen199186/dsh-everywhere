@@ -69,7 +69,7 @@ const SOURCES = [
   { name: 'phone', glob: 'lib', ext: '.js', prefix: 'page' },
 ]
 
-async function collect() {
+export async function collect() {
   const { readdirSync, statSync } = await import('node:fs')
   const groups = {}
   const walk = (dir, ext, out) => {
@@ -96,7 +96,13 @@ async function collect() {
   return groups
 }
 
-const groups = await collect()
+// 被测试 import 时不要执行主流程（否则 process.exit 会把测试进程带走）。
+const directRun = process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('i18n-extract.mjs')
+const groups = directRun ? await collect() : {}
+if (!directRun) {
+  // 什么都不做：调用方自己拿 collect()
+} else {
+
 const total = Object.values(groups).reduce((n, list) => n + list.length, 0)
 
 const inventoryPath = join(ROOT, 'i18n/inventory.json')
@@ -120,3 +126,4 @@ writeFileSync(tablePath, JSON.stringify(table, null, 1) + '\n')
 const filled = Object.values(table).filter(Boolean).length
 console.log(`inventory 已写：${total} 句`)
 console.log(`table 现状：${Object.keys(table).length} 条，已翻 ${filled} 条，新增待翻 ${added} 条`)
+}
