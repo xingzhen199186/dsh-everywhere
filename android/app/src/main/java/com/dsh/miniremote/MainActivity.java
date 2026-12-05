@@ -289,7 +289,7 @@ public final class MainActivity extends Activity {
                 '<div class="row"><div>'
                 + '<div class="label">连接</div>'
                 + '<div class="hint" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
-                + '<span id="miniConnStatus">—</span><span>·</span><span id="miniConnSummary"></span>'
+                + '<span id="miniConnStatus"></span><span id="miniConnSep" hidden>·</span><span id="miniConnSummary"></span>'
                 + '</div></div>'
                 + '<div id="miniConnActions" style="display:flex;gap:8px;flex:0 0 auto"></div>'
                 + '</div>'
@@ -303,16 +303,46 @@ public final class MainActivity extends Activity {
               var SUFCN = '__SUFCN__';
               var actions = block.querySelector('#miniConnActions');
 
+              // 箭头式展开（2026-12-06 用户要求）：和下面「手机操控」同一套手势——
+              // 同一支箭头，展开时转 90°，不再是一个带边框的「展开」方块。
               var toggle = document.createElement('button');
-              toggle.className = 'btn';
+              toggle.className = 'mini-ico';
               toggle.type = 'button';
-              toggle.textContent = '展开';
+              toggle.setAttribute('aria-expanded', 'false');
+              toggle.style.transition = 'transform .15s';
+              toggle.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none"'
+                + ' stroke="currentColor" stroke-width="2.2" stroke-linecap="round"'
+                + ' stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
 
               // 页面本来那条「连接」（状态 + 重连）搬进来，旧行藏掉：设置里只留一处。
               var reconnect = document.getElementById('btnReconnect');
               var connHint = document.getElementById('connHint');
               var oldRow = reconnect ? reconnect.closest('.row') : null;
-              if (connHint) statusSlot.replaceWith(connHint);
+              // 页面自己那条「连接状态」搬进来。搬不到就把这一格整个收掉——
+              // 留一个「—」等于告诉用户"这里本来有状态"，比不显示更糟（2026-12-06 用户发现）。
+              // 页面那条状态有时还没渲染出来（设置页是异步画的）：等它一会儿，
+              // 两秒内还不出现就把这一格收掉，绝不留一个「—」（2026-12-06 用户发现）。
+              // 不搬页面那个节点：它是页面自己管的，一搬走它重画时就报错、连节点都没了
+              // （2026-12-06 真机）。改成**照抄它的字**——它变一次，这边跟一次。
+              (function adoptHint(tries){
+                var hint = document.getElementById('connHint');
+                if (hint && statusSlot) {
+                  statusSlot.textContent = hint.textContent;
+                  var sep = block.querySelector('#miniConnSep');
+                  if (sep) sep.hidden = false;
+                  if (typeof MutationObserver === 'function') {
+                    new MutationObserver(function(){
+                      statusSlot.textContent = hint.textContent;
+                    }).observe(hint, { childList: true, characterData: true, subtree: true });
+                  }
+                  return;
+                }
+                if (tries > 0) {
+                  setTimeout(function(){ adoptHint(tries - 1); }, 100);
+                } else if (statusSlot && statusSlot.parentNode) {
+                  statusSlot.parentNode.removeChild(statusSlot);
+                }
+              })(20);
               if (reconnect) actions.appendChild(reconnect);
               actions.appendChild(toggle);
               if (oldRow) oldRow.hidden = true;
@@ -320,7 +350,8 @@ public final class MainActivity extends Activity {
               toggle.addEventListener('click', function(){
                 var open = !body.hidden;
                 body.hidden = open;
-                toggle.textContent = open ? '展开' : '收起';
+                toggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+                toggle.style.transform = open ? '' : 'rotate(90deg)';
               });
 
               function esc(v){
@@ -358,11 +389,11 @@ public final class MainActivity extends Activity {
                   if (it.configured) {
                     hint = esc(it.url) + (it.current ? ' · 使用中' : '');
                     buttons = it.current
-                      ? '<button class="mini-ico" type="button" disabled title=UiText.t("正在用")>' + ICON_CHECK + '</button>'
-                      : '<button class="mini-ico" type="button" data-use="' + esc(it.url) + '" title=UiText.t("切换到这条")>' + ICON_SWITCH + '</button>';
+                      ? '<button class="mini-ico" type="button" disabled title="__T_IN_USE__">' + ICON_CHECK + '</button>'
+                      : '<button class="mini-ico" type="button" data-use="' + esc(it.url) + '" title="__T_SWITCH__">' + ICON_SWITCH + '</button>';
                   } else {
                     hint = '未配置 · 点进来填地址或扫码';
-                    buttons = '<button class="mini-ico" type="button" title=UiText.t("配置")>'
+                    buttons = '<button class="mini-ico" type="button" title="__T_SETUP__">'
                       + '<svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>';
                   }
                   html += row(it.label, hint, buttons, it.url, it.current, it.kind);
@@ -640,10 +671,11 @@ public final class MainActivity extends Activity {
                 + "s.textContent=" + org.json.JSONObject.quote(css) + ";"
                 + "(document.head||document.documentElement).appendChild(s);"
                 + "})();";
+        // 这行曾经在重构「重写注入块」时被一起删掉：样式没进来，注入的按钮全成了系统默认方块（2026-12-06 用户发现）。
+        webView.evaluateJavascript(js, null);
         injectSettingsBlocks();
         webView.evaluateJavascript(BACK_UI_JS, null);
         webView.evaluateJavascript(SETTINGS_UI_JS, null);
-        webView.evaluateJavascript(BRIDGE_UI_JS, null);
         applyBridgeArm();
     }
 
@@ -2363,13 +2395,45 @@ public final class MainActivity extends Activity {
      * 现在改成：删掉旧的、按新语言重写一遍，页面不动。
      */
     private void injectSettingsBlocks() {
-        String clear = "(function(){['miniConnBlock','miniBridgeBlock','miniUpdateBlock']"
+        // 设置页由页面自己重画：语言一换，节点会被换掉，此刻注入就白注了（2026-12-06 真机）。
+        // 所以先确认容器在，再动手；不在就等一会儿重试，最多等两秒。
+        injectSettingsBlocks(20);
+    }
+
+    private void injectSettingsBlocks(final int retries) {
+        webView.evaluateJavascript(
+                "(function(){return !!document.querySelector('#settings .sheet-body');})()",
+                new android.webkit.ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if (value != null && value.contains("true")) {
+                            injectSettingsBlocksNow();
+                        } else if (retries > 0) {
+                            mainHandler.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    injectSettingsBlocks(retries - 1);
+                                }
+                            }, 100);
+                        }
+                    }
+                });
+    }
+
+    private void injectSettingsBlocksNow() {
+        // 这些行各自独立挂在设置页上，不在 miniBridgeBlock 里面（2026-12-06 真机发现）：
+        // 只删容器会把它们留下，于是每重写一次就多出五条「手机操控」。
+        String clear = "(function(){['miniConnBlock','miniBridgeBlock','miniBridgeError','miniPhoneCtl',"
+                + "'miniTermuxRow','miniWorkRow','miniCheckRow','miniUpdateBlock']"
                 + ".forEach(function(id){var e=document.getElementById(id);if(e&&e.parentNode)e.parentNode.removeChild(e);});"
                 + "window.__miniConnUi=0;window.__miniBridgeUi=0;window.__miniUpdateUi=0;"
                 + "window.__miniConnProbe=null;})();";
         webView.evaluateJavascript(clear, null);
         webView.evaluateJavascript(STICKY_BOTTOM_JS, null);
-        String connJs = CONN_SECTION_JS.replace("__SUFCN__", UiText.t(" 条已配置").replace("'", "\\'"));
+        String connJs = CONN_SECTION_JS.replace("__SUFCN__", UiText.t(" 条已配置").replace("'", "\\'"))
+                .replace("__T_IN_USE__", UiText.t("正在用").replace("\"", "&quot;"))
+                .replace("__T_SWITCH__", UiText.t("切换到这条").replace("\"", "&quot;"))
+                .replace("__T_SETUP__", UiText.t("配置").replace("\"", "&quot;"));
         webView.evaluateJavascript(localizeConnScript(connJs), null);
         // 占位符在这里替换：常量是类加载时拼的，那时语言还没定，直接拼会永远得到中文。
         String updateJs = UPDATE_UI_JS
@@ -2388,6 +2452,9 @@ public final class MainActivity extends Activity {
                         & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0))
                 .replace("__UX__", UiText.t("已是最新（同版本号），但电脑上那份内容不同——发布时应先改版本号。").replace("'", "\\'"));
         webView.evaluateJavascript(updateJs, null);
+        // 桥那一组（手机操控、终端、工作文件夹、自检）在同一个函数里补回：
+        // 先清空、再由别处注入，顺序一乱就只剩空壳（2026-12-06 真机）。
+        webView.evaluateJavascript(BRIDGE_UI_JS, null);
     }
 
     private final class UiPrefsBridge {
