@@ -1446,6 +1446,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onResume() {
+        refreshAddressesIfStale();
         super.onResume();
         isResumed = true;
         // 回到前台时重新按地址池顺序探测；网络切换后的首次操作不会长期困在旧地址。
@@ -2118,6 +2119,28 @@ public final class MainActivity extends Activity {
      * 它永远不会知道，于是"电脑明明通着、App 却三路全失败"。这里在每次选中线路时
      * 顺手取一份最新地址池，只做**并集**（不删用户手动加的），有变化才落盘。
      */
+    /** 上次成功更新地址池的时刻（2026-12-05）：用来判断"这份名单还新不新"。 */
+    private static volatile long addressesRefreshedAt = 0L;
+
+    /**
+     * 回到前台时按需刷新地址池（2026-12-05）。
+     *
+     * 为什么不是每次打开设置页都问：那属于把简单的事做贵了。行业里的通行做法是
+     * **缓存 + TTL + 失败再发现**——平时用缓存，过期了才后台核一次，连不上时立刻重来。
+     * 这里取十分钟：够短，能跟上换网段/换域名；够长，正常使用几乎不产生请求。
+     */
+    private void refreshAddressesIfStale() {
+        if (credentials == null || loadedBase == null || loadedBase.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - addressesRefreshedAt < 10 * 60 * 1000L) {
+            return;
+        }
+        addressesRefreshedAt = now;
+        refreshAddressesFromServer(loadedBase);
+    }
+
     private void refreshAddressesFromServer(final String baseUrl) {
         final PairingStore.Credentials snapshot = credentials;
         if (snapshot == null || baseUrl == null) {
@@ -2182,6 +2205,8 @@ public final class MainActivity extends Activity {
                         }
                     });
                 } catch (Exception ignored) {
+                    // 失败就清掉时间戳：下次回前台立刻再试一次，而不是干等十分钟。
+                    addressesRefreshedAt = 0L;
                     // 地址池刷新是锦上添花：失败就沿用已有的池子，不打扰用户。
                 }
             }
