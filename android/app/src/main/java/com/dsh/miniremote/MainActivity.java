@@ -1009,10 +1009,8 @@ public final class MainActivity extends Activity {
             + "var btn=document.getElementById('miniBridgeBtn');"
             + "var hint=document.getElementById('miniBridgeHint');"
             + "function paint(s){"
-            + "var armed=s&&s.armed===true;"
-            + "var online=s&&s.online===true;"
-            + "btn.textContent=armed?TXA.close:TXA.open;"
-            + "var fails=(s&&s.failures)||0;"
+            // 这张表原来声明在用它之后（var 提升成 undefined），一读就抛错，
+            // 外层 catch 又把错误说成"状态读不到"——于是点了允许也像没开（2026-12-06 真机）。
             + "var TXA={on:" + jsText("已连接：电脑可以与这台手机收发指令")
             + ",retry:" + jsText("已开启，但还没连上电脑，正在自动重连")
             + ",linking:" + jsText("正在连接电脑…")
@@ -1020,6 +1018,10 @@ public final class MainActivity extends Activity {
             + ",open:" + jsText(UiText.t("打开")) + ",close:" + jsText(UiText.t("关闭"))
             + ",onShort:" + jsText(UiText.t("已连接")) + ",linkingShort:" + jsText(UiText.t("连接中"))
             + ",offShort:" + jsText(UiText.t("未开启")) + "};"
+            + "var armed=s&&s.armed===true;"
+            + "var online=s&&s.online===true;"
+            + "btn.textContent=armed?TXA.close:TXA.open;"
+            + "var fails=(s&&s.failures)||0;"
             + "hint.textContent=armed"
             + "?(online?TXA.on:(fails>=2?TXA.retry:TXA.linking))"
             + ":TXA.off;"
@@ -1192,15 +1194,21 @@ public final class MainActivity extends Activity {
             + "paintConfirm();"
             + "setInterval(paintConfirm,3000);"
             + "function read(){try{paint(JSON.parse(window.MiniBridge.state()||'{}'));}"
-            + "catch(e){var h=document.getElementById('miniBridgeHint');"
+            + "catch(e){try{console.error('[miniBridge] read failed',e);}catch(_){}"
+            + "var h=document.getElementById('miniBridgeHint');"
             + "if(h)h.textContent='状态读不到（界面与手机可能已断开）';}}"
             + "window.miniBridgeStatus=function(){read();};"
-            + "btn.addEventListener('click',function(){"
-            + "var now=JSON.parse(window.MiniBridge.state()||'{}');"
+            // 点击绑在 document 上，不绑某个按钮节点（2026-12-06 真机）：
+            // 设置页重画一次，旧节点就成孤儿，绑在它上面的点击永远收不到。
+            + "if(!window.__miniBridgeClick){window.__miniBridgeClick=1;"
+            + "document.addEventListener('click',function(ev){"
+            + "var t=ev.target&&ev.target.closest?ev.target.closest('#miniBridgeBtn'):null;"
+            + "if(!t)return;"
+            + "var now={};try{now=JSON.parse(window.MiniBridge.state()||'{}');}catch(e){}"
             + "var next=!(now&&now.armed===true);"
             + "try{paint(JSON.parse(window.MiniBridge.arm(next)||'{}'));}catch(e){}"
             + "setTimeout(read,1200);"
-            + "});"
+            + "});}"
             + "read();"
             // 光靠"状态变化时推一次"不够：心跳上线的那一刻页面可能还没准备好，
             // 那一次推送就落空了，而之后再没有变化、也就不会再推——界面永远停在
