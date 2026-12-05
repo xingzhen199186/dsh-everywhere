@@ -1280,7 +1280,7 @@ public final class MainActivity extends Activity {
             + "})();";
 
     private static final String UPDATE_UI_JS = "(function(){"
-            + "if(window.__miniUpdateUi)return;"
+            + "if(window.__miniUpdateUi&&document.getElementById('miniUpdateBlock'))return;"
             + "var host=document.querySelector('#settings .sheet-body');"
             + "if(!host)return;"
             + "window.__miniUpdateUi=1;"
@@ -1305,8 +1305,10 @@ public final class MainActivity extends Activity {
             + "}"
             + "place();"
             + "var btn=document.getElementById('miniUpdateBtn');"
-            + "var hint=document.getElementById('miniUpdateHint');"
-            + "function say(t){hint.textContent=t;}"
+            // **每次都按 id 现查**（2026-12-05 真机）：页面重绘会把旧节点换掉，
+            // 抓住不放的引用就成了"往空气里写字"——界面永远停在「正在查询…」。
+            + "function say(t){var el=document.getElementById('miniUpdateHint');if(el)el.textContent=t;}"
+            + "function setBusy(on){var b=document.getElementById('miniUpdateBtn');if(b)b.disabled=on;}"
             // **把"我现在是哪个版本"写在脸上**（2026-11-09）。之前反复出现"到底装没装上"
             // 的扯皮：界面只回答"是不是最新"，不回答"我是谁"。这里显示本机安装包的指纹前 8 位，
             // 和电脑端报的那串一比，一眼就能看出是不是同一份。
@@ -1317,11 +1319,11 @@ public final class MainActivity extends Activity {
             + "if(selfTag)say(TXC.ver+selfTag+TXC.hint);"
             + "btn.addEventListener('click',function(){"
             + "if(!window.MiniUpdate){say('这个版本还不支持自动更新。');return;}"
-            + "btn.disabled=true;say('正在查询…');"
+            + "setBusy(true);say('正在查询…');"
             + "var raw='';try{raw=window.MiniUpdate.checkUpdate();}catch(e){raw='';}"
             + "var o=null;try{o=JSON.parse(raw||'{}');}catch(e){o=null;}"
             + "(function(){"
-            + "if(!o||!o.ok){say((o&&o.error)||TXU.none);btn.disabled=false;return;}"
+            + "if(!o||!o.ok){say((o&&o.error)||TXU.none);setBusy(false);return;}"
             + "var mine=window.MiniUpdate.selfHash?window.MiniUpdate.selfHash():'';"
             // **按包的性质分流**（2026-11-16）：调试包比内容（版本号常年不动），
             // 正式包比版本号（否则同一份源码重打一次就误报"有新版本"）。
@@ -1334,7 +1336,7 @@ public final class MainActivity extends Activity {
             + "if(fresh){"
             + "if(decide==='same-version-different-content'){say('已是最新（'+tag+'）。'+src+'上有一份同版本号但内容不同的包——发布时应先改版本号。');}"
             + "else{say(TXU.latest+tag+TXU.latestTail);}"
-            + "btn.disabled=false;return;}"
+            + "setBusy(false);return;}"
             + "var remoteTag=o.localDebug?String(o.sha256||'').slice(0,8):('v'+(o.version||'?'));"
             + "say('发现新版本：本机 '+tag+' → '+src+' '+remoteTag+'，开始下载（'+(Math.round((o.size||0)/1048576))+' MB）…');"
             + "var TXU={down:'__UD__',latest:'__UL__',latestTail:'__ULT__',start:'__US__',switching:'__UW__',none:'__UN__'};"
@@ -1344,7 +1346,7 @@ public final class MainActivity extends Activity {
             + "window.MiniUpdate.install(o.url, o.size||0, o.sha256||'');"
             // 原来这里会再写一句"下载完成后会弹出安装界面"（2026-11-10 用户要求去掉）：
             // 进度百分比本身已经说明在下载，安装器弹出来是自然的事，多一句只是噪音。
-            + "setTimeout(function(){btn.disabled=false;},1200);"
+            + "setTimeout(function(){setBusy(false);},1200);"
             + "})();"
             + "});"
             + "})();";
