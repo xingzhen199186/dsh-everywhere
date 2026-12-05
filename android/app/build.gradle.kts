@@ -55,7 +55,7 @@ android {
         // 内部构建号只在系统比较新旧时起作用。
         // 旧开发包号段更大，系统会拒绝降级安装；老用户需先卸载，不能覆盖更新。
         versionCode = providers.gradleProperty("appVersionCode").orElse("49").get().toInt()
-        versionName = providers.gradleProperty("appVersionName").orElse("0.1.2").get()
+        versionName = providers.gradleProperty("appVersionName").orElse("0.1.1").get()
 
         // 正式版的应用内更新直接读公开更新清单，不再依赖电脑上的开发产物；
         // 清单里给出正式签名包的地址、大小和 SHA-256（2026-11-16）。
