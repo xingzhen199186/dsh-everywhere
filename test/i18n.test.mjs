@@ -5,7 +5,15 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-const inv = JSON.parse(readFileSync(join(ROOT, 'i18n/inventory.json'), 'utf8'))
+// 清单是生成物、不进 git（见 .gitignore）。CI 里没有这个文件，就地扫一遍，
+// 不能因为"文件不在"就把这道闸门跳过——那等于把翻译检查关掉了（2026-12-05）。
+let inv = null
+try {
+  inv = JSON.parse(readFileSync(join(ROOT, 'i18n/inventory.json'), 'utf8'))
+} catch {
+  const { collect } = await import('../scripts/i18n-extract.mjs')
+  inv = await collect()
+}
 const table = JSON.parse(readFileSync(join(ROOT, 'i18n/table.json'), 'utf8'))
 
 test('界面文字：代码里出现的每一句都已登记进翻译表', () => {
