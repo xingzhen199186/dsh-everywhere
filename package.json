@@ -1,6 +1,6 @@
 {
   "name": "dsh-everywhere",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "将dsh能力从核心PC设备延伸到移动端、其他电脑等多场景，并匹配远程操控、跨机协作等功能。",
   "type": "module",
   "main": "lib/index.js",
