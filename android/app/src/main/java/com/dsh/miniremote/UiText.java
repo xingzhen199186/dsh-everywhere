@@ -67,6 +67,7 @@ public final class UiText {
         EN.put("打不开这个文件", "Cannot open this file");
         EN.put("打不开这个文件：没有能处理", "Cannot open this file: nothing can handle it");
         EN.put("打不开这个文件写", "Cannot open this file for writing");
+        EN.put("打开", "On");
         EN.put("打开 App 被系统拦住了", "The system blocked opening the app");
         EN.put("打开电脑端 DSH 的手机配对面板，复制任意一枚配对链接后粘贴到这里。链接中的一次性 grant 不是设备凭据。", "Open the phone pairing panel in DSH on the computer, copy any pairing link and paste it here. The one-time grant in that link is not a device credential.");
         EN.put("打开失败：", "Could not open: ");
@@ -102,6 +103,7 @@ public final class UiText {
         EN.put("电脑端需要你批准或拒绝操作时显示提醒。", "Show a reminder when the computer needs you to approve or reject an action.");
         EN.put("电脑端已经没有授权，这条复制确认作废", "The computer is no longer authorized, so this copy confirmation is void");
         EN.put("电脑端有一项操作等待你处理。", "An item on the computer is waiting for you.");
+        EN.put("电脑回应「凭据不认」（HTTP", "The computer rejected the credential (HTTP ");
         EN.put("电脑没有返回文件编号。", "The computer did not return a file ID.");
         EN.put("电脑请求执行命令", "The computer asked to run a command");
         EN.put("电脑想操作你的手机", "The computer wants to use your phone");
@@ -187,6 +189,7 @@ public final class UiText {
         EN.put("截图失败：", "Screenshot failed: ");
         EN.put("截一张屏", "Take a screenshot");
         EN.put("解锁后打开这个提醒即可看到。", "Unlock and tap this alert to review.");
+        EN.put("解析端口失败：", "Could not read the port: ");
         EN.put("拒绝", "Deny");
         EN.put("开不了会话（端口或钥匙不对）", "Could not open a session (wrong port or key)");
         EN.put("开会话失败", "Failed to open session");
@@ -206,6 +209,7 @@ public final class UiText {
         EN.put("连接被关闭", "The connection was closed");
         EN.put("连接服务器超时，请检查网络后重试。", "Connecting to the server timed out. Check the network and try again.");
         EN.put("连接复用：连续 5 条命令", "Connection reused: five commands in a row");
+        EN.put("连接中", "Connecting");
         EN.put("链接", "Link");
         EN.put("链接里没有 grant，请复制完整的配对链接。", "The link has no grant; copy the full pairing link.");
         EN.put("路径是空的", "The path is empty");
@@ -366,6 +370,7 @@ public final class UiText {
         EN.put("退出后这台手机需要重新登录才能用内置 Tailscale。别的线路不受影响。", "After signing out, this phone must sign in again to use built-in Tailscale. Other lines are unaffected.");
         EN.put("网络请求失败，请稍后重试。", "The network request failed; try again later.");
         EN.put("往输入框里填字", "Type text into the input field");
+        EN.put("未开启", "Not enabled");
         EN.put("未开启手机桥：没有获得本机确认", "Phone bridge not on: it was not confirmed on this phone");
         EN.put("未配置 · 点进来填地址或扫码", "Not set up · tap to enter an address or scan");
         EN.put("未武装响应带有调用，已整批拒绝", "An unarmed response carried calls, so the whole batch was rejected");
@@ -428,6 +433,7 @@ public final class UiText {
         EN.put("已复制到剪贴板", "Copied to the clipboard");
         EN.put("已经有一枚授权密钥的话，也可以直接粘在下面（老办法，不用登录）", "Or paste an auth key below directly (no browser sign-in needed)");
         EN.put("已拒绝", "Rejected");
+        EN.put("已连接", "Connected");
         EN.put("已连上，用时约", "Connected, took about ");
         EN.put("已批准", "Approved");
         EN.put("已清空。", "Cleared.");
@@ -490,6 +496,7 @@ public final class UiText {
         EN.put("这项请求已在别处处理。", "This request was already handled elsewhere.");
         EN.put("正在保存……", "Saving…");
         EN.put("正在盯着任务", "Watching the task");
+        EN.put("正在配对（端口", "Pairing (port ");
         EN.put("正在启动内置 Tailscale……", "Starting built-in Tailscale…");
         EN.put("正在启动内置 Tailscale……第一次要十几秒。", "Starting built-in Tailscale… the first time takes about ten seconds.");
         EN.put("正在清空……", "Clearing...");
@@ -512,6 +519,7 @@ public final class UiText {
         EN.put("字节）", " bytes)");
         EN.put("自建中继", "Self-hosted relay");
         EN.put("自连调试口时在这里填 6 位码，不用离开系统对话框", "Enter the 6-digit code here when connecting to the debug port yourself; no need to leave the system dialog");
+        EN.put("自连通道：已配对且可用（", "Self-connect channel: paired and ready (");
         EN.put("自连通道暂时不可用，已改用 Termux 执行。", "The self-channel is unavailable right now, so this ran in Termux instead.");
         EN.put("DSH 后台连接被系统挂起", "DSH background connection was suspended by the system");
         EN.put("DSH 任务完成", "DSH task finished");

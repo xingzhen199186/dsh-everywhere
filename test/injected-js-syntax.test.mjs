@@ -46,6 +46,16 @@ function extract(source, name) {
       i++
       continue
     }
+    // 注入脚本里有些文案是 `jsText("中文")`：Java 侧按当前语言选好再拼进去。
+    // 解析时把它当成一个普通字符串占位，否则拼出来的 JS 会缺一段。
+    if (expr.startsWith('jsText(', i)) {
+      const open = i + 'jsText('.length
+      let j = open
+      while (j < expr.length && expr[j] !== ')') j++
+      out += '"tx"'
+      i = j
+      continue
+    }
     if (c === '"') {
       let j = i + 1
       let literal = ''

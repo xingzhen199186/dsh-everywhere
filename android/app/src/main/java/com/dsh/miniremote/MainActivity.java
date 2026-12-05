@@ -977,14 +977,21 @@ public final class MainActivity extends Activity {
             + "function paint(s){"
             + "var armed=s&&s.armed===true;"
             + "var online=s&&s.online===true;"
-            + "btn.textContent=armed?'关闭':'打开';"
+            + "btn.textContent=armed?TXA.close:TXA.open;"
             + "var fails=(s&&s.failures)||0;"
+            + "var TXA={on:" + jsText("已连接：电脑可以与这台手机收发指令")
+            + ",retry:" + jsText("已开启，但还没连上电脑，正在自动重连")
+            + ",linking:" + jsText("正在连接电脑…")
+            + ",off:" + jsText("关着时，电脑看不到这台手机")
+            + ",open:" + jsText(UiText.t("打开")) + ",close:" + jsText(UiText.t("关闭"))
+            + ",onShort:" + jsText(UiText.t("已连接")) + ",linkingShort:" + jsText(UiText.t("连接中"))
+            + ",offShort:" + jsText(UiText.t("未开启")) + "};"
             + "hint.textContent=armed"
-            + "?(online?'已连接：电脑可以与这台手机收发指令':(fails>=2?'已开启，但还没连上电脑，正在自动重连':'正在连接电脑…'))"
-            + ":'关着时，电脑看不到这台手机';"
+            + "?(online?TXA.on:(fails>=2?TXA.retry:TXA.linking))"
+            + ":TXA.off;"
             // 收起时也要能看出电脑现在能不能用这台手机，所以在组标题上带一句（2026-11-17）。
             + "var gs=document.getElementById('miniPhoneCtlState');"
-            + "if(gs)gs.textContent=armed?(online?'已连接':'连接中'):'未开启';"
+            + "if(gs)gs.textContent=armed?(online?TXA.onShort:TXA.linkingShort):TXA.offShort;"
             + "}"
             // 无障碍那一行：开着说清能力，关着给路径；任何情况都给一个去设置的入口
             + "function paintA11y(){"
@@ -1297,7 +1304,7 @@ public final class MainActivity extends Activity {
             + "var raw='';try{raw=window.MiniUpdate.checkUpdate();}catch(e){raw='';}"
             + "var o=null;try{o=JSON.parse(raw||'{}');}catch(e){o=null;}"
             + "(function(){"
-            + "if(!o||!o.ok){say((o&&o.error)||'电脑端暂时没有可发的安装包。');btn.disabled=false;return;}"
+            + "if(!o||!o.ok){say((o&&o.error)||TXU.none);btn.disabled=false;return;}"
             + "var mine=window.MiniUpdate.selfHash?window.MiniUpdate.selfHash():'';"
             // **按包的性质分流**（2026-11-16）：调试包比内容（版本号常年不动），
             // 正式包比版本号（否则同一份源码重打一次就误报"有新版本"）。
@@ -1309,12 +1316,16 @@ public final class MainActivity extends Activity {
             + "else{fresh=decide==='same-version'||decide==='same-version-different-content';}"
             + "if(fresh){"
             + "if(decide==='same-version-different-content'){say('已是最新（'+tag+'）。'+src+'上有一份同版本号但内容不同的包——发布时应先改版本号。');}"
-            + "else{say('已经是最新版本（'+tag+'）。');}"
+            + "else{say(TXU.latest+tag+TXU.latestTail);}"
             + "btn.disabled=false;return;}"
             + "var remoteTag=o.localDebug?String(o.sha256||'').slice(0,8):('v'+(o.version||'?'));"
             + "say('发现新版本：本机 '+tag+' → '+src+' '+remoteTag+'，开始下载（'+(Math.round((o.size||0)/1048576))+' MB）…');"
-            + "window.__miniUpdateProgress=function(p,mb){say('正在下载 '+p+'%'+(mb?'（'+mb+'）':'')+'…');};"
-            + "window.__miniUpdateSwitch=function(){say('这条线路整块传不动，改成分段下载…');};"
+            + "var TXU={down:" + jsText("正在下载 ") + ",latest:" + jsText("已经是最新版本（")
+            + ",latestTail:" + jsText("）。") + ",start:" + jsText("发现新版本：本机 ")
+            + ",switching:" + jsText("这条线路整块传不动，改成分段下载…")
+            + ",none:" + jsText("电脑端暂时没有可发的安装包。") + "};"
+            + "window.__miniUpdateProgress=function(p,mb){say(TXU.down+p+'%'+(mb?' ('+mb+')':'')+'…');};"
+            + "window.__miniUpdateSwitch=function(){say(TXU.switching);};"
             + "window.__miniUpdateFail=function(detail){say(detail);};"
             + "window.MiniUpdate.install(o.url, o.size||0, o.sha256||'');"
             // 原来这里会再写一句"下载完成后会弹出安装界面"（2026-11-10 用户要求去掉）：
@@ -3782,4 +3793,14 @@ public final class MainActivity extends Activity {
         }
         super.onDestroy();
     }
+    /**
+     * 把一句话按当前语言取好，再安全地嵌进注入的 JS（2026-12-05）。
+     *
+     * 这些脚本是在页面里拼字符串的，翻不了页面里的词表；所以由 Java 这边
+     * 先把中英文选好、再用 JSON 转义塞进去，页面上就不会出现中英混排。
+     */
+    private static String jsText(String zh) {
+        return org.json.JSONObject.quote(UiText.t(zh));
+    }
+
 }

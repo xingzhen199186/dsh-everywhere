@@ -83,9 +83,12 @@ for (const name of readdirSync(SRC).filter(n => n.endsWith('.java') && n !== 'Ap
       const alreadyWrapped = /(AppLocale\.(pick|t)|UiText\.t)\(\s*$/.test(before)
       const en = table[text.trim()]
 
+      // 只要表里有译文就收进词表——**已包过的也要收**，否则重跑一次词表就被洗空
+      if (CN.test(text) && typeof en === 'string' && en.trim() && !inCase) {
+        used.set(text.trim(), en)
+      }
       if (CN.test(text) && !inCase && !alreadyWrapped && typeof en === 'string' && en.trim()) {
         out += 'UiText.t(' + literal + ')'
-        used.set(text.trim(), en)
         sites += 1
         i = j + 1
         continue
@@ -140,7 +143,7 @@ if (write) {
   lines.push('        if (zh == null) {')
   lines.push('            return null;')
   lines.push('        }')
-  lines.push('        if (!AppLocale.isEn()) {')
+  lines.push('        if (!AppLocale.isEnCached()) {')
   lines.push('            return zh;')
   lines.push('        }')
   lines.push('        String en = EN.get(zh);')
