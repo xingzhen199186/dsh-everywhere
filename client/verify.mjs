@@ -3834,8 +3834,9 @@ console.log('\n[4l] 桌面端中英双语切换');
     assert.match(textOf(tree), /连接与固定地址/);
 
     // 切到 English
-    const enBtn = byType(tree, 'button').find((b) => textOf(b) === 'English');
-    assert.ok(enBtn, '设置页顶部应有 English 切换按钮');
+    // 中文界面里这颗按钮按用户要求写「英文」（2026-12-05）；英文界面里才写 English。
+    const enBtn = byType(tree, 'button').find((b) => textOf(b) === '英文' || textOf(b) === 'English');
+    assert.ok(enBtn, '设置页顶部应有切到英文的按钮');
     enBtn.props.onClick();
     await tick();
 

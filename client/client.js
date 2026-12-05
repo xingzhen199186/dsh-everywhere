@@ -2842,7 +2842,7 @@ window.__ModuleLoader__.load({
               'data-locale-btn': 'en-US',
               style: locale === 'en-US' ? styles.btnPrimary : styles.btn,
               onClick: function () { switchLocale('en-US'); },
-            }, 'English'),
+            }, getClientLocale() === 'en-US' ? 'English' : '英文'),
           ),
         ),
         h('div', { style: styles.muted }, ct('topSub', L('手机扫码即可连接，密码已编入二维码。'))),
