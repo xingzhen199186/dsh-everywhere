@@ -889,12 +889,18 @@ window.__ModuleLoader__.load({
       var switchLocale = function (next) {
         var loc = setClientLocale(next);
         setLocaleState(loc);
-        // 切到中文时得把已经换成英文的句子还原：重载一次页面最省事，
-        // 也避免和"按表替换"打架（2026-12-01）。
-        // 语言切换后重跑一次翻译（2026-12-02）：不再整页重载——那会打断用户操作，
-        // 而且中文界面本来就该由 React 重新渲染，不需要我们插手。
+        // 切语言后重载一次（2026-12-05 真机）：设置页里的文案来源不止一处
+        // （本文件词典、宿主给的表、注入脚本），只靠 React 重画会剩下半英半中的页面。
+        // 重载最干净：页面按新语言从头渲染，一处不漏。
         try {
-        } catch (e) { /* 跑不了就等下次渲染 */ }
+          if (typeof setTimeout === 'function') {
+            setTimeout(function () {
+              if (typeof location !== 'undefined' && location && typeof location.reload === 'function') {
+                location.reload();
+              }
+            }, 40);
+          }
+        } catch (e) { /* 重载不了就等下次渲染 */ }
       };
       var ttsDraftState = useState({ apiKey: '', apiOrigin: 'https://api.deepseek.com', defaultVoice: 'stella' });
       var ttsDraft = ttsDraftState[0];
