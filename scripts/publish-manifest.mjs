@@ -70,13 +70,16 @@ const payloadHash = createHash('sha256').update(body).digest('hex')
 const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '')
 const dateStamp = amzDate.slice(0, 8)
 const contentType = 'application/json'
+// 清单必须每次现取：CDN 缓存住旧清单时，App 会判断"有新版本"却下到上一版（2026-12-05 真机）。
+const cacheControl = 'no-store'
 const canonicalHeaders = [
+  `cache-control:${cacheControl}`,
   `content-type:${contentType}`,
   `host:${host}`,
   `x-amz-content-sha256:${payloadHash}`,
   `x-amz-date:${amzDate}`,
 ].join('\n')
-const signedHeaders = 'content-type;host;x-amz-content-sha256;x-amz-date'
+const signedHeaders = 'cache-control;content-type;host;x-amz-content-sha256;x-amz-date'
 const canonicalRequest = ['PUT', `/${bucket}/${key}`, '', canonicalHeaders, '', signedHeaders, payloadHash].join('\n')
 const scope = `${dateStamp}/auto/s3/aws4_request`
 const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, createHash('sha256').update(canonicalRequest).digest('hex')].join('\n')
@@ -91,6 +94,7 @@ const res = await fetch(url, {
   method: 'PUT',
   body,
   headers: {
+    'cache-control': cacheControl,
     'content-type': contentType,
     'x-amz-content-sha256': payloadHash,
     'x-amz-date': amzDate,
