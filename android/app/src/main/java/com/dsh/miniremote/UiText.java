@@ -13,6 +13,8 @@ public final class UiText {
     private static final Map<String, String> EN = new HashMap<>();
 
     static {
+        EN.put(" · 点检查看有没有新版", " · tap Check for a new version");
+        EN.put(" 条已配置", " configured");
         EN.put("，动作未执行", ", so nothing was run");
         EN.put("：还在被电池优化管，锁屏后可能被系统杀掉", ": still managed by battery optimisation, so the system may kill it once the screen is locked");
         EN.put("：可以提醒", ": can send alerts");
@@ -75,6 +77,7 @@ public final class UiText {
         EN.put("打开应用作答。", "Open the app to answer.");
         EN.put("代理已设到", "Proxy set to ");
         EN.put("待审批提醒", "Pending approvals");
+        EN.put("当前版本 ", "Current build ");
         EN.put("当前地址：", "Current address: ");
         EN.put("当前屏幕", "Current screen");
         EN.put("地址", "Address");
