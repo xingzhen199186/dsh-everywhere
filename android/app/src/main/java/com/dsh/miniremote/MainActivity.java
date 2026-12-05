@@ -653,7 +653,9 @@ public final class MainActivity extends Activity {
                 .replace("__ULT__", UiText.t("）。").replace("'", "\\'"))
                 .replace("__US__", UiText.t("发现新版本：本机 ").replace("'", "\\'"))
                 .replace("__UW__", UiText.t("这条线路整块传不动，改成分段下载…").replace("'", "\\'"))
-                .replace("__UN__", UiText.t("电脑端暂时没有可发的安装包。").replace("'", "\\'"));
+                .replace("__UN__", UiText.t("电脑端暂时没有可发的安装包。").replace("'", "\\'"))
+                .replace("__UU__", UiText.t("这个版本还不支持自动更新。").replace("'", "\\'"))
+                .replace("__UX__", UiText.t("已是最新（同版本号），但电脑上那份内容不同——发布时应先改版本号。").replace("'", "\\'"));
         webView.evaluateJavascript(updateJs, null);
         webView.evaluateJavascript(BACK_UI_JS, null);
         webView.evaluateJavascript(SETTINGS_UI_JS, null);
@@ -1318,7 +1320,8 @@ public final class MainActivity extends Activity {
             + "var TXC={ver:'__VERP__',hint:'__VERH__'};"
             + "if(selfTag)say(TXC.ver+selfTag+TXC.hint);"
             + "btn.addEventListener('click',function(){"
-            + "if(!window.MiniUpdate){say('这个版本还不支持自动更新。');return;}"
+            + "if(!window.MiniUpdate){say(TXU.unsupported);return;}"
+            + "var TXU={down:'__UD__',latest:'__UL__',latestTail:'__ULT__',start:'__US__',switching:'__UW__',none:'__UN__',unsupported:'__UU__',diff:'__UX__'};"
             + "setBusy(true);say('正在查询…');"
             + "var raw='';try{raw=window.MiniUpdate.checkUpdate();}catch(e){raw='';}"
             + "var o=null;try{o=JSON.parse(raw||'{}');}catch(e){o=null;}"
@@ -1334,12 +1337,11 @@ public final class MainActivity extends Activity {
             + "if(decide==='compare-hash'){fresh=!!(mine&&o.sha256&&mine===o.sha256);}"
             + "else{fresh=decide==='same-version'||decide==='same-version-different-content';}"
             + "if(fresh){"
-            + "if(decide==='same-version-different-content'){say('已是最新（'+tag+'）。'+src+'上有一份同版本号但内容不同的包——发布时应先改版本号。');}"
+            + "if(decide==='same-version-different-content'){say(TXU.diff);}"
             + "else{say(TXU.latest+tag+TXU.latestTail);}"
             + "setBusy(false);return;}"
             + "var remoteTag=o.localDebug?String(o.sha256||'').slice(0,8):('v'+(o.version||'?'));"
-            + "say('发现新版本：本机 '+tag+' → '+src+' '+remoteTag+'，开始下载（'+(Math.round((o.size||0)/1048576))+' MB）…');"
-            + "var TXU={down:'__UD__',latest:'__UL__',latestTail:'__ULT__',start:'__US__',switching:'__UW__',none:'__UN__'};"
+            + "say(TXU.start+tag+' → '+src+' '+remoteTag+' ('+(Math.round((o.size||0)/1048576))+' MB)…');"
             + "window.__miniUpdateProgress=function(p,mb){say(TXU.down+p+'%'+(mb?' ('+mb+')':'')+'…');};"
             + "window.__miniUpdateSwitch=function(){say(TXU.switching);};"
             + "window.__miniUpdateFail=function(detail){say(detail);};"
