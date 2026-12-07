@@ -64,11 +64,19 @@ test('挂在宿主 webServer 上的路由：401 与 403 都拒（完整语义）
   assert.equal(pass(req({ host: '127.0.0.1:19387' })), undefined)
 })
 
-test('宿主服务缺失或抛错时不拦（老版本 DSH 照常可用）', () => {
+test('宿主服务缺失时放行（老版本 DSH 照常可用）；服务在但抛错时拒绝', () => {
   const none = createHostGuard(() => undefined)
   assert.equal(none(req({ host: '127.0.0.1:19387' })), undefined)
   const boom = createHostGuard(() => ({ requestRejection: () => { throw new Error('boom') } }))
-  assert.equal(boom(req({ host: '127.0.0.1:19387' })), undefined)
+  assert.equal(boom(req({ host: '127.0.0.1:19387' })), 403, '判断坏了要拒，不能静默放行')
+})
+
+test('畸形 % 编码的凭据按"没有凭据"处理，不放行', () => {
+  const verdict = fenceRejection(req({ host: 'evil.example.com:3090', cookie: 'dsh_mini_device=%E0%A4%A' }), {
+    knownHosts: [],
+    hasCredential: () => false,
+  })
+  assert.equal(verdict, 403)
 })
 
 test('3090 那个服务不套宿主判决：它的 Host 是局域网 IP / 中继域名', () => {
