@@ -81,3 +81,11 @@ test('3090 那个服务不套宿主判决：它的 Host 是局域网 IP / 中继
   assert.equal(admission(req({ host: '192.168.1.2:3090', cookie: 'dsh_mini_device=x' })), undefined)
   assert.equal(admission(req({ host: '192.168.1.2:3090' })), 403)
 })
+
+test('凭据判断自己抛错时按"没有凭据"处理，而不是放行', () => {
+  const verdict = fenceRejection(req({ host: 'evil.example.com:3090' }), {
+    knownHosts: [],
+    hasCredential: () => { throw new Error('boom') },
+  })
+  assert.equal(verdict, 403)
+})
