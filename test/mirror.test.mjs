@@ -1431,7 +1431,11 @@ test('路由门：升级请求也要接线，而且口径和 HTTP 一致', async
     sock.destroy()
   }
 
+  // 握手现在要求带凭据（镜像是替上游带凭据的），所以先验「没凭据不放行」：
   await attempt('/mini/mirror/api/remote.mux')
+  assert.deepEqual(hit, [], '没凭据的握手不许转给上游（否则任何人都能借插件之手拿到上游登录态）')
+
+  await attempt('/mini/mirror/api/remote.mux?token=TOKEN-123')
   assert.deepEqual(hit, ['upgrade /api/remote.mux'],
     '**这条才是真机上真正会发生的**：官方那条连接按页面的 base（`/mini/mirror/`）解析，'
     + '请求落在 `/mini/mirror/api/remote.mux` 上——它必须被转，而且前缀要剥掉。'
