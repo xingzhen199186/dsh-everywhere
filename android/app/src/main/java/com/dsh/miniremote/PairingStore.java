@@ -28,12 +28,100 @@ public final class PairingStore {
                 .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
     }
 
-    /** 返回 null 表示尚未配对；解密或数据校验失败时抛出异常，不静默清除原数据。 */
-    public Credentials load() throws GeneralSecurityException, IOException {
+    /** v2 的组织方式：一份密文里放多台电脑；当前是哪台只有顶层这一个来源。 */
+    private static final String PAYLOAD_BACKUP = "encrypted_credentials_v1_backup";
+
+    /**
+     * 读出整个"电脑数组"（v2）。
+     *
+     * 旧格式（单台）会在这里**就地迁移**：先写一份密文备份，再按 v2 存回去；
+     * 迁移不成功就抛异常，原密文不动（调用方会继续用旧流程）。
+     */
+    public Vault loadVault() throws GeneralSecurityException, IOException {
         String payload = preferences.getString(PAYLOAD, null);
         if (payload == null || payload.isEmpty()) {
             return null;
         }
+        String json = decrypt(payload);
+        Vault vault = Vault.fromJson(json);
+        boolean legacy = !json.contains("\"formatVersion\"");
+        if (legacy) {
+            if (!preferences.contains(PAYLOAD_BACKUP)) {
+                preferences.edit().putString(PAYLOAD_BACKUP, payload).apply();
+            }
+            saveVault(vault);
+        }
+        return vault;
+    }
+
+    public void saveVault(Vault vault) throws GeneralSecurityException, IOException {
+        if (vault == null) {
+            throw new IllegalArgumentException(UiText.t("不能保存空数据。"));
+        }
+        preferences.edit().putString(PAYLOAD, encrypt(vault.toJson())).apply();
+    }
+
+    /** 适配层：把当前这台电脑按旧形状交出去，现有界面不用改就能继续用。 */
+    public Credentials load() throws GeneralSecurityException, IOException {
+        Vault vault = loadVault();
+        Vault.Computer active = vault == null ? null : vault.active();
+        if (active == null) {
+            return null;
+        }
+        return new Credentials(active.deviceId, active.deviceSecret, entriesOf(active),
+                active.keyId, active.keyFp);
+    }
+
+    /**
+     * 适配层：按**身份**落库，不再整份替换（2026-12-09 多台电脑）。
+     *
+     * - 凭据与本机已有某台相同 → 更新那台（改名/换地址），当前是哪台不变；
+     * - 凭据是新的 → 作为一台新电脑加入，并切到它（用户刚扫的就是这台）。
+     */
+    public void save(Credentials credentials) throws GeneralSecurityException, IOException {
+        if (credentials == null) {
+            throw new IllegalArgumentException(UiText.t("不能保存空凭据。"));
+        }
+        Vault vault = loadVault();
+        if (vault == null) {
+            vault = Vault.empty();
+        }
+        String want = credentials.deviceId + "." + credentials.deviceSecret;
+        Vault.Computer same = null;
+        for (Vault.Computer one : vault.computers) {
+            if (one.deviceCredential().equals(want)) {
+                same = one;
+                break;
+            }
+        }
+        if (same != null) {
+            vault.replaceIdentity(same.id, credentials.deviceId, credentials.deviceSecret,
+                    credentials.keyId, credentials.keyFp, addressesOf(credentials));
+        } else {
+            vault.upsert(credentials.deviceId, credentials.deviceSecret,
+                    credentials.keyId, credentials.keyFp, addressesOf(credentials),
+                    credentials.machine, null);
+        }
+        saveVault(vault);
+    }
+
+    private static List<Vault.Address> addressesOf(Credentials credentials) {
+        List<Vault.Address> result = new ArrayList<Vault.Address>();
+        for (AddressPool.Entry entry : credentials.addresses) {
+            result.add(new Vault.Address(entry.type, entry.baseUrl));
+        }
+        return result;
+    }
+
+    private static List<AddressPool.Entry> entriesOf(Vault.Computer computer) {
+        List<AddressPool.Entry> result = new ArrayList<AddressPool.Entry>();
+        for (Vault.Address address : computer.addresses) {
+            result.add(new AddressPool.Entry(address.url, address.kind));
+        }
+        return result;
+    }
+
+    private String decrypt(String payload) throws GeneralSecurityException, IOException {
         String[] parts = payload.split("\\.", 2);
         if (parts.length != 2) {
             throw new IOException(UiText.t("本机配对数据不完整，请重新配对。"));
@@ -52,22 +140,22 @@ public final class PairingStore {
         }
         javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
-        String json = new String(cipher.doFinal(encrypted), "UTF-8");
-        return Credentials.fromJson(json);
+        return new String(cipher.doFinal(encrypted), "UTF-8");
     }
 
-    public void save(Credentials credentials) throws GeneralSecurityException, IOException {
-        if (credentials == null) {
-            throw new IllegalArgumentException(UiText.t("不能保存空凭据。"));
-        }
+    private String encrypt(String json) throws GeneralSecurityException {
         javax.crypto.SecretKey key = getKey(true);
         javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key);
-        byte[] encrypted = cipher.doFinal(credentials.toJson().getBytes("UTF-8"));
-        String payload = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP)
+        byte[] encrypted = cipher.doFinal(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP)
                 + "." + Base64.encodeToString(encrypted, Base64.NO_WRAP);
-        preferences.edit().putString(PAYLOAD, payload).apply();
     }
+
+    /** 返回 null 表示尚未配对；解密或数据校验失败时抛出异常，不静默清除原数据。 */
+
+
+
 
     /** 清除密文和对应的 Keystore 密钥；服务器端设备名额需要另行在配对面板撤销。 */
     public void clear() throws GeneralSecurityException {
@@ -112,9 +200,16 @@ public final class PairingStore {
         public final List<AddressPool.Entry> addresses;
         public final String keyId;
         public final String keyFp;
+        /** 服务器报的机器名，只用于给新加入的电脑起名（可空）。 */
+        public final String machine;
 
         public Credentials(String deviceId, String deviceSecret, List<AddressPool.Entry> addresses,
                            String keyId, String keyFp) {
+            this(deviceId, deviceSecret, addresses, keyId, keyFp, "");
+        }
+
+        public Credentials(String deviceId, String deviceSecret, List<AddressPool.Entry> addresses,
+                           String keyId, String keyFp, String machine) {
             if (deviceId == null || deviceId.isEmpty() || deviceSecret == null || deviceSecret.isEmpty()) {
                 throw new IllegalArgumentException(UiText.t("设备凭据不能为空。"));
             }
@@ -126,6 +221,7 @@ public final class PairingStore {
             this.addresses = Collections.unmodifiableList(new ArrayList<AddressPool.Entry>(addresses));
             this.keyId = keyId == null ? "" : keyId;
             this.keyFp = keyFp == null ? "" : keyFp;
+            this.machine = machine == null ? "" : machine;
         }
 
         /** Cookie 与 X-Mini-Device 共用的 id.密钥格式。 */
@@ -134,7 +230,7 @@ public final class PairingStore {
         }
 
         public static Credentials fromJson(String json) throws IOException {
-            Object parsed = new JsonParser(json).parse();
+            Object parsed = Json.parse(json);
             if (!(parsed instanceof Map)) {
                 throw new IOException(UiText.t("配对响应不是 JSON 对象。"));
             }
@@ -143,8 +239,9 @@ public final class PairingStore {
             String deviceSecret = requiredString(root, "deviceSecret");
             String keyId = optionalString(root, "keyId");
             String keyFp = optionalString(root, "keyFp");
+            String machine = optionalString(root, "machine");
             List<AddressPool.Entry> addresses = readAddresses(root.get("addresses"));
-            return new Credentials(deviceId, deviceSecret, addresses, keyId, keyFp);
+            return new Credentials(deviceId, deviceSecret, addresses, keyId, keyFp, machine);
         }
 
         private String toJson() {
@@ -278,210 +375,4 @@ public final class PairingStore {
         return out.append('"').toString();
     }
 
-    /** 只使用标准 Java 集合的最小 JSON 解析器，支持对象、数组、字符串和基本字面量。 */
-    private static final class JsonParser {
-        private final String input;
-        private int position;
-
-        JsonParser(String input) throws IOException {
-            if (input == null) {
-                throw new IOException(UiText.t("配对响应为空。"));
-            }
-            this.input = input;
-        }
-
-        Object parse() throws IOException {
-            Object value = readValue();
-            skipWhitespace();
-            if (position != input.length()) {
-                throw error();
-            }
-            return value;
-        }
-
-        private Object readValue() throws IOException {
-            skipWhitespace();
-            if (position >= input.length()) {
-                throw error();
-            }
-            char c = input.charAt(position);
-            if (c == '{') {
-                return readObject();
-            }
-            if (c == '[') {
-                return readArray();
-            }
-            if (c == '"') {
-                return readString();
-            }
-            if (c == 't') {
-                readLiteral("true");
-                return Boolean.TRUE;
-            }
-            if (c == 'f') {
-                readLiteral("false");
-                return Boolean.FALSE;
-            }
-            if (c == 'n') {
-                readLiteral("null");
-                return null;
-            }
-            if (c == '-' || (c >= '0' && c <= '9')) {
-                return readNumber();
-            }
-            throw error();
-        }
-
-        private Map<String, Object> readObject() throws IOException {
-            LinkedHashMap<String, Object> object = new LinkedHashMap<String, Object>();
-            position++;
-            skipWhitespace();
-            if (consume('}')) {
-                return object;
-            }
-            while (true) {
-                skipWhitespace();
-                if (position >= input.length() || input.charAt(position) != '"') {
-                    throw error();
-                }
-                String name = readString();
-                skipWhitespace();
-                if (!consume(':')) {
-                    throw error();
-                }
-                object.put(name, readValue());
-                skipWhitespace();
-                if (consume('}')) {
-                    return object;
-                }
-                if (!consume(',')) {
-                    throw error();
-                }
-            }
-        }
-
-        private List<Object> readArray() throws IOException {
-            List<Object> array = new ArrayList<Object>();
-            position++;
-            skipWhitespace();
-            if (consume(']')) {
-                return array;
-            }
-            while (true) {
-                array.add(readValue());
-                skipWhitespace();
-                if (consume(']')) {
-                    return array;
-                }
-                if (!consume(',')) {
-                    throw error();
-                }
-            }
-        }
-
-        private String readString() throws IOException {
-            position++;
-            StringBuilder value = new StringBuilder();
-            while (position < input.length()) {
-                char c = input.charAt(position++);
-                if (c == '"') {
-                    return value.toString();
-                }
-                if (c == '\\') {
-                    if (position >= input.length()) {
-                        throw error();
-                    }
-                    char escaped = input.charAt(position++);
-                    switch (escaped) {
-                        case '"':
-                        case '\\':
-                        case '/':
-                            value.append(escaped);
-                            break;
-                        case 'b':
-                            value.append('\b');
-                            break;
-                        case 'f':
-                            value.append('\f');
-                            break;
-                        case 'n':
-                            value.append('\n');
-                            break;
-                        case 'r':
-                            value.append('\r');
-                            break;
-                        case 't':
-                            value.append('\t');
-                            break;
-                        case 'u':
-                            if (position + 4 > input.length()) {
-                                throw error();
-                            }
-                            try {
-                                value.append((char) Integer.parseInt(
-                                        input.substring(position, position + 4), 16));
-                            } catch (NumberFormatException e) {
-                                throw error();
-                            }
-                            position += 4;
-                            break;
-                        default:
-                            throw error();
-                    }
-                } else {
-                    if (c < 0x20) {
-                        throw error();
-                    }
-                    value.append(c);
-                }
-            }
-            throw error();
-        }
-
-        private String readNumber() throws IOException {
-            int start = position;
-            while (position < input.length()) {
-                char c = input.charAt(position);
-                if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') {
-                    position++;
-                } else {
-                    break;
-                }
-            }
-            if (start == position) {
-                throw error();
-            }
-            return input.substring(start, position);
-        }
-
-        private void readLiteral(String literal) throws IOException {
-            if (!input.regionMatches(position, literal, 0, literal.length())) {
-                throw error();
-            }
-            position += literal.length();
-        }
-
-        private boolean consume(char expected) {
-            if (position < input.length() && input.charAt(position) == expected) {
-                position++;
-                return true;
-            }
-            return false;
-        }
-
-        private void skipWhitespace() {
-            while (position < input.length()) {
-                char c = input.charAt(position);
-                if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
-                    position++;
-                } else {
-                    return;
-                }
-            }
-        }
-
-        private IOException error() {
-            return new IOException(UiText.t("配对数据中的 JSON 格式不正确。"));
-        }
-    }
 }
