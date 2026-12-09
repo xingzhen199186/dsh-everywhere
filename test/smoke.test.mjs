@@ -612,6 +612,7 @@ async function startTestServer(overrides = {}) {
     // 正文里相对路径图的额外候选根（真实运行时是「当前已注册工作区的目录」）。
     imageRoots: overrides.imageRoots,
     build: overrides.build,
+    machineName: overrides.machineName,
   })
   return { store, server, token, seen, base: `http://127.0.0.1:${server.port}` }
 }
@@ -644,6 +645,7 @@ test('安卓原生配对：不带令牌也能用 grant 换到设备凭据和干�
   const grants = []
   const registrations = []
   const { server, base } = await startTestServer({
+    machineName: '书房电脑',
     consumePairGrant: (grant, ip) => {
       grants.push({ grant, ip })
       return { token: 'short-lived-token', rateLimited: false }
@@ -672,12 +674,14 @@ test('安卓原生配对：不带令牌也能用 grant 换到设备凭据和干�
   t.after(() => server.close())
 
   const res = await post(base, '/mini/api/native-pair', null, { grant: 'good-grant', name: '  客厅手机  ' })
+  // 多台电脑要能显示"这是哪一台"：机器名随配对一起回去（2026-12-09）。
   assert.equal(res.status, 200)
   const body = await res.json()
   assert.deepEqual(body, {
     deviceId: 'dev-android',
     deviceSecret: 'secret',
     addresses: [{ kind: 'lan', label: '内网', url: 'http://192.168.1.8:3090' }],
+    machine: '书房电脑',
     keyId: null,
     keyFp: null,
   })
