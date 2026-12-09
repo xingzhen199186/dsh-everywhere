@@ -401,17 +401,21 @@ public final class MainActivity extends Activity {
                   var acts = cur
                     ? '<button class="mini-ico" type="button" disabled title="__T_IN_USE__">' + ICON_CHECK + '</button>'
                     : '<button class="mini-ico" type="button" data-use-machine="' + esc(it.id) + '" title="__T_USE_MACHINE__">' + ICON_SWITCH + '</button>';
-                  html += '<div class="row" data-machine="' + esc(it.id) + '">'
+                  html += '<div class="row" data-machine="' + esc(it.id) + '" data-url="' + esc(it.url || '') + '">'
+                    + '<div style="display:flex;gap:10px;align-items:flex-start;min-width:0">'
+                    + '<span class="mini-dot' + (cur ? ' ok' : '') + '"></span>'
                     + '<div style="min-width:0"><div class="label">' + esc(it.name || '电脑') + (cur ? ' · 当前' : '') + '</div>'
-                    + '<div class="hint">' + esc(sub) + '</div></div>'
+                    + '<div class="hint">' + esc(sub) + '</div></div></div>'
                     + '<div class="mini-acts">' + acts
                     + '<button class="mini-ico" type="button" data-expand="' + esc(it.id) + '" title="__T_EXPAND__">' + ICON_DOWN + '</button>'
                     + '</div></div>'
                     + '<div id="miniMach-' + esc(it.id) + '" hidden style="padding:2px 0 6px 14px">'
                     + (it.addresses || []).map(function(a){
-                        return '<div class="row" data-pick-machine="' + esc(it.id) + '" data-pick-address="' + esc(a.id) + '" style="cursor:pointer">'
+                        return '<div class="row" data-pick-machine="' + esc(it.id) + '" data-pick-address="' + esc(a.id) + '" data-url="' + esc(a.url) + '" style="cursor:pointer">'
+                          + '<div style="display:flex;gap:10px;align-items:flex-start;min-width:0">'
+                          + '<span class="mini-dot' + (a.selected ? ' ok' : '') + '"></span>'
                           + '<div style="min-width:0"><div class="label">' + esc(a.label) + '</div>'
-                          + '<div class="hint">' + esc(a.url) + '</div></div>'
+                          + '<div class="hint">' + esc(a.url) + '</div></div></div>'
                           + '<div class="mini-acts">' + (a.selected ? ICON_CHECK : '') + '</div></div>';
                       }).join('')
                     + ((it.more || []).length
@@ -420,7 +424,7 @@ public final class MainActivity extends Activity {
                           + '<div class="hint">30 天没连上过的，收在这里</div></div></div>'
                           + '<div id="miniMore-' + esc(it.id) + '" hidden>'
                           + (it.more || []).map(function(a){
-                              return '<div class="row" data-pick-machine="' + esc(it.id) + '" data-pick-address="' + esc(a.id) + '" style="cursor:pointer">'
+                              return '<div class="row" data-pick-machine="' + esc(it.id) + '" data-pick-address="' + esc(a.id) + '" data-url="' + esc(a.url) + '" style="cursor:pointer">'
                                 + '<div style="min-width:0"><div class="label">' + esc(a.label) + '</div>'
                                 + '<div class="hint">' + esc(a.url) + '</div></div></div>';
                             }).join('')
