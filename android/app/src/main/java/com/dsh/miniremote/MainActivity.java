@@ -414,6 +414,18 @@ public final class MainActivity extends Activity {
                           + '<div class="hint">' + esc(a.url) + '</div></div>'
                           + '<div class="mini-acts">' + (a.selected ? ICON_CHECK : '') + '</div></div>';
                       }).join('')
+                    + ((it.more || []).length
+                        ? ('<div class="row" data-more-toggle="' + esc(it.id) + '" style="cursor:pointer"><div>'
+                          + '<div class="label">更多地址（' + (it.more || []).length + '）</div>'
+                          + '<div class="hint">30 天没连上过的，收在这里</div></div></div>'
+                          + '<div id="miniMore-' + esc(it.id) + '" hidden>'
+                          + (it.more || []).map(function(a){
+                              return '<div class="row" data-pick-machine="' + esc(it.id) + '" data-pick-address="' + esc(a.id) + '" style="cursor:pointer">'
+                                + '<div style="min-width:0"><div class="label">' + esc(a.label) + '</div>'
+                                + '<div class="hint">' + esc(a.url) + '</div></div></div>';
+                            }).join('')
+                          + '</div>')
+                        : '')
                     + '<div style="display:flex;gap:8px;padding:6px 0">'
                     + '<button class="mini-ico" type="button" data-rename="' + esc(it.id) + '" title="__T_RENAME__">✎</button>'
                     + '<button class="mini-ico" type="button" data-remove-machine="' + esc(it.id) + '" title="__T_REMOVE__">' + ICON_DELETE + '</button>'
@@ -439,6 +451,13 @@ public final class MainActivity extends Activity {
                     if (!box) return;
                     box.hidden = !box.hidden;
                     btn.style.transform = box.hidden ? '' : 'rotate(180deg)';
+                  });
+                });
+                Array.prototype.forEach.call(body.querySelectorAll('[data-more-toggle]'), function(rowEl){
+                  rowEl.addEventListener('click', function(ev){
+                    ev.stopPropagation();
+                    var box = document.getElementById('miniMore-' + rowEl.getAttribute('data-more-toggle'));
+                    if (box) box.hidden = !box.hidden;
                   });
                 });
                 Array.prototype.forEach.call(body.querySelectorAll('[data-pick-address]'), function(rowEl){
@@ -1661,6 +1680,7 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 final int[] lastStatus = {0};
+                final java.util.List<String> alive = new java.util.ArrayList<String>();
                 final AddressPool.ProbeResult result = addressPool.probe(new AddressPool.Prober() {
                     @Override
                     public boolean probe(String baseUrl) {
@@ -1668,12 +1688,16 @@ public final class MainActivity extends Activity {
                             Net.Response response = Net.get(
                                     baseUrl + "/mini/api/version", deviceCredential);
                             lastStatus[0] = response.status;
+                            if (response.isSuccess()) {
+                                alive.add(baseUrl);
+                            }
                             return response.isSuccess();
                         } catch (IOException e) {
                             return false;
                         }
                     }
                 });
+                touchAddresses(alive);
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -1763,25 +1787,32 @@ public final class MainActivity extends Activity {
                     // 同一类地址只显示一条（正在用的那条优先）：台电脑底下可能攒着几十条
                     // 过期的一次性隧道，全列出来没法看（2026-12-09 用户截图）。
                     java.util.LinkedHashMap<String, Vault.Address> bySlot = new java.util.LinkedHashMap<>();
+                    java.util.LinkedHashMap<String, Vault.Address> stale = new java.util.LinkedHashMap<>();
+                    long now = System.currentTimeMillis();
                     for (Vault.Address address : one.addresses) {
                         String slot = Connections.slotOf(address.kind);
-                        Vault.Address prev = bySlot.get(slot);
                         boolean isSelected = selected != null && selected.id().equals(address.id());
+                        boolean isLoaded = address.url.equals(loadedBase);
+                        if (!isSelected && !isLoaded && address.stale(now)) {
+                            if (!stale.containsKey(slot)) {
+                                stale.put(slot, address);
+                            }
+                            continue;
+                        }
+                        Vault.Address prev = bySlot.get(slot);
                         if (prev == null || isSelected) {
                             bySlot.put(slot, address);
                         }
                     }
                     JSONArray addresses = new JSONArray();
                     for (Vault.Address address : bySlot.values()) {
-                        JSONObject row = new JSONObject();
-                        row.put("id", address.id());
-                        row.put("type", address.kind);
-                        row.put("kind", Connections.slotOf(address.kind));
-                        row.put("label", Connections.labelOf(MainActivity.this, address.kind));
-                        row.put("url", address.url);
-                        row.put("selected", selected != null && selected.id().equals(address.id()));
-                        addresses.put(row);
+                        addresses.put(addressRow(address, selected));
                     }
+                    JSONArray more = new JSONArray();
+                    for (Vault.Address address : stale.values()) {
+                        more.put(addressRow(address, selected));
+                    }
+                    item.put("more", more);
                     item.put("addresses", addresses);
                     items.put(item);
                 }
@@ -2233,6 +2264,35 @@ public final class MainActivity extends Activity {
         startActivity(new Intent(this, PairActivity.class));
     }
 
+    /** 地址列表里的一行（供「多台电脑」清单与「更多地址」共用）。 */
+    private JSONObject addressRow(Vault.Address address, Vault.Address selected) throws org.json.JSONException {
+        JSONObject row = new JSONObject();
+        row.put("id", address.id());
+        row.put("type", address.kind);
+        row.put("kind", Connections.slotOf(address.kind));
+        row.put("label", Connections.labelOf(this, address.kind));
+        row.put("url", address.url);
+        row.put("selected", selected != null && selected.id().equals(address.id()));
+        row.put("lastOkAt", address.lastOkAt);
+        return row;
+    }
+
+    /** 刚连上的地址记一笔时间，定期清理靠它判断"这条还用不用得着"。 */
+    private void touchAddresses(java.util.Collection<String> urls) {
+        if (vault == null || urls == null || urls.isEmpty()) {
+            return;
+        }
+        Vault.Computer active = vault.active();
+        if (active == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        for (String url : urls) {
+            vault.touchAddress(active.id, url, now);
+        }
+        saveVaultQuietly();
+    }
+
     private boolean preferredInPool(String url) {
         for (AddressPool.Entry entry : credentials.addresses) {
             if (entry.baseUrl.equals(url)) {
@@ -2595,6 +2655,7 @@ public final class MainActivity extends Activity {
                     final PairingStore.Credentials updated = new PairingStore.Credentials(
                             snapshot.deviceId, snapshot.deviceSecret, next, snapshot.keyId, snapshot.keyFp);
                     new PairingStore(MainActivity.this).save(updated);
+                    touchAddresses(java.util.Collections.singletonList(baseUrl));
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
