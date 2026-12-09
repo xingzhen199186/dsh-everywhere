@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 对话框主题：窗口透明，可见背景交给布局里的圆角卡片。
+         不用 AlertDialog 的按钮，避免系统动态取色把那两个按钮染成土黄。 -->
+    <style name="Theme.MiniRemote.Dialog" parent="@android:style/Theme.Material.Light.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimAmount">0.32</item>
+        <item name="android:backgroundDimEnabled">true</item>
+    </style>
+
+    <style name="MiniDialogTitle">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textColor">@color/dialog_title</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
+    <style name="MiniDialogBody">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/dialog_body</item>
+        <item name="android:lineSpacingExtra">6sp</item>
+    </style>
+
+    <style name="MiniDialogInput">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_marginTop">16dp</item>
+        <item name="android:background">@drawable/bg_dialog_input</item>
+        <item name="android:paddingLeft">12dp</item>
+        <item name="android:paddingRight">12dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/dialog_title</item>
+        <item name="android:textColorHint">@color/dialog_hint</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:imeOptions">actionDone</item>
+        <item name="android:inputType">text</item>
+    </style>
+
+    <style name="MiniDialogCounter">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/dialog_hint</item>
+        <item name="android:gravity">end</item>
+        <item name="android:layout_marginTop">4dp</item>
+    </style>
+
+    <style name="MiniDialogButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:minWidth">88dp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:layout_marginLeft">8dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="MiniDialogButtonCancel" parent="MiniDialogButton">
+        <item name="android:textColor">@color/dialog_cancel_text</item>
+        <item name="android:background">@drawable/bg_dialog_button_cancel</item>
+    </style>
+
+    <style name="MiniDialogButtonPrimary" parent="MiniDialogButton">
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:background">@drawable/bg_dialog_button_primary</item>
+    </style>
+
+    <style name="MiniDialogButtonDanger" parent="MiniDialogButton">
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:background">@drawable/bg_dialog_button_danger</item>
+    </style>
+</resources>

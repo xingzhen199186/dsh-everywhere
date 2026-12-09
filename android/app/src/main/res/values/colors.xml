@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
+
+    <!-- 对话框（2026-12-09）：和 App 的冷灰白底一套，不用系统动态取色。 -->
+    <color name="dialog_title">#172033</color>
+    <color name="dialog_body">#5D6675</color>
+    <color name="dialog_hint">#8A94A3</color>
+    <color name="dialog_input_bg">#F7F9FC</color>
+    <color name="dialog_input_stroke">#D7DEE8</color>
+    <color name="dialog_primary">#2F6BD8</color>
+    <color name="dialog_primary_pressed">#2559B8</color>
+    <color name="dialog_disabled">#C9D4E6</color>
+    <color name="dialog_danger">#C83E3E</color>
+    <color name="dialog_danger_pressed">#A93232</color>
+    <color name="dialog_cancel_text">#4B5563</color>
+    <color name="dialog_cancel_pressed">#F0F3F7</color>
 </resources>
