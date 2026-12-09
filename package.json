@@ -25,7 +25,9 @@
     "cordis.patch.yml",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "scripts/pair-cli.mjs",
+    "docs/headless.md"
   ],
   "scripts": {
     "test": "node scripts/run-tests.mjs",
@@ -97,5 +99,8 @@
   },
   "contentPolicy": {
     "class": "dual-use"
+  },
+  "bin": {
+    "dsh-everywhere-pair": "scripts/pair-cli.mjs"
   }
 }
