@@ -84,10 +84,18 @@ public final class PairingStore {
      * - 凭据是新的 → 作为一台新电脑加入，并切到它（用户刚扫的就是这台）。
      */
     public void save(Credentials credentials) throws GeneralSecurityException, IOException {
+        save(credentials, true);
+    }
+
+    /**
+     * @param activate false = 只保存、不切过去（新电脑加进来，但仍留在原来那台）。
+     */
+    public void save(Credentials credentials, boolean activate) throws GeneralSecurityException, IOException {
         if (credentials == null) {
             throw new IllegalArgumentException(UiText.t("不能保存空凭据。"));
         }
         Vault vault = loadVault();
+        String previous = vault == null ? null : vault.activeComputerId;
         if (vault == null) {
             vault = Vault.empty();
         }
@@ -106,6 +114,9 @@ public final class PairingStore {
             vault.upsert(credentials.deviceId, credentials.deviceSecret,
                     credentials.keyId, credentials.keyFp, addressesOf(credentials),
                     credentials.machine, null);
+            if (!activate && previous != null) {
+                vault.switchTo(previous);
+            }
         }
         saveVault(vault);
     }

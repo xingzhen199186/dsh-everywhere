@@ -163,11 +163,7 @@ public final class PairActivity extends Activity {
                             return;
                         }
                         if (result != null) {
-                            Toast.makeText(PairActivity.this,
-                                    AppLocale.t(PairActivity.this, UiText.t("配对成功。"), "Paired successfully."),
-                                    Toast.LENGTH_SHORT).show();
-                            startActivity(new Intent(PairActivity.this, MainActivity.class));
-                            finish();
+                            confirmAdd(result);
                         } else {
                             submitButton.setEnabled(true);
                             statusView.setText(resultMessage);
@@ -177,6 +173,53 @@ public final class PairActivity extends Activity {
             }
         }, "mini-native-pair");
         thread.start();
+    }
+
+    /**
+     * 扫到一台之后先问一句（2026-12-09 多台电脑）：
+     * "保存并使用" 会切过去；"仅保存" 只把它加进来，人还留在原来那台。
+     */
+    private void confirmAdd(final PairingStore.Credentials paired) {
+        String name = paired.machine == null || paired.machine.trim().isEmpty()
+                ? UiText.t("这台电脑") : paired.machine.trim();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(UiText.t("添加「") + name + UiText.t("」？"))
+                .setMessage(UiText.t("它会作为新电脑保存，已有的电脑不会被覆盖。"))
+                .setPositiveButton(UiText.t("保存并使用"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        applyPairing(paired, true);
+                    }
+                })
+                .setNeutralButton(UiText.t("仅保存"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        applyPairing(paired, false);
+                    }
+                })
+                .setNegativeButton(UiText.t("取消"), new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        submitButton.setEnabled(true);
+                    }
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    private void applyPairing(PairingStore.Credentials paired, boolean activate) {
+        try {
+            new PairingStore(this).save(paired, activate);
+        } catch (java.security.GeneralSecurityException | java.io.IOException e) {
+            submitButton.setEnabled(true);
+            statusView.setText(UiText.t("保存失败，请重试。"));
+            return;
+        }
+        Toast.makeText(this,
+                AppLocale.t(this, UiText.t("配对成功。"), "Paired successfully."),
+                Toast.LENGTH_SHORT).show();
+        startActivity(new Intent(this, MainActivity.class));
+        finish();
     }
 
     /** 配对链接解析结果；LineConfigActivity 也用它判断扫到的是不是完整配对码。 */
