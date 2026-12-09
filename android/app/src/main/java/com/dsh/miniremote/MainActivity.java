@@ -1884,24 +1884,14 @@ public final class MainActivity extends Activity {
                     if (target == null) {
                         return;
                     }
-                    final android.widget.EditText input = new android.widget.EditText(MainActivity.this);
-                    input.setText(current == null ? "" : current);
-                    input.setSelection(input.getText().length());
-                    new android.app.AlertDialog.Builder(MainActivity.this)
-                            .setTitle(UiText.t("给这台电脑起个名字"))
-                            .setView(input)
-                            .setPositiveButton(UiText.t("保存"), new android.content.DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(android.content.DialogInterface dialog, int which) {
-                                    String next = input.getText().toString().trim();
-                                    if (!next.isEmpty()) {
-                                        renameComputer(computerId, next);
-                                        refreshConnUi();
-                                    }
-                                }
-                            })
-                            .setNegativeButton(UiText.t("取消"), null)
-                            .show();
+                    MiniDialog.rename(MainActivity.this, target.name, new MiniDialog.OnRename() {
+                        @Override
+                        public void onRename(String name) {
+                            renameComputer(computerId, name);
+                            refreshConnUi();
+                            toastOnUi(UiText.t("已改名为「") + name + UiText.t("」。"));
+                        }
+                    });
                 }
             });
             return "ok";
@@ -1920,18 +1910,23 @@ public final class MainActivity extends Activity {
                     if (target == null) {
                         return;
                     }
-                    new android.app.AlertDialog.Builder(MainActivity.this)
-                            .setTitle(UiText.t("删除「") + target.name + UiText.t("」？"))
-                            .setMessage(UiText.t("只会移除本手机上保存的连接信息，不会关闭这台电脑，也不影响其它电脑。"))
-                            .setPositiveButton(UiText.t("删除"), new android.content.DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(android.content.DialogInterface dialog, int which) {
-                                    removeComputer(computerId);
-                                    refreshConnUi();
-                                }
-                            })
-                            .setNegativeButton(UiText.t("取消"), null)
-                            .show();
+                    MiniDialog.remove(MainActivity.this, target.name, new MiniDialog.OnRemove() {
+                        @Override
+                        public void onRemove() {
+                            String name = target.name;
+                            boolean wasActive = target.id.equals(vault == null ? "" : vault.activeComputerId);
+                            int left = vault == null ? 0 : vault.computers.size();
+                            removeComputer(computerId);
+                            refreshConnUi();
+                            if (left <= 1) {
+                                toastOnUi(UiText.t("已删除「") + name + UiText.t("」。需要使用时，可以扫码添加一台电脑。"));
+                            } else if (wasActive) {
+                                toastOnUi(UiText.t("已删除「") + name + UiText.t("」。请选择下一台要使用的电脑。"));
+                            } else {
+                                toastOnUi(UiText.t("已删除「") + name + UiText.t("」。"));
+                            }
+                        }
+                    });
                 }
             });
             return "ok";
