@@ -387,6 +387,9 @@ public final class MainActivity extends Activity {
                 return text;
               }
               var ICON_DOWN = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+              var ICON_RENAME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
+                + ' stroke-linecap="round" stroke-linejoin="round">'
+                + '<path d="M12 20h9"/><path d="M16.6 3.4a2.1 2.1 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5Z"/></svg>';
               // 多台电脑（2026-12-09）：以"电脑"为单位，当前这台置顶，其余按上次使用排。
               function render(){
                 var data = {};
@@ -401,12 +404,15 @@ public final class MainActivity extends Activity {
                   var acts = cur
                     ? '<button class="mini-ico" type="button" disabled title="__T_IN_USE__">' + ICON_CHECK + '</button>'
                     : '<button class="mini-ico" type="button" data-use-machine="' + esc(it.id) + '" title="__T_USE_MACHINE__">' + ICON_SWITCH + '</button>';
+                  // 改名与删除跟电脑这一行走：它们属于这台电脑，不该沉到地址列表最底下。
                   html += '<div class="row" data-machine="' + esc(it.id) + '" data-url="' + esc(it.url || '') + '">'
                     + '<div style="display:flex;gap:10px;align-items:flex-start;min-width:0">'
                     + '<span class="mini-dot' + (cur ? ' ok' : '') + '"></span>'
                     + '<div style="min-width:0"><div class="label">' + esc(it.name || '电脑') + (cur ? ' · 当前' : '') + '</div>'
                     + '<div class="hint">' + esc(sub) + '</div></div></div>'
                     + '<div class="mini-acts">' + acts
+                    + '<button class="mini-ico" type="button" data-rename="' + esc(it.id) + '" title="__T_RENAME__">' + ICON_RENAME + '</button>'
+                    + '<button class="mini-ico" type="button" data-remove-machine="' + esc(it.id) + '" title="__T_REMOVE__">' + ICON_DELETE + '</button>'
                     + '<button class="mini-ico" type="button" data-expand="' + esc(it.id) + '" title="__T_EXPAND__">' + ICON_DOWN + '</button>'
                     + '</div></div>'
                     + '<div id="miniMach-' + esc(it.id) + '" hidden style="padding:2px 0 6px 14px">'
@@ -430,10 +436,7 @@ public final class MainActivity extends Activity {
                             }).join('')
                           + '</div>')
                         : '')
-                    + '<div style="display:flex;gap:8px;padding:6px 0">'
-                    + '<button class="mini-ico" type="button" data-rename="' + esc(it.id) + '" title="__T_RENAME__">✎</button>'
-                    + '<button class="mini-ico" type="button" data-remove-machine="' + esc(it.id) + '" title="__T_REMOVE__">' + ICON_DELETE + '</button>'
-                    + '</div></div>';
+                    + '</div>';
                 });
                 html += '<div class="row" id="miniAddComputer" style="cursor:pointer"><div>'
                   + '<div class="label">＋ 扫码添加电脑</div>'
