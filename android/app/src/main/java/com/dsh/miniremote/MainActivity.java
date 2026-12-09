@@ -49,6 +49,8 @@ public final class MainActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private PairingStore.Credentials credentials;
+    /** 多台电脑的账本；`credentials` 永远是"当前那台"，两者同步由 applyActive() 负责。 */
+    private Vault vault;
     private AddressPool addressPool;
     private WebView webView;
     private String loadedBase;
@@ -93,6 +95,12 @@ public final class MainActivity extends Activity {
         applyWakeIntent(getIntent());
         PairingStore store = new PairingStore(this);
         try {
+            try {
+                vault = store.loadVault();
+            } catch (java.io.IOException | RuntimeException e) {
+                // 迁移失败不挡人：账本留空，下面仍按旧读法把当前电脑拿出来用。
+                vault = null;
+            }
             credentials = store.load();
         } catch (GeneralSecurityException | IOException e) {
             showFatalMessage(UiText.t("本机配对凭据读取失败。请重新打开应用；若仍失败，请重新配对。"));
@@ -373,48 +381,87 @@ public final class MainActivity extends Activity {
                   + '<div class="mini-acts">' + buttons + '</div></div>';
               }
 
+              function shortUrl(url){
+                var text = String(url || '').replace(/^https?:\\/\\//, '');
+                if (text.length > 46) text = text.slice(0, 45) + '…';
+                return text;
+              }
+              var ICON_DOWN = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+              // 多台电脑（2026-12-09）：以"电脑"为单位，当前这台置顶，其余按上次使用排。
               function render(){
                 var data = {};
-                try { data = JSON.parse(bridge.state() || '{}'); } catch (e) { data = {}; }
+                try { data = JSON.parse(bridge.computers() || '{}'); } catch (e) { data = {}; }
                 var items = data.items || [];
-                var tn = data.tailnet || {};
-                tailnetSession = tn.session === true;
-                tailnetConnected = tn.connected === true;
-                var configured = items.filter(function(it){ return it.configured; }).length;
-                summary.textContent = configured + ' / ' + items.length + SUFCN;
                 var html = '';
                 items.forEach(function(it){
-                  var hint;
-                  var buttons;
-                  if (it.configured) {
-                    hint = esc(it.url) + (it.current ? ' · 使用中' : '');
-                    buttons = it.current
-                      ? '<button class="mini-ico" type="button" disabled title="__T_IN_USE__">' + ICON_CHECK + '</button>'
-                      : '<button class="mini-ico" type="button" data-use="' + esc(it.url) + '" title="__T_SWITCH__">' + ICON_SWITCH + '</button>';
-                  } else {
-                    hint = '未配置 · 点进来填地址或扫码';
-                    buttons = '<button class="mini-ico" type="button" title="__T_SETUP__">'
-                      + '<svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>';
-                  }
-                  html += row(it.label, hint, buttons, it.url, it.current, it.kind);
+                  var cur = it.current === true;
+                  var sub = it.url
+                    ? (it.label ? it.label + ' · ' : '') + shortUrl(it.url)
+                    : '还没保存地址';
+                  var acts = cur
+                    ? '<button class="mini-ico" type="button" disabled title="__T_IN_USE__">' + ICON_CHECK + '</button>'
+                    : '<button class="mini-ico" type="button" data-use-machine="' + esc(it.id) + '" title="__T_USE_MACHINE__">' + ICON_SWITCH + '</button>';
+                  html += '<div class="row" data-machine="' + esc(it.id) + '">'
+                    + '<div style="min-width:0"><div class="label">' + esc(it.name || '电脑') + (cur ? ' · 当前' : '') + '</div>'
+                    + '<div class="hint">' + esc(sub) + '</div></div>'
+                    + '<div class="mini-acts">' + acts
+                    + '<button class="mini-ico" type="button" data-expand="' + esc(it.id) + '" title="__T_EXPAND__">' + ICON_DOWN + '</button>'
+                    + '</div></div>'
+                    + '<div id="miniMach-' + esc(it.id) + '" hidden style="padding:2px 0 6px 14px">'
+                    + (it.addresses || []).map(function(a){
+                        return '<div class="row" data-pick-machine="' + esc(it.id) + '" data-pick-address="' + esc(a.id) + '" style="cursor:pointer">'
+                          + '<div style="min-width:0"><div class="label">' + esc(a.label) + '</div>'
+                          + '<div class="hint">' + esc(a.url) + '</div></div>'
+                          + '<div class="mini-acts">' + (a.selected ? ICON_CHECK : '') + '</div></div>';
+                      }).join('')
+                    + '<div style="display:flex;gap:8px;padding:6px 0">'
+                    + '<button class="mini-ico" type="button" data-rename="' + esc(it.id) + '" title="__T_RENAME__">✎</button>'
+                    + '<button class="mini-ico" type="button" data-remove-machine="' + esc(it.id) + '" title="__T_REMOVE__">' + ICON_DELETE + '</button>'
+                    + '</div></div>';
                 });
+                html += '<div class="row" id="miniAddComputer" style="cursor:pointer"><div>'
+                  + '<div class="label">＋ 扫码添加电脑</div>'
+                  + '<div class="hint">添加新电脑不会覆盖已有电脑。</div></div></div>';
                 body.innerHTML = html;
+                summary.textContent = items.length + ' 台';
 
-                Array.prototype.forEach.call(body.querySelectorAll('.row[data-kind]'), function(rowEl){
-                  rowEl.addEventListener('click', function(ev){
-                    if (ev.target.closest('button') && !ev.target.closest('button').disabled) return;
-                    var url = rowEl.getAttribute('data-url');
-                    bridge.config(url || '', rowEl.getAttribute('data-current') === '1',
-                            rowEl.getAttribute('data-kind') || '');
-                  });
-                });
-                Array.prototype.forEach.call(body.querySelectorAll('[data-use]'), function(btn){
+                Array.prototype.forEach.call(body.querySelectorAll('[data-use-machine]'), function(btn){
                   btn.addEventListener('click', function(ev){
                     ev.stopPropagation();
                     btn.disabled = true;
-                    bridge.use(btn.getAttribute('data-use'));
+                    bridge.useMachine(btn.getAttribute('data-use-machine'));
                   });
                 });
+                Array.prototype.forEach.call(body.querySelectorAll('[data-expand]'), function(btn){
+                  btn.addEventListener('click', function(ev){
+                    ev.stopPropagation();
+                    var box = document.getElementById('miniMach-' + btn.getAttribute('data-expand'));
+                    if (!box) return;
+                    box.hidden = !box.hidden;
+                    btn.style.transform = box.hidden ? '' : 'rotate(180deg)';
+                  });
+                });
+                Array.prototype.forEach.call(body.querySelectorAll('[data-pick-address]'), function(rowEl){
+                  rowEl.addEventListener('click', function(){
+                    bridge.pick(rowEl.getAttribute('data-pick-machine'), rowEl.getAttribute('data-pick-address'));
+                  });
+                });
+                Array.prototype.forEach.call(body.querySelectorAll('[data-rename]'), function(btn){
+                  btn.addEventListener('click', function(ev){
+                    ev.stopPropagation();
+                    var name = window.prompt('给这台电脑起个名字', '');
+                    if (name && name.trim()) bridge.rename(btn.getAttribute('data-rename'), name.trim());
+                  });
+                });
+                Array.prototype.forEach.call(body.querySelectorAll('[data-remove-machine]'), function(btn){
+                  btn.addEventListener('click', function(ev){
+                    ev.stopPropagation();
+                    if (!window.confirm('只移除本手机保存的连接信息，不会关闭这台电脑。继续？')) return;
+                    bridge.removeMachine(btn.getAttribute('data-remove-machine'));
+                  });
+                });
+                var addRow = document.getElementById('miniAddComputer');
+                if (addRow) addRow.addEventListener('click', function(){ bridge.add(); });
                 if (typeof bridge.probe === 'function') {
                   bridge.probe();
                 }
@@ -456,8 +503,6 @@ public final class MainActivity extends Activity {
               }
 
               // 内置 Tailscale 的状态，render 时从桥里取一次。
-              var tailnetSession = false;
-              var tailnetConnected = false;
 
               /**
                * Tailscale 那两条线是红的、而账号其实早就配好了 —— 这种情况下能不能连上
@@ -1472,6 +1517,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onResume() {
+        reloadVaultIfChanged();
         refreshAddressesIfStale();
         super.onResume();
         isResumed = true;
@@ -1689,7 +1735,127 @@ public final class MainActivity extends Activity {
      * 凡是碰界面、改凭据的都丢回主线程。
      */
     private final class ConnectionBridge {
+        /** 「多台电脑」清单：当前置顶，其余按上次使用时间倒序（2026-12-09）。 */
         @JavascriptInterface
+        public String computers() {
+            JSONObject root = new JSONObject();
+            try {
+                if (vault == null) {
+                    root.put("ok", true);
+                    root.put("activeId", "");
+                    root.put("items", new JSONArray());
+                    return root.toString();
+                }
+                Vault.Computer active = vault.active();
+                root.put("ok", true);
+                root.put("activeId", active == null ? "" : active.id);
+                JSONArray items = new JSONArray();
+                for (Vault.Computer one : vault.ordered()) {
+                    JSONObject item = new JSONObject();
+                    item.put("id", one.id);
+                    item.put("name", one.name);
+                    item.put("current", active != null && one.id.equals(active.id));
+                    Vault.Address selected = one.selectedAddress();
+                    item.put("url", selected == null ? "" : selected.url);
+                    item.put("kind", selected == null ? "" : selected.kind);
+                    item.put("label", selected == null ? "" : Connections.labelOf(MainActivity.this, selected.kind));
+                    item.put("lastUsedAt", one.lastUsedAt);
+                    JSONArray addresses = new JSONArray();
+                    for (Vault.Address address : one.addresses) {
+                        JSONObject row = new JSONObject();
+                        row.put("id", address.id());
+                        row.put("type", address.kind);
+                        row.put("kind", Connections.slotOf(address.kind));
+                        row.put("label", Connections.labelOf(MainActivity.this, address.kind));
+                        row.put("url", address.url);
+                        row.put("selected", selected != null && selected.id().equals(address.id()));
+                        addresses.put(row);
+                    }
+                    item.put("addresses", addresses);
+                    items.put(item);
+                }
+                root.put("items", items);
+            } catch (org.json.JSONException e) {
+                return "{\"ok\":false}";
+            }
+            return root.toString();
+        }
+
+        /** 切到某台电脑（成功会重载页面）。 */
+        @JavascriptInterface
+        public String useMachine(final String computerId) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    useComputer(computerId);
+                }
+            });
+            return "ok";
+        }
+
+        /** 在某台电脑里换地址：只改那台的选择，然后按它加载。 */
+        @JavascriptInterface
+        public String pick(final String computerId, final String addressId) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (vault == null) {
+                        return;
+                    }
+                    Vault.Computer computer = vault.byId(computerId);
+                    if (computer == null) {
+                        return;
+                    }
+                    Vault.Address address = computer.address(addressId);
+                    if (address == null) {
+                        return;
+                    }
+                    vault.selectAddress(computerId, addressId);
+                    if (computerId.equals(vault.activeComputerId)) {
+                        saveVaultQuietly();
+                        applyActive();
+                        selectAddress(address.url);
+                    } else {
+                        saveVaultQuietly();
+                    }
+                }
+            });
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public String rename(final String computerId, final String name) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    renameComputer(computerId, name);
+                }
+            });
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public String removeMachine(final String computerId) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    removeComputer(computerId);
+                }
+            });
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public String add() {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    addComputer();
+                }
+            });
+            return "ok";
+        }
+
         public String state() {
             JSONObject root = new JSONObject();
             try {
@@ -1884,6 +2050,119 @@ public final class MainActivity extends Activity {
                 return "err:保存失败，请重试";
             }
         }
+    }
+
+    /**
+     * 回到前台时重读账本（2026-12-09）：去配对页走一趟回来，可能多了一台电脑、
+     * 也可能当前这台换了地址。读到的当前地址与页面正在用的不同就切过去。
+     */
+    private void reloadVaultIfChanged() {
+        try {
+            Vault fresh = new PairingStore(this).loadVault();
+            if (fresh == null) {
+                return;
+            }
+            String before = vault == null || vault.active() == null ? "" : vault.active().id;
+            vault = fresh;
+            applyActive();
+            Vault.Computer active = vault.active();
+            Vault.Address address = active == null ? null : active.selectedAddress();
+            if (address != null && !address.url.equals(loadedBase)) {
+                selectAddress(address.url);
+            }
+        } catch (GeneralSecurityException | IOException e) {
+            // 读不到就继续用内存里那份，不把当前页面弄没。
+            android.util.Log.w("DSH", "重读多台电脑失败：" + e.getMessage());
+        }
+    }
+
+    /** 把账本里"当前那台"同步成界面与网络层在用的那份。 */
+    private void applyActive() {
+        if (vault == null) {
+            return;
+        }
+        Vault.Computer active = vault.active();
+        if (active == null) {
+            credentials = null;
+            return;
+        }
+        credentials = PairingStore.credentialsOf(active);
+        addressPool = new AddressPool(credentials.addresses);
+        Vault.Address address = active.selectedAddress();
+        Connections.setPreferred(this, address == null ? null : address.url);
+    }
+
+    private void saveVaultQuietly() {
+        if (vault == null) {
+            return;
+        }
+        try {
+            new PairingStore(this).saveVault(vault);
+        } catch (GeneralSecurityException | IOException e) {
+            // 落盘失败不阻断当前这次切换：内存里的账本仍然可用，下次操作会再试。
+            android.util.Log.w("DSH", "保存多台电脑失败：" + e.getMessage());
+        }
+    }
+
+    /** 切到另一台电脑：只改"当前是哪台"，再看它选中的地址能不能连。 */
+    private void useComputer(final String computerId) {
+        if (vault == null) {
+            return;
+        }
+        Vault.Computer target = vault.byId(computerId);
+        if (target == null) {
+            return;
+        }
+        Vault.Address address = target.selectedAddress();
+        if (address == null || address.url.isEmpty()) {
+            toastOnUi(UiText.t("这台电脑还没保存地址，先点开它配一条。"));
+            return;
+        }
+        vault.switchTo(computerId);
+        target.lastUsedAt = System.currentTimeMillis();
+        saveVaultQuietly();
+        applyActive();
+        selectAddress(address.url);
+    }
+
+    private void removeComputer(final String computerId) {
+        if (vault == null) {
+            return;
+        }
+        Vault.Computer target = vault.byId(computerId);
+        if (target == null) {
+            return;
+        }
+        boolean wasActive = target.id.equals(vault.activeComputerId);
+        vault.remove(computerId);
+        saveVaultQuietly();
+        if (vault.computers.isEmpty()) {
+            startActivity(new Intent(this, PairActivity.class));
+            finish();
+            return;
+        }
+        if (wasActive || vault.active() == null) {
+            vault.switchTo(vault.computers.get(0).id);
+            saveVaultQuietly();
+            applyActive();
+            Vault.Address address = vault.active().selectedAddress();
+            if (address != null) {
+                selectAddress(address.url);
+            }
+        }
+    }
+
+    private void renameComputer(final String computerId, final String name) {
+        if (vault == null) {
+            return;
+        }
+        vault.rename(computerId, name);
+        saveVaultQuietly();
+    }
+
+    /** 扫码添加一台：不会覆盖已有电脑（save() 按身份 upsert）。 */
+    private void addComputer() {
+        startActivity(new Intent(this, PairActivity.class));
     }
 
     private boolean preferredInPool(String url) {
@@ -2441,7 +2720,11 @@ public final class MainActivity extends Activity {
         String connJs = CONN_SECTION_JS.replace("__SUFCN__", UiText.t(" 条已配置").replace("'", "\\'"))
                 .replace("__T_IN_USE__", UiText.t("正在用").replace("\"", "&quot;"))
                 .replace("__T_SWITCH__", UiText.t("切换到这条").replace("\"", "&quot;"))
-                .replace("__T_SETUP__", UiText.t("配置").replace("\"", "&quot;"));
+                .replace("__T_SETUP__", UiText.t("配置").replace("\"", "&quot;"))
+                .replace("__T_USE_MACHINE__", UiText.t("切到这台电脑").replace("\"", "&quot;"))
+                .replace("__T_EXPAND__", UiText.t("展开地址").replace("\"", "&quot;"))
+                .replace("__T_RENAME__", UiText.t("改名").replace("\"", "&quot;"))
+                .replace("__T_REMOVE__", UiText.t("删除这台电脑").replace("\"", "&quot;"));
         webView.evaluateJavascript(localizeConnScript(connJs), null);
         // 占位符在这里替换：常量是类加载时拼的，那时语言还没定，直接拼会永远得到中文。
         String updateJs = UPDATE_UI_JS

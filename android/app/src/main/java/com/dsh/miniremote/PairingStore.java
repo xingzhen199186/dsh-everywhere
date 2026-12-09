@@ -63,13 +63,18 @@ public final class PairingStore {
 
     /** 适配层：把当前这台电脑按旧形状交出去，现有界面不用改就能继续用。 */
     public Credentials load() throws GeneralSecurityException, IOException {
-        Vault vault = loadVault();
-        Vault.Computer active = vault == null ? null : vault.active();
-        if (active == null) {
-            return null;
+        try {
+            Vault vault = loadVault();
+            Vault.Computer active = vault == null ? null : vault.active();
+            return active == null ? null : credentialsOf(active);
+        } catch (IOException | RuntimeException e) {
+            // 升级到多台失败时退到旧读法：界面照常可用，原密文一个字没动（2026-12-09）。
+            String payload = preferences.getString(PAYLOAD, null);
+            if (payload == null || payload.isEmpty()) {
+                return null;
+            }
+            return Credentials.fromJson(decrypt(payload));
         }
-        return new Credentials(active.deviceId, active.deviceSecret, entriesOf(active),
-                active.keyId, active.keyFp);
     }
 
     /**
@@ -113,7 +118,13 @@ public final class PairingStore {
         return result;
     }
 
-    private static List<AddressPool.Entry> entriesOf(Vault.Computer computer) {
+    /** 把一台电脑按旧形状交出去（界面与网络层都还用这个形状）。 */
+    public static Credentials credentialsOf(Vault.Computer active) {
+        return new Credentials(active.deviceId, active.deviceSecret, entriesOf(active),
+                active.keyId, active.keyFp, active.name);
+    }
+
+    static List<AddressPool.Entry> entriesOf(Vault.Computer computer) {
         List<AddressPool.Entry> result = new ArrayList<AddressPool.Entry>();
         for (Vault.Address address : computer.addresses) {
             result.add(new AddressPool.Entry(address.url, address.kind));
