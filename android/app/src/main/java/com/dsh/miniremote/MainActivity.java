@@ -387,9 +387,6 @@ public final class MainActivity extends Activity {
                 return text;
               }
               var ICON_DOWN = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
-              var ICON_RENAME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
-                + ' stroke-linecap="round" stroke-linejoin="round">'
-                + '<path d="M12 20h9"/><path d="M16.6 3.4a2.1 2.1 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5Z"/></svg>';
               // 多台电脑（2026-12-09）：以"电脑"为单位，当前这台置顶，其余按上次使用排。
               function render(){
                 var data = {};
@@ -408,10 +405,11 @@ public final class MainActivity extends Activity {
                   html += '<div class="row" data-machine="' + esc(it.id) + '" data-url="' + esc(it.url || '') + '">'
                     + '<div style="display:flex;gap:10px;align-items:flex-start;min-width:0">'
                     + '<span class="mini-dot' + (cur ? ' ok' : '') + '"></span>'
-                    + '<div style="min-width:0"><div class="label">' + esc(it.name || '电脑') + (cur ? ' · 当前' : '') + '</div>'
+                    + '<div style="min-width:0"><div class="label"><span class="mini-name" data-rename="' + esc(it.id) + '"'
+                    + ' data-name="' + esc(it.name || '') + '" title="__T_RENAME__">'
+                    + esc(it.name || '电脑') + '</span>' + (cur ? ' · 当前' : '') + '</div>'
                     + '<div class="hint">' + esc(sub) + '</div></div></div>'
                     + '<div class="mini-acts">' + acts
-                    + '<button class="mini-ico" type="button" data-rename="' + esc(it.id) + '" title="__T_RENAME__">' + ICON_RENAME + '</button>'
                     + '<button class="mini-ico" type="button" data-remove-machine="' + esc(it.id) + '" title="__T_REMOVE__">' + ICON_DELETE + '</button>'
                     + '<button class="mini-ico" type="button" data-expand="' + esc(it.id) + '" title="__T_EXPAND__">' + ICON_DOWN + '</button>'
                     + '</div></div>'
@@ -472,22 +470,21 @@ public final class MainActivity extends Activity {
                     bridge.pick(rowEl.getAttribute('data-pick-machine'), rowEl.getAttribute('data-pick-address'));
                   });
                 });
-                Array.prototype.forEach.call(body.querySelectorAll('[data-rename]'), function(btn){
-                  btn.addEventListener('click', function(ev){
+                Array.prototype.forEach.call(body.querySelectorAll('.mini-name[data-rename]'), function(nameEl){
+                  nameEl.addEventListener('click', function(ev){
                     ev.stopPropagation();
-                    var name = window.prompt('给这台电脑起个名字', '');
-                    if (name && name.trim()) bridge.rename(btn.getAttribute('data-rename'), name.trim());
+                    bridge.askRename(nameEl.getAttribute('data-rename'), nameEl.getAttribute('data-name') || '');
                   });
                 });
                 Array.prototype.forEach.call(body.querySelectorAll('[data-remove-machine]'), function(btn){
                   btn.addEventListener('click', function(ev){
                     ev.stopPropagation();
-                    if (!window.confirm('只移除本手机保存的连接信息，不会关闭这台电脑。继续？')) return;
-                    bridge.removeMachine(btn.getAttribute('data-remove-machine'));
+                    bridge.askRemove(btn.getAttribute('data-remove-machine'));
                   });
                 });
                 var addRow = document.getElementById('miniAddComputer');
                 if (addRow) addRow.addEventListener('click', function(){ bridge.add(); });
+                window.__miniConnRefresh = render;
                 if (typeof bridge.probe === 'function') {
                   bridge.probe();
                 }
@@ -649,6 +646,8 @@ public final class MainActivity extends Activity {
                 // 输入框 + 工具栏同属一个圆角框：图标在里、框只有一层边。
                 + "#miniConnBlock .btn{white-space:nowrap !important;}"
                 // 状态圆点：灰=没探到/不知道，绿=通，红=不通。
+                + "#miniConnBlock .mini-name{border-bottom:1px dashed rgba(0,0,0,.28);"
+                + "padding-bottom:1px;cursor:pointer}"
                 + "#miniConnBlock .mini-dot{"
                 + "width:9px !important;height:9px !important;border-radius:50% !important;"
                 + "background:#c6d4e6 !important;margin-top:8px !important;flex:0 0 auto !important;"
@@ -1872,23 +1871,67 @@ public final class MainActivity extends Activity {
             return "ok";
         }
 
+        /** 改名：WebView 没有原生 prompt，这里自己弹一个带输入框的对话框。 */
         @JavascriptInterface
-        public String rename(final String computerId, final String name) {
+        public String askRename(final String computerId, final String current) {
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    renameComputer(computerId, name);
+                    if (destroyed || vault == null) {
+                        return;
+                    }
+                    Vault.Computer target = vault.byId(computerId);
+                    if (target == null) {
+                        return;
+                    }
+                    final android.widget.EditText input = new android.widget.EditText(MainActivity.this);
+                    input.setText(current == null ? "" : current);
+                    input.setSelection(input.getText().length());
+                    new android.app.AlertDialog.Builder(MainActivity.this)
+                            .setTitle(UiText.t("给这台电脑起个名字"))
+                            .setView(input)
+                            .setPositiveButton(UiText.t("保存"), new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface dialog, int which) {
+                                    String next = input.getText().toString().trim();
+                                    if (!next.isEmpty()) {
+                                        renameComputer(computerId, next);
+                                        refreshConnUi();
+                                    }
+                                }
+                            })
+                            .setNegativeButton(UiText.t("取消"), null)
+                            .show();
                 }
             });
             return "ok";
         }
 
+        /** 删除前的确认也走原生对话框：只删本机保存项，不动电脑端。 */
         @JavascriptInterface
-        public String removeMachine(final String computerId) {
+        public String askRemove(final String computerId) {
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    removeComputer(computerId);
+                    if (destroyed || vault == null) {
+                        return;
+                    }
+                    final Vault.Computer target = vault.byId(computerId);
+                    if (target == null) {
+                        return;
+                    }
+                    new android.app.AlertDialog.Builder(MainActivity.this)
+                            .setTitle(UiText.t("删除「") + target.name + UiText.t("」？"))
+                            .setMessage(UiText.t("只会移除本手机上保存的连接信息，不会关闭这台电脑，也不影响其它电脑。"))
+                            .setPositiveButton(UiText.t("删除"), new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface dialog, int which) {
+                                    removeComputer(computerId);
+                                    refreshConnUi();
+                                }
+                            })
+                            .setNegativeButton(UiText.t("取消"), null)
+                            .show();
                 }
             });
             return "ok";
@@ -2123,6 +2166,20 @@ public final class MainActivity extends Activity {
             // 读不到就继续用内存里那份，不把当前页面弄没。
             android.util.Log.w("DSH", "重读多台电脑失败：" + e.getMessage());
         }
+    }
+
+    /** 改完名字/删完电脑后让设置页里的连接块重画一次。 */
+    private void refreshConnUi() {
+        if (webView == null) {
+            return;
+        }
+        webView.post(new Runnable() {
+            @Override
+            public void run() {
+                webView.evaluateJavascript(
+                        "window.__miniConnRefresh&&window.__miniConnRefresh()", null);
+            }
+        });
     }
 
     /** 把账本里"当前那台"同步成界面与网络层在用的那份。 */
