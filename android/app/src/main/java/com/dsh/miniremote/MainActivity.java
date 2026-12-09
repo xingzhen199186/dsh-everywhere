@@ -1760,8 +1760,19 @@ public final class MainActivity extends Activity {
                     item.put("kind", selected == null ? "" : selected.kind);
                     item.put("label", selected == null ? "" : Connections.labelOf(MainActivity.this, selected.kind));
                     item.put("lastUsedAt", one.lastUsedAt);
-                    JSONArray addresses = new JSONArray();
+                    // 同一类地址只显示一条（正在用的那条优先）：台电脑底下可能攒着几十条
+                    // 过期的一次性隧道，全列出来没法看（2026-12-09 用户截图）。
+                    java.util.LinkedHashMap<String, Vault.Address> bySlot = new java.util.LinkedHashMap<>();
                     for (Vault.Address address : one.addresses) {
+                        String slot = Connections.slotOf(address.kind);
+                        Vault.Address prev = bySlot.get(slot);
+                        boolean isSelected = selected != null && selected.id().equals(address.id());
+                        if (prev == null || isSelected) {
+                            bySlot.put(slot, address);
+                        }
+                    }
+                    JSONArray addresses = new JSONArray();
+                    for (Vault.Address address : bySlot.values()) {
                         JSONObject row = new JSONObject();
                         row.put("id", address.id());
                         row.put("type", address.kind);
@@ -2550,7 +2561,35 @@ public final class MainActivity extends Activity {
                             // 服务端给的一条地址不合法：跳过它，别拖垮整次刷新。
                         }
                     }
-                    if (next.size() == snapshot.addresses.size()) {
+                    // 一次性隧道每换一次网址就多一条，几个月下来会攒成一屏"公网"。
+                    // 服务器这次报了几条，就只留这几条隧道；正在使用的那条无论如何保留。
+                    java.util.Set<String> liveTunnels = new java.util.HashSet<>();
+                    for (int i = 0; i < list.length(); i++) {
+                        org.json.JSONObject one = list.optJSONObject(i);
+                        String url = one == null ? "" : one.optString("url", "").trim();
+                        while (url.endsWith("/")) {
+                            url = url.substring(0, url.length() - 1);
+                        }
+                        if (!url.isEmpty() && "tunnel".equals(Connections.slotOf(one.optString("kind", "auto")))) {
+                            liveTunnels.add(url);
+                        }
+                    }
+                    boolean pruned = false;
+                    if (!liveTunnels.isEmpty()) {
+                        java.util.Iterator<AddressPool.Entry> it = next.iterator();
+                        while (it.hasNext()) {
+                            AddressPool.Entry entry = it.next();
+                            if (!"tunnel".equals(Connections.slotOf(entry.type))) {
+                                continue;
+                            }
+                            if (liveTunnels.contains(entry.baseUrl) || entry.baseUrl.equals(loadedBase)) {
+                                continue;
+                            }
+                            it.remove();
+                            pruned = true;
+                        }
+                    }
+                    if (next.size() == snapshot.addresses.size() && !pruned) {
                         return;
                     }
                     final PairingStore.Credentials updated = new PairingStore.Credentials(
