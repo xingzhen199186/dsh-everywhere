@@ -20,12 +20,25 @@ final class Vault {
     private static final String DEFAULT_NAME = "我的电脑";
 
     static final class Address {
+        /** 多久没成功连上，就算"旧地址"（2026-12-09 定期清理用）。 */
+        static final long STALE_AFTER_MS = 30L * 24 * 60 * 60 * 1000;
         final String kind;
         final String url;
+        /** 最近一次真的连上是什么时候；0 表示从没成功过。 */
+        long lastOkAt;
 
         Address(String kind, String url) {
+            this(kind, url, 0L);
+        }
+
+        Address(String kind, String url, long lastOkAt) {
             this.kind = kind == null ? "" : kind;
             this.url = url == null ? "" : url;
+            this.lastOkAt = lastOkAt;
+        }
+
+        boolean stale(long now) {
+            return lastOkAt == 0L || now - lastOkAt > STALE_AFTER_MS;
         }
 
         /** 选择与去重都用它：同一台电脑下 kind + 地址才算一条。 */
@@ -36,7 +49,8 @@ final class Vault {
         void write(StringBuilder json) {
             json.append('{');
             json.append(Json.quote("kind")).append(':').append(Json.quote(kind)).append(',');
-            json.append(Json.quote("url")).append(':').append(Json.quote(url));
+            json.append(Json.quote("url")).append(':').append(Json.quote(url)).append(',');
+            json.append(Json.quote("lastOkAt")).append(':').append(lastOkAt);
             json.append('}');
         }
 
@@ -49,7 +63,12 @@ final class Vault {
             if (url.isEmpty()) {
                 throw new IOException(UiText.t("地址条目缺少 url。"));
             }
-            return new Address(Json.string(object, "kind"), url);
+            long lastOkAt = Json.number(object, "lastOkAt");
+            if (lastOkAt == 0L) {
+                // 老数据没有这个字段：先当作"刚连上"，给一轮宽限，别一升级就把地址全藏起来。
+                lastOkAt = System.currentTimeMillis();
+            }
+            return new Address(Json.string(object, "kind"), url, lastOkAt);
         }
     }
 
@@ -235,6 +254,19 @@ final class Vault {
         }
     }
 
+    /** 某条地址刚刚真的连上了：记住时间，定期清理据此把它留在主列表。 */
+    void touchAddress(String computerId, String url, long when) {
+        Computer computer = byId(computerId);
+        if (computer == null) {
+            return;
+        }
+        for (Address address : computer.addresses) {
+            if (address.url.equals(url)) {
+                address.lastOkAt = when;
+            }
+        }
+    }
+
     void selectAddress(String computerId, String addressId) {
         Computer computer = byId(computerId);
         if (computer != null && computer.address(addressId) != null) {
@@ -267,6 +299,9 @@ final class Vault {
         }
         List<Address> merged = new ArrayList<Address>();
         for (Address one : next) {
+            if (computer.address(one.id()) != null) {
+                one.lastOkAt = computer.address(one.id()).lastOkAt;
+            }
             boolean seen = false;
             for (Address kept : merged) {
                 if (kept.id().equals(one.id())) {
