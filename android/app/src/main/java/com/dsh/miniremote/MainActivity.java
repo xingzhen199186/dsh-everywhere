@@ -2104,12 +2104,38 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 切到另一台电脑：只改"当前是哪台"，再看它选中的地址能不能连。 */
+    private static final int TARGET_OK = 0;
+    private static final int TARGET_DENIED = 1;
+    private static final int TARGET_UNREACHABLE = 2;
+
+    /** 切换前的连通性预检：三种结论分开，后面才能说人话（2026-12-09）。 */
+    private int probeComputer(Vault.Computer computer) {
+        Vault.Address address = computer.selectedAddress();
+        if (address == null || address.url.isEmpty()) {
+            return TARGET_UNREACHABLE;
+        }
+        try {
+            Net.Response res = Net.getLong(address.url + "/mini/api/version",
+                    computer.deviceCredential(), 5000);
+            if (res.status == 401 || res.status == 403) {
+                return TARGET_DENIED;
+            }
+            return res.isSuccess() ? TARGET_OK : TARGET_UNREACHABLE;
+        } catch (IOException e) {
+            return TARGET_UNREACHABLE;
+        }
+    }
+
+    /**
+     * 切到另一台电脑：**先预检、成功了才切**（2026-12-09）。
+     *
+     * 连不上就留在原来那台，不把页面清掉；401 单独说，提醒回电脑重新扫码。
+     */
     private void useComputer(final String computerId) {
         if (vault == null) {
             return;
         }
-        Vault.Computer target = vault.byId(computerId);
+        final Vault.Computer target = vault.byId(computerId);
         if (target == null) {
             return;
         }
@@ -2118,11 +2144,42 @@ public final class MainActivity extends Activity {
             toastOnUi(UiText.t("这台电脑还没保存地址，先点开它配一条。"));
             return;
         }
-        vault.switchTo(computerId);
-        target.lastUsedAt = System.currentTimeMillis();
-        saveVaultQuietly();
-        applyActive();
-        selectAddress(address.url);
+        Vault.Computer current = vault.active();
+        final String currentName = current == null ? UiText.t("原来的电脑") : current.name;
+        toastOnUi(UiText.t("正在连接「") + target.name + UiText.t("」…"));
+        final String targetName = target.name;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final int verdict = probeComputer(target);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed) {
+                            return;
+                        }
+                        if (verdict == TARGET_DENIED) {
+                            toastOnUi(UiText.t("这台电脑不再接受本手机的配对信息。请在它上面重新打开二维码再扫一次；其它电脑不受影响。"));
+                            return;
+                        }
+                        if (verdict == TARGET_UNREACHABLE) {
+                            toastOnUi(UiText.t("现在连不上「") + targetName
+                                    + UiText.t("」。你仍在「") + currentName + UiText.t("」，原有设置没有改变。"));
+                            return;
+                        }
+                        vault.switchTo(computerId);
+                        target.lastUsedAt = System.currentTimeMillis();
+                        saveVaultQuietly();
+                        applyActive();
+                        Vault.Address chosen = target.selectedAddress();
+                        if (chosen != null) {
+                            selectAddress(chosen.url);
+                        }
+                        toastOnUi(UiText.t("已切换到「") + targetName + UiText.t("」。"));
+                    }
+                });
+            }
+        }, "mini-precheck").start();
     }
 
     private void removeComputer(final String computerId) {
