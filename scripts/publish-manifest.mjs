@@ -61,7 +61,8 @@ const manifest = {
   size: statSync(apkPath).size,
   sha256,
   url: `${publicBase}/${apkName}`,
-  notesUrl: 'https://github.com/xingzhen199186/dsh-everywhere/releases',
+  // 指到这一版自己的 Release：更新卡片里「看看改了什么」直接落到对应说明（2026-12-11）。
+  notesUrl: `https://github.com/xingzhen199186/dsh-everywhere/releases/tag/v${versionName || '0.1.0'}`,
   releasedAt: new Date().toISOString().slice(0, 10),
 }
 const body = Buffer.from(JSON.stringify(manifest, null, 2) + '\n')
