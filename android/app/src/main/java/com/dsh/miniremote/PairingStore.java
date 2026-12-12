@@ -107,17 +107,21 @@ public final class PairingStore {
                 break;
             }
         }
+        Vault.Computer saved;
         if (same != null) {
             vault.replaceIdentity(same.id, credentials.deviceId, credentials.deviceSecret,
                     credentials.keyId, credentials.keyFp, addressesOf(credentials));
+            saved = same;
         } else {
-            vault.upsert(credentials.deviceId, credentials.deviceSecret,
+            saved = vault.upsert(credentials.deviceId, credentials.deviceSecret,
                     credentials.keyId, credentials.keyFp, addressesOf(credentials),
                     credentials.machine, null);
             if (!activate && previous != null) {
                 vault.switchTo(previous);
             }
         }
+        // 根密钥只留在本机这份加密存储里：电脑那边存的是同一把，但线上只出现过它的索引。
+        saved.e2eeRk = credentials.e2eeRk == null ? "" : credentials.e2eeRk;
         saveVault(vault);
     }
 
@@ -132,7 +136,7 @@ public final class PairingStore {
     /** 把一台电脑按旧形状交出去（界面与网络层都还用这个形状）。 */
     public static Credentials credentialsOf(Vault.Computer active) {
         return new Credentials(active.deviceId, active.deviceSecret, entriesOf(active),
-                active.keyId, active.keyFp, active.name);
+                active.keyId, active.keyFp, active.name, active.e2eeRk);
     }
 
     static List<AddressPool.Entry> entriesOf(Vault.Computer computer) {
@@ -224,6 +228,8 @@ public final class PairingStore {
         public final String keyFp;
         /** 服务器报的机器名，只用于给新加入的电脑起名（可空）。 */
         public final String machine;
+        /** 配对时从二维码里取到的根密钥（base64url）；空 = 这条配对没有启用加密。 */
+        public final String e2eeRk;
 
         public Credentials(String deviceId, String deviceSecret, List<AddressPool.Entry> addresses,
                            String keyId, String keyFp) {
@@ -232,6 +238,11 @@ public final class PairingStore {
 
         public Credentials(String deviceId, String deviceSecret, List<AddressPool.Entry> addresses,
                            String keyId, String keyFp, String machine) {
+            this(deviceId, deviceSecret, addresses, keyId, keyFp, machine, "");
+        }
+
+        public Credentials(String deviceId, String deviceSecret, List<AddressPool.Entry> addresses,
+                           String keyId, String keyFp, String machine, String e2eeRk) {
             if (deviceId == null || deviceId.isEmpty() || deviceSecret == null || deviceSecret.isEmpty()) {
                 throw new IllegalArgumentException(UiText.t("设备凭据不能为空。"));
             }
@@ -244,6 +255,22 @@ public final class PairingStore {
             this.keyId = keyId == null ? "" : keyId;
             this.keyFp = keyFp == null ? "" : keyFp;
             this.machine = machine == null ? "" : machine;
+            this.e2eeRk = e2eeRk == null ? "" : e2eeRk;
+        }
+
+        /** 补上二维码里的根密钥（服务端不知道它，所以只能在这里补）。 */
+        public Credentials withE2eeRk(String rootKey) {
+            return new Credentials(deviceId, deviceSecret, addresses, keyId, keyFp, machine, rootKey);
+        }
+
+        /**
+         * 只换地址池，其余原样带走。
+         *
+         * 专门留这个方法是因为"手工抄一遍字段"漏过东西：加地址、清空线路这些地方原来
+         * 自己拼 Credentials，后来加了根密钥就漏在构造函数外，一存就把加密悄悄关掉了。
+         */
+        public Credentials withAddresses(List<AddressPool.Entry> next) {
+            return new Credentials(deviceId, deviceSecret, next, keyId, keyFp, machine, e2eeRk);
         }
 
         /** Cookie 与 X-Mini-Device 共用的 id.密钥格式。 */
@@ -262,8 +289,9 @@ public final class PairingStore {
             String keyId = optionalString(root, "keyId");
             String keyFp = optionalString(root, "keyFp");
             String machine = optionalString(root, "machine");
+            String e2eeRk = optionalString(root, "e2eeRk");
             List<AddressPool.Entry> addresses = readAddresses(root.get("addresses"));
-            return new Credentials(deviceId, deviceSecret, addresses, keyId, keyFp, machine);
+            return new Credentials(deviceId, deviceSecret, addresses, keyId, keyFp, machine, e2eeRk);
         }
 
         private String toJson() {
@@ -276,6 +304,8 @@ public final class PairingStore {
             appendField(json, "keyId", keyId);
             json.append(',');
             appendField(json, "keyFp", keyFp);
+            json.append(',');
+            appendField(json, "e2eeRk", e2eeRk);
             json.append(",\"addresses\":[");
             for (int i = 0; i < addresses.size(); i++) {
                 if (i > 0) {
