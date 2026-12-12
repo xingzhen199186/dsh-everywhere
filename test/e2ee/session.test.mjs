@@ -53,6 +53,7 @@ test('SessionStore 允许崩溃空洞 65536，并拒绝重放', () => {
   assert.deepEqual(session.accept(1, 0), { ok: true })
   assert.deepEqual(session.accept(65_537, 0), { ok: true })
   assert.deepEqual(session.accept(65_537, 0), { ok: false, reason: 'replayed' })
+  assert.deepEqual(session.accept(65_536, 0), { ok: true }, '空洞里的旧号第一次补到不算重放')
   assert.deepEqual(session.accept(65_536, 0), { ok: false, reason: 'replayed' })
 })
 
@@ -61,6 +62,24 @@ test('超过空洞上限关闭会话，之后不能继续接收', () => {
   assert.equal(session.accept(1, 0).ok, true)
   assert.deepEqual(session.accept(65_538, 0), { ok: false, reason: 'gap-too-large' })
   assert.deepEqual(session.accept(2, 0), { ok: false, reason: 'closed' })
+})
+
+test('并发 RPC 乱序到达不误判，同号重试仍拒绝', () => {
+  const session = new SessionStore()
+  assert.deepEqual(session.accept(2, 0), { ok: true })
+  assert.deepEqual(session.accept(1, 0), { ok: true })
+  assert.deepEqual(session.accept(3, 0), { ok: true })
+  assert.deepEqual(session.accept(1, 0), { ok: false, reason: 'replayed' })
+  assert.deepEqual(session.accept(2, 0), { ok: false, reason: 'replayed' })
+})
+
+test('两条 SSE 交错时 seq 共用窗口，ord 各流独立', () => {
+  const session = new SessionStore()
+  assert.deepEqual(session.accept(1, 1, 'stream-a'), { ok: true })
+  assert.deepEqual(session.accept(3, 2, 'stream-a'), { ok: true })
+  assert.deepEqual(session.accept(2, 1, 'stream-b'), { ok: true })
+  assert.deepEqual(session.accept(4, 2, 'stream-b'), { ok: true })
+  assert.deepEqual(session.accept(2, 2, 'stream-b'), { ok: false, reason: 'replayed' })
 })
 
 test('SSE ord 必须连续，乱序后流关闭', () => {
