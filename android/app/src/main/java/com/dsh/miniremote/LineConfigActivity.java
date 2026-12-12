@@ -44,6 +44,8 @@ public final class LineConfigActivity extends Activity {
     static final String EXTRA_CURRENT = "current";
     /** 槽位标识（lan / tailscale / b-relay …）：未配置的槽位进来时靠它知道自己在配哪条。 */
     static final String EXTRA_KIND = "kind";
+    /** 配的是哪一台电脑（2026-12-12）；不传就用当前那台。 */
+    static final String EXTRA_MACHINE = "machine";
     /** 回来时带上它：内置 Tailscale 已经连上，主界面可以设代理了。 */
     static final String EXTRA_TAILNET_URL = "tailnetUrl";
     /** 回来时带上它：刚退出登录，主界面该把代理撤掉。 */
@@ -57,6 +59,8 @@ public final class LineConfigActivity extends Activity {
     private String originalUrl;
     private String lineType;
     private boolean adding;
+    /** 正在编辑的是不是"当前这台"：不是的话，保存不能顺手把它切成当前，也不碰全局首选地址。 */
+    private boolean activeComputer = true;
 
     private TextView titleView;
     private TextView currentView;
@@ -74,15 +78,44 @@ public final class LineConfigActivity extends Activity {
     private boolean destroyed;
     private boolean busy;
 
+    /**
+     * 要配的是哪一台电脑（2026-12-12）。
+     *
+     * 以前文件里只有一台，`store.load()` 拿到的就是"那台"。现在一份加密文件里有多台，
+     * 「展开哪台去配哪台」必须说得准，不能顺手改到当前那台身上。
+     */
+    private PairingStore.Credentials loadTargetComputer() {
+        String machineId = getIntent().getStringExtra(EXTRA_MACHINE);
+        try {
+            Vault vault = store.loadVault();
+            if (vault != null) {
+                Vault.Computer target = machineId == null || machineId.isEmpty()
+                        ? vault.active() : vault.byId(machineId);
+                if (target == null) {
+                    target = vault.active();
+                }
+                Vault.Computer active = vault.active();
+                activeComputer = target != null && active != null && target.id.equals(active.id);
+                if (target != null) {
+                    return PairingStore.credentialsOf(target);
+                }
+            }
+        } catch (GeneralSecurityException | IOException | RuntimeException e) {
+            // 读不出来就退回老路：至少还能改当前这台的一条线路。
+        }
+        try {
+            activeComputer = true;
+            return store.load();
+        } catch (GeneralSecurityException | IOException e) {
+            return null;
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new PairingStore(this);
-        try {
-            credentials = store.load();
-        } catch (GeneralSecurityException | IOException e) {
-            credentials = null;
-        }
+        credentials = loadTargetComputer();
         if (credentials == null) {
             Toast.makeText(this, UiText.t("本机凭据读取失败，请返回重试。"), Toast.LENGTH_SHORT).show();
             finish();
@@ -332,8 +365,10 @@ public final class LineConfigActivity extends Activity {
 
         TextView scanHint = new TextView(this);
         scanHint.setText(AppLocale.t(this,
-                UiText.t("扫电脑上的二维码：是地址就填进上面，是配对码就直接重新配对。"),
-                "Scan a QR code from your PC: URLs fill the input above; pairing codes re-pair directly."));
+                UiText.t("扫电脑上的二维码：是地址就填进上面；是配对码就先认一下——认得出这台手机，说明是同一台电脑，"
+                        + "地址直接加进来；认不出才问你要不要新加一台。链接粘进地址栏也一样。"),
+                "Scan a QR code from your PC: a URL fills the input above. A pairing code is checked first — "
+                        + "if it recognises this phone it is the same computer and the address is added; otherwise you are asked whether to add a new computer. Pasting the link works the same way."));
         // 两条 Cloudflare 固定地址最常见的坏法是「进程还在、连接死了」，
         // 在电脑端把它关一次再打开就能恢复（2026-11-07 用户要求提醒）。
         String slot = Connections.slotOf(lineType);
@@ -510,6 +545,15 @@ public final class LineConfigActivity extends Activity {
             statusView.setText(AppLocale.t(this, UiText.t("先把地址填上。"), "Enter an address first."));
             return;
         }
+        // 粘进来的是一整条配对链接：和扫码走同一条路（先认是不是这台电脑），
+        // 不能只当成"地址格式不对"打发掉——很多人手上正好只有那条链接。
+        try {
+            PairActivity.PairLink pasted = PairActivity.PairLink.parse(next);
+            adoptOrPair(pasted);
+            return;
+        } catch (IllegalArgumentException ignored) {
+            // 不是配对链接，继续按普通地址保存。
+        }
         if (!adding && next.equals(originalUrl)) {
             statusView.setText(AppLocale.t(this, UiText.t("地址没变，不用保存。"), "Address unchanged."));
             return;
@@ -552,7 +596,7 @@ public final class LineConfigActivity extends Activity {
                 String message;
                 boolean saved = false;
                 try {
-                    store.save(updated);
+                    store.save(updated, activeComputer);
                     credentials = updated;
                     message = adding ? AppLocale.t(LineConfigActivity.this, UiText.t("已添加。"), "Added.") : AppLocale.t(LineConfigActivity.this, UiText.t("已保存。"), "Saved.");
                     saved = true;
@@ -614,9 +658,9 @@ public final class LineConfigActivity extends Activity {
                 } else {
                     try {
                         PairingStore.Credentials updated = credentials.withAddresses(nextAddresses);
-                        store.save(updated);
+                        store.save(updated, activeComputer);
                         credentials = updated;
-                        if (originalUrl.equals(Connections.preferred(LineConfigActivity.this))) {
+                        if (activeComputer && originalUrl.equals(Connections.preferred(LineConfigActivity.this))) {
                             Connections.setPreferred(LineConfigActivity.this, null);
                         }
                         message = AppLocale.t(LineConfigActivity.this, UiText.t("已清空。"), "Cleared.");
@@ -655,6 +699,13 @@ public final class LineConfigActivity extends Activity {
      */
     private void connectBuiltIn() {
         if (busy) {
+            return;
+        }
+        // 内置 Tailscale 连上之后会把整个 App 的代理切过去，所以它只对"当前这台"有意义。
+        if (!activeComputer) {
+            statusView.setText(AppLocale.t(this,
+                    UiText.t("内置 Tailscale 只服务当前这台电脑：先在列表里切到它，再回来启动。"),
+                    "Built-in Tailscale only serves the computer in use. Switch to it first."));
             return;
         }
         String key = tailKeyInput == null ? "" : tailKeyInput.getText().toString().trim();
@@ -726,10 +777,12 @@ public final class LineConfigActivity extends Activity {
         if (applyTailnetCode(text)) {
             return;
         }
-        // 先按配对链接解析：里面有 grant 就是完整配对码，走重新配对。
+        // 先按配对链接解析：里面有 grant 就是完整配对码。但**先别急着重新配对**——
+        // 多台电脑之后，"扫到一台电脑的码"最常见的意思是"给这台再加一条路"，
+        // 而不是"再添一台电脑"（2026-12-12 用户反馈）。
         try {
             PairActivity.PairLink pairLink = PairActivity.PairLink.parse(text);
-            rePair(pairLink);
+            adoptOrPair(pairLink);
             return;
         } catch (IllegalArgumentException ignored) {
             // 不是配对链接，继续按普通地址处理。
@@ -753,6 +806,13 @@ public final class LineConfigActivity extends Activity {
      */
     private void loginTailnet() {
         if (busy) {
+            return;
+        }
+        // 登录会把整个 App 的代理指向这台，和上面 connectBuiltIn 同一条边界。
+        if (!activeComputer) {
+            statusView.setText(AppLocale.t(this,
+                    UiText.t("内置 Tailscale 只服务当前这台电脑：先在列表里切到它，再回来登录。"),
+                    "Built-in Tailscale only serves the computer in use. Switch to it first."));
             return;
         }
         if (originalUrl == null || originalUrl.isEmpty()) {
@@ -890,6 +950,85 @@ public final class LineConfigActivity extends Activity {
         return true;
     }
 
+    /**
+     * 扫到配对码之后先问一句：这是不是**同一台电脑**的另一条路。
+     *
+     * 判据很干脆：拿现有设备凭据去那个地址问一句「认识我吗」（`GET /mini/api/version`）。
+     * 认识 → 这就是这台电脑的另一个入口（换了 Wi-Fi、新开了隧道、多了一条中继），
+     * 把地址填进输入框让用户保存即可；不认识 → 才按原来的意思处理：作为一台新电脑配对。
+     *
+     * 先探一次的意义：原来扫什么都直接重新配对，结果是"加一条线路"变成了"多一台电脑"，
+     * 而且旧那台还留在列表里，越配越多（2026-12-12 用户反馈）。
+     */
+    private void adoptOrPair(final PairActivity.PairLink pairLink) {
+        if (busy) {
+            return;
+        }
+        if (credentials == null) {
+            rePair(pairLink);
+            return;
+        }
+        busy = true;
+        saveButton.setEnabled(false);
+        scanButton.setEnabled(false);
+        statusView.setText(AppLocale.t(this,
+                UiText.t("正在确认这个地址是不是这台电脑……"),
+                "Checking whether this address belongs to the same computer..."));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean same = sameComputer(pairLink.baseUrl);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed) {
+                            return;
+                        }
+                        busy = false;
+                        saveButton.setEnabled(true);
+                        scanButton.setEnabled(true);
+                        if (same) {
+                            addressInput.setText(pairLink.baseUrl);
+                            statusView.setText(AppLocale.t(LineConfigActivity.this,
+                                    UiText.t("这是这台电脑的地址，点「保存地址」加进来。"),
+                                    "This address belongs to the same computer. Tap \"Save address\" to add it."));
+                        } else {
+                            askNewComputer(pairLink);
+                        }
+                    }
+                });
+            }
+        }, "mini-line-adopt").start();
+    }
+
+    /** 用现有设备凭据向这个地址问一句「认识我吗」；认识就是同一台电脑。 */
+    private boolean sameComputer(String baseUrl) {
+        try {
+            Net.Response response = Net.get(baseUrl + "/mini/api/version", credentials.deviceCredential());
+            return response != null && response.isSuccess();
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    /** 那个地址不认这台手机的凭据：问一句要不要把它当成一台新电脑加进来。 */
+    private void askNewComputer(final PairActivity.PairLink pairLink) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(AppLocale.t(this, UiText.t("这是另一台电脑"), "This is a different computer"))
+                .setMessage(AppLocale.t(this,
+                        UiText.t("刚才那个地址不认这台手机的凭据。要把那台电脑添加进来吗？（现在这台保持不变）"),
+                        "That address does not recognise this phone. Add it as a new computer? (The current one stays as it is.)"))
+                .setPositiveButton(AppLocale.t(this, UiText.t("添加为新电脑"), "Add as new computer"),
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface dialog, int which) {
+                                rePair(pairLink);
+                            }
+                        })
+                .setNegativeButton(AppLocale.t(this, UiText.t("取消"), "Cancel"), null)
+                .show();
+    }
+
     /** 扫到完整配对码：向电脑换一份新凭据，整份覆盖。 */
     private void rePair(final PairActivity.PairLink pairLink) {
         if (busy) {
@@ -927,7 +1066,7 @@ public final class LineConfigActivity extends Activity {
                             if (key != null) {
                                 paired = paired.withE2eeRk(key.rkText());
                             }
-                            store.save(paired);
+                            store.save(paired, activeComputer);
                             message = AppLocale.t(LineConfigActivity.this, UiText.t("重新配对成功。"), "Re-paired successfully.");
                         }
                     }

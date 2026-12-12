@@ -387,6 +387,28 @@ public final class MainActivity extends Activity {
                 return text;
               }
               var ICON_DOWN = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+              var ICON_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
+              // 这台电脑认得、但还没配的线路 + 一条「手动加」的入口（2026-12-12）。
+              //
+              // 多台电脑那一版把这块收成了「地址列表 + 扫码添加电脑」，于是每条线路
+              // 自己的入口没了：想加一条 Tailscale、或者给某条路单独扫码，找不到地方。
+              // 这里把入口按线路还原回来，而且**认准是哪一台电脑**——凭据、保存都不串台。
+              function slotsHtml(it){
+                var slots = it.slots || [];
+                var html = slots.map(function(s){
+                  return '<div class="row" data-add-line="' + esc(it.id) + '" data-line-kind="' + esc(s.kind) + '" style="cursor:pointer">'
+                    + '<div style="display:flex;gap:10px;align-items:flex-start;min-width:0">'
+                    + '<span class="mini-dot"></span>'
+                    + '<div style="min-width:0"><div class="label">' + esc(s.label) + '</div>'
+                    + '<div class="hint">未配置 · 点进来填地址或扫码</div></div></div>'
+                    + '<div class="mini-acts"><button class="mini-ico" type="button" title="__T_ADD_LINE__">' + ICON_PLUS + '</button></div></div>';
+                }).join('');
+                html += '<div class="row" data-add-line="' + esc(it.id) + '" style="cursor:pointer"><div>'
+                  + '<div class="label">＋ 添加线路</div>'
+                  + '<div class="hint">手动填地址，或者扫电脑上的二维码。加进来的线路不影响别的电脑。</div></div></div>';
+                return html;
+              }
+
               // 多台电脑（2026-12-09）：以"电脑"为单位，当前这台置顶，其余按上次使用排。
               function render(){
                 var data = {};
@@ -434,6 +456,7 @@ public final class MainActivity extends Activity {
                             }).join('')
                           + '</div>')
                         : '')
+                    + slotsHtml(it)
                     + '</div>';
                 });
                 html += '<div class="row" id="miniAddComputer" style="cursor:pointer"><div>'
@@ -468,6 +491,13 @@ public final class MainActivity extends Activity {
                 Array.prototype.forEach.call(body.querySelectorAll('[data-pick-address]'), function(rowEl){
                   rowEl.addEventListener('click', function(){
                     bridge.pick(rowEl.getAttribute('data-pick-machine'), rowEl.getAttribute('data-pick-address'));
+                  });
+                });
+                Array.prototype.forEach.call(body.querySelectorAll('[data-add-line]'), function(rowEl){
+                  rowEl.addEventListener('click', function(){
+                    // 行和行内那个「＋」是同一件事：点按钮冒泡上来，也只走这一次。
+                    bridge.configFor(rowEl.getAttribute('data-add-line'), '', false,
+                            rowEl.getAttribute('data-line-kind') || '');
                   });
                 });
                 Array.prototype.forEach.call(body.querySelectorAll('.mini-name[data-rename]'), function(nameEl){
@@ -1820,6 +1850,23 @@ public final class MainActivity extends Activity {
                     }
                     item.put("more", more);
                     item.put("addresses", addresses);
+                    // 这台电脑认得、但还没配的线路（2026-12-12）：展开就能逐条去配。
+                    // 已配的那条不重复列——它就在上面的地址列表里。
+                    JSONArray slots = new JSONArray();
+                    java.util.Set<String> configuredSlots = new java.util.HashSet<>();
+                    for (Vault.Address address : one.addresses) {
+                        configuredSlots.add(Connections.slotOf(address.kind));
+                    }
+                    for (String slot : SLOT_KINDS) {
+                        if (configuredSlots.contains(slot)) {
+                            continue;
+                        }
+                        JSONObject slotRow = new JSONObject();
+                        slotRow.put("kind", slot);
+                        slotRow.put("label", Connections.labelOf(MainActivity.this, slot));
+                        slots.put(slotRow);
+                    }
+                    item.put("slots", slots);
                     items.put(item);
                 }
                 root.put("items", items);
@@ -2114,6 +2161,37 @@ public final class MainActivity extends Activity {
                     }
                     intent.putExtra(LineConfigActivity.EXTRA_CURRENT, isCurrent);
                     intent.putExtra(LineConfigActivity.EXTRA_KIND, slot);
+                    startActivityForResult(intent, REQUEST_LINE_CONFIG);
+                }
+            });
+            return "ok";
+        }
+
+        /**
+         * 给**指定的那台电脑**配一条线路（2026-12-12）。
+         *
+         * 和上面的 config() 的差别只有一处：带上是哪一台。多台电脑之后，"加一条线路"
+         * 到底加到谁身上必须说清楚——不说清楚就会把 A 的地址塞进 B 里。
+         */
+        @JavascriptInterface
+        public String configFor(String machineId, String url, boolean current, String kind) {
+            final String target = url == null ? "" : url;
+            final boolean isCurrent = current;
+            final String slot = kind == null ? "" : kind;
+            final String machine = machineId == null ? "" : machineId;
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (destroyed) {
+                        return;
+                    }
+                    Intent intent = new Intent(MainActivity.this, LineConfigActivity.class);
+                    if (!target.isEmpty()) {
+                        intent.putExtra(LineConfigActivity.EXTRA_URL, target);
+                    }
+                    intent.putExtra(LineConfigActivity.EXTRA_CURRENT, isCurrent);
+                    intent.putExtra(LineConfigActivity.EXTRA_KIND, slot);
+                    intent.putExtra(LineConfigActivity.EXTRA_MACHINE, machine);
                     startActivityForResult(intent, REQUEST_LINE_CONFIG);
                 }
             });
