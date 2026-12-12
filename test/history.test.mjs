@@ -53,6 +53,51 @@ test('重放：时间戳用事件自己的时间，不是「现在」', () => {
   assert.equal(out[1].timestamp, events[3].time)
 })
 
+test('重放：带图片的消息把附件一起带出来，且只带手机上要用的字段', () => {
+  const attachment = { attachmentId: 'att-1', name: 'a.png', bytes: 1234, mediaType: 'image/png', internalPath: '/secret/path' }
+  const events = [
+    ev('turn/start', { turn: 1 }),
+    ev('user/message', {
+      id: 'm1',
+      source: { kind: 'user' },
+      content: [
+        ...text('看这张图'),
+        { type: 'image', attachment },
+      ],
+    }),
+    ev('assistant/message', { message: { content: text('收到') } }),
+    ev('turn/end', { turn: 1, reason: { kind: 'completed' } }),
+  ]
+  const out = replayHistory(events)
+  assert.equal(out[0].role, 'user')
+  assert.deepEqual(out[0].attachments, [
+    { kind: 'image', id: 'att-1', name: 'a.png', bytes: 1234, mediaType: 'image/png' },
+  ])
+  // ref 那一坨是服务端读字节用的，不该跟着聊天记录上手机
+  assert.equal(JSON.stringify(out[0]).includes('internalPath'), false)
+})
+
+test('重放：纯文字消息不带空的附件字段（避免每条都多一个键）', () => {
+  const out = replayHistory(turn('一句话', '一句话的回'))
+  assert.equal('attachments' in out[0], false)
+})
+
+test('重放：只发了文件、一个字没写的消息也画得出来', () => {
+  const events = [
+    ev('turn/start', { turn: 1 }),
+    ev('user/message', {
+      id: 'm2',
+      source: { kind: 'user' },
+      content: [{ type: 'image', attachment: { attachmentId: 'att-2', name: 'b.jpg', bytes: 9, mediaType: 'image/jpeg' } }],
+    }),
+    ev('assistant/message', { message: { content: text('看到了') } }),
+    ev('turn/end', { turn: 1, reason: { kind: 'completed' } }),
+  ]
+  const out = replayHistory(events)
+  assert.equal(out[0].role, 'user')
+  assert.equal(out[0].attachments[0].id, 'att-2')
+})
+
 test('重放：带工具调用的中间步骤不是回答，只有最后那条才算', () => {
   const out = replayHistory([
     ev('turn/start', { turn: 1 }),
