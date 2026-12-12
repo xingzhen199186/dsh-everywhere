@@ -30,27 +30,15 @@ test('线路灯：灰色只表示检查中，当前线路无检查任务时仍�
   const context = helpers()
   context.probeStates['http://checking'] = { checking: true }
   assert.equal(vm.runInContext("addressDot('http://checking', false)", context), '')
-  assert.equal(vm.runInContext("lastOkText(0, false, probeStates['http://checking'])", context), '检查中…')
   assert.equal(vm.runInContext("addressDot('http://a', true)", context), ' ok')
 })
 
-test('线路灯：只有真实探测结果决定绿色或红色，重画后仍保留', () => {
+test('线路灯：真实结果决定绿色或红色，重画后仍保留', () => {
   const context = helpers()
   context.probeStates['http://a'] = { reachable: false }
   context.probeStates['http://b'] = { reachable: true, at: 1_800_000_000_000 }
   assert.equal(vm.runInContext("addressDot('http://a', false)", context), ' down')
   assert.equal(vm.runInContext("addressDot('http://b', false)", context), ' ok')
-  assert.equal(vm.runInContext("lastOkText(0, false, probeStates['http://a'])", context), '这次没连上')
-  assert.equal(vm.runInContext("lastOkText(0, false, probeStates['http://b'])", context), '上次连通：刚刚')
-})
-
-test('线路说明：旧时间只表示上次连通，不推断故障', () => {
-  const context = helpers()
-  const twoHoursAgo = 1_800_000_000_000 - 2 * 60 * 60 * 1000
-  context.stamp = twoHoursAgo
-  assert.equal(vm.runInContext('lastOkText(stamp, false, null)', context), '上次连通：2 小时前')
-  assert.equal(vm.runInContext('lastOkText(stamp, true, null)', context), '使用中')
-  assert.equal(vm.runInContext('lastOkText(0, false, null)', context), '还没检查过')
 })
 
 test('展开即检查：同一台 60 秒内复用，超过节流期才重查', () => {
@@ -65,12 +53,15 @@ test('展开即检查：同一台 60 秒内复用，超过节流期才重查', (
   assert.equal(context.calls, 3, '不同电脑分别计时')
 })
 
-test('并行检查使用短超时，结果回调持久缓存且没有旧刚检查措辞', () => {
+test('线路只留圆点状态，不再输出时间或检查说明', () => {
+  assert.doesNotMatch(script, /mini-last-ok|lastOkText|上次连通|还没检查过|检查中…|这次没连上/)
+  assert.match(script, /'<div class="hint">' \+ esc\(a\.url\)/, '线路 URL 保留')
+  assert.match(script, /未配置 · 点进来填地址或扫码/, '其它说明不动')
+})
+
+test('并行检查使用短超时，不改列表版式', () => {
   assert.match(script, /bridge\.probeFor\(machineId\)/)
-  assert.match(script, /probeStates\[url\] = \{ reachable: reachable === true/)
-  assert.match(script, /mini-last-ok/)
   assert.match(java, /setConnectTimeout\(2500\)/)
   assert.match(java, /setReadTimeout\(2500\)/)
-  assert.doesNotMatch(script, /刚检查/)
   assert.doesNotMatch(java, /#miniConnBlock \.row\{/)
 })

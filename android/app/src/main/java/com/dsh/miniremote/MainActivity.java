@@ -280,15 +280,6 @@ public final class MainActivity extends Activity {
         {UiText.t("内置 Tailscale 没在跑"), "Built-in Tailscale is not running"},
         {UiText.t("账号地址都配好"), "Account and address are ready"},
         {UiText.t("启动激活内置 Tailscale"), "Start and activate built-in Tailscale"},
-        {UiText.t("使用中"), "In use"},
-        {UiText.t("还没检查过"), "Not checked yet"},
-        {UiText.t("检查中…"), "Checking…"},
-        {UiText.t("这次没连上"), "Unreachable this time"},
-        {UiText.t("上次连通："), "Last connected: "},
-        {UiText.t("刚刚"), "just now"},
-        {UiText.t(" 分钟前"), " min ago"},
-        {UiText.t(" 小时前"), " hr ago"},
-        {UiText.t(" 天前"), " days ago"},
     };
 
     /** 英文时把注入脚本里的中文原句换掉；中文时原样返回。 */
@@ -417,17 +408,6 @@ public final class MainActivity extends Activity {
                 // 非当前线路没有新探测结果就是未知（灰），不能用 lastOkAt 的旧推断它坏了。
                 return selected ? ' ok' : '';
               }
-              function lastOkText(lastOkAt, selected, state){
-                if (state && state.checking) return '检查中…';
-                if (selected && !state) return '使用中';
-                var stamp = state && state.reachable ? state.at : (Number(lastOkAt) || 0);
-                if (!stamp) return state && !state.reachable ? '这次没连上' : '还没检查过';
-                var elapsed = Math.max(0, Date.now() - stamp);
-                if (elapsed < 60000) return '上次连通：刚刚';
-                if (elapsed < 3600000) return '上次连通：' + Math.floor(elapsed / 60000) + ' 分钟前';
-                if (elapsed < 86400000) return '上次连通：' + Math.floor(elapsed / 3600000) + ' 小时前';
-                return '上次连通：' + Math.floor(elapsed / 86400000) + ' 天前';
-              }
               function probeMachine(machineId){
                 var now = Date.now();
                 if (probeMeta[machineId] && now - probeMeta[machineId] < PROBE_TTL) return;
@@ -439,8 +419,6 @@ public final class MainActivity extends Activity {
                   probeStates[url] = { checking: true, at: now };
                   var dot = row.querySelector('.mini-dot');
                   if (dot) dot.classList.remove('ok', 'down');
-                  var note = row.querySelector('.mini-last-ok');
-                  if (note) note.textContent = ' · 检查中…';
                   updateRetryHint(row, true);
                   updateTailnetHint(row, true);
                 });
@@ -530,7 +508,7 @@ public final class MainActivity extends Activity {
                           + '<div style="display:flex;gap:10px;align-items:flex-start;min-width:0">'
                           + '<span class="mini-dot' + addressDot(a.url, a.selected) + '"></span>'
                           + '<div style="min-width:0"><div class="label">' + esc(a.label) + '</div>'
-                          + '<div class="hint">' + esc(a.url) + '<span class="mini-last-ok"> · ' + esc(lastOkText(a.lastOkAt, a.selected, probeStates[a.url])) + '</span></div></div></div>'
+                          + '<div class="hint">' + esc(a.url) + '</div></div></div>'
                           + '<div class="mini-acts">' + (a.selected ? ICON_CHECK : '') + '</div></div>';
                       }).join('')
                     + ((it.more || []).length
@@ -631,11 +609,6 @@ public final class MainActivity extends Activity {
                   dot.classList.add(reachable ? 'ok' : 'down');
                   updateRetryHint(row, reachable);
                   updateTailnetHint(row, reachable);
-                  var lastOk = row.querySelector('.mini-last-ok');
-                  if (lastOk) {
-                    lastOk.textContent = ' · ' + lastOkText(row.getAttribute('data-last-ok'),
-                      row.getAttribute('data-current') === '1', probeStates[url]);
-                  }
                 }
               };
 
