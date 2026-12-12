@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { webcrypto } from 'node:crypto'
-import { selfTest, deriveRootKey, deriveSession, buildAad, seal, open, verifyProof } from '../../lib/page-e2ee.js'
+import { selfTest, deriveRootKey, deriveSession, buildAad, seal, open, verifyProof, SessionStore } from '../../lib/page-e2ee.js'
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto
 const vectors = JSON.parse(readFileSync(new URL('./vectors.json', import.meta.url), 'utf8'))
@@ -43,4 +43,13 @@ test('WebCrypto 篡改返回 bad-tag，HMAC proof 与向量一致', async () => 
     clientNonce: bytes(vectors.proof.clientNonce), host: vectors.proof.host, proof: vectors.proof.expected,
   })
   assert.equal(valid, true)
+})
+
+test('WebCrypto SessionStore 与 Node 一样允许乱序、拒绝同号重试', () => {
+  const session = new SessionStore()
+  assert.deepEqual(session.accept(2, 0), { ok: true })
+  assert.deepEqual(session.accept(1, 0), { ok: true })
+  assert.deepEqual(session.accept(1, 0), { ok: false, reason: 'replayed' })
+  assert.deepEqual(session.accept(3, 1, 'a'), { ok: true })
+  assert.deepEqual(session.accept(4, 1, 'b'), { ok: true })
 })
