@@ -422,6 +422,28 @@ public final class MainActivity extends Activity {
               }
 
               // 多台电脑（2026-12-09）：以"电脑"为单位，当前这台置顶，其余按上次使用排。
+              // 加密状态（2026-12-12）：只显示，不改任何行为。
+              //
+              // 页面走不走加密，是页面加载时由改道层定的；这里读同一个 status()，
+              // 只是把"此刻这台电脑是加密还是明文"如实写在摘要后面。没有桥（比如
+              // 老系统）就什么都不显示，不写"未加密"去吓人。
+              function e2eeStatus(){
+                try {
+                  if (!window.MiniE2ee || typeof window.MiniE2ee.status !== 'function') return null;
+                  return JSON.parse(window.MiniE2ee.status());
+                } catch (e) { return null; }
+              }
+              function lockMode(){
+                var st = e2eeStatus();
+                return st && st.mode ? st.mode : '';
+              }
+              function lockLabel(){
+                var mode = lockMode();
+                if (mode === 'encrypted') return ' · 已加密';
+                if (mode === 'legacy') return ' · 未加密';
+                return '';
+              }
+
               function render(){
                 var data = {};
                 try { data = JSON.parse(bridge.computers() || '{}'); } catch (e) { data = {}; }
@@ -474,8 +496,15 @@ public final class MainActivity extends Activity {
                 html += '<div class="row" id="miniAddComputer" style="cursor:pointer"><div>'
                   + '<div class="label">＋ 扫码添加电脑</div>'
                   + '<div class="hint">添加新电脑不会覆盖已有电脑。</div></div></div>';
+                if (lockMode() === 'legacy') {
+                  // 老配对：说清"现在能正常用，只是没加密"，并给一条升级路径。
+                  html += '<div class="row"><div>'
+                    + '<div class="label">这台电脑还没启用加密</div>'
+                    + '<div class="hint">想启用：在电脑上打开配对二维码，用 App 重新扫一次即可。'
+                    + '旧配对照常能用，只是手机和电脑之间的流量没加密。</div></div></div>';
+                }
                 body.innerHTML = html;
-                summary.textContent = items.length + ' 台';
+                summary.textContent = items.length + ' 台' + lockLabel();
 
                 Array.prototype.forEach.call(body.querySelectorAll('[data-use-machine]'), function(btn){
                   btn.addEventListener('click', function(ev){
