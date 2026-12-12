@@ -281,9 +281,7 @@ public final class MainActivity extends Activity {
         {UiText.t("账号地址都配好"), "Account and address are ready"},
         {UiText.t("启动激活内置 Tailscale"), "Start and activate built-in Tailscale"},
         {UiText.t("使用中"), "In use"},
-        {UiText.t("刚检查：可以连接"), "Just checked: reachable"},
-        {UiText.t("刚检查：连不上"), "Just checked: unreachable"},
-        {UiText.t("还没有连通记录"), "No successful connection recorded"},
+        {UiText.t("还没检查过"), "Not checked yet"},
         {UiText.t("上次连通："), "Last connected: "},
         {UiText.t("刚刚"), "just now"},
         {UiText.t(" 分钟前"), " min ago"},
@@ -416,10 +414,9 @@ public final class MainActivity extends Activity {
                 return selected ? ' ok' : '';
               }
               function lastOkText(lastOkAt, selected, state){
-                if (state) return state.reachable ? '刚检查：可以连接' : '刚检查：连不上';
-                if (selected) return '使用中';
-                var stamp = Number(lastOkAt) || 0;
-                if (!stamp) return '还没有连通记录';
+                if (selected && !state) return '使用中';
+                var stamp = state && state.reachable ? state.at : (Number(lastOkAt) || 0);
+                if (!stamp) return '还没检查过';
                 var elapsed = Math.max(0, Date.now() - stamp);
                 if (elapsed < 60000) return '上次连通：刚刚';
                 if (elapsed < 3600000) return '上次连通：' + Math.floor(elapsed / 60000) + ' 分钟前';
@@ -2196,6 +2193,10 @@ public final class MainActivity extends Activity {
                     @Override
                     public void run() {
                         final boolean reachable = reachableQuick(entry.baseUrl, deviceCredential);
+                        if (reachable) {
+                            // 真实探测成功才算“上次连通”；失败只点灯，不伪造时间。
+                            touchAddresses(java.util.Collections.singletonList(entry.baseUrl));
+                        }
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
