@@ -54,6 +54,12 @@ public final class MainActivity extends Activity {
     private AddressPool addressPool;
     private WebView webView;
     private String loadedBase;
+    /**
+     * 加密通道（2026-12-12）：根密钥只在这一层用，页面拿不到。
+     * 桥只把业务结果递给页面；换页面时 cancelAll，销毁时 close。
+     */
+    private E2eeClient e2eeClient;
+    private E2eeBridge e2eeBridge;
     private boolean probing;
     /** 探测失败后的自动重试计数（2026-11-29）：一次探不成就整屏报错，假报警太多。 */
     private int probeRetries;
@@ -136,6 +142,12 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(new BridgeBridge(), "MiniBridge");
         voiceRecorder = new VoiceRecorder();
         webView.addJavascriptInterface(new AudioBridge(), "MiniAudio");
+        // 加密通道（2026-12-12）：页面通过 MiniE2ee 发业务请求，密钥留在 Java 这边。
+        // 桥要是建不起来，页面会看到 __miniE2eeMode=off 并继续走原来的明文路——
+        // 强制加密的那一天再把它改成"没桥就不发请求"。
+        e2eeClient = new E2eeClient(this::e2eeConfig, this::runOnUiThread);
+        e2eeBridge = new E2eeBridge(e2eeClient, webView);
+        webView.addJavascriptInterface(e2eeBridge, "MiniE2ee");
         hookBridgeCallback();
         webView.setWebViewClient(new PairedHostClient());
         webView.setWebChromeClient(new FileChooserClient());
@@ -2809,6 +2821,24 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
+    /**
+     * 加密客户端从哪儿读钥匙：**只读当前这台，且每次现读**。
+     *
+     * 读到空串表示这台电脑没有启用加密（老配对）——客户端据此回 legacy，
+     * 而不是自己编一把。钥匙字符串出了这个方法就只进加解密函数，不进日志。
+     */
+    private E2eeClient.Config e2eeConfig() {
+        PairingStore.Credentials current = credentials;
+        String base = loadedBase == null ? "" : loadedBase;
+        if (current == null) {
+            return new E2eeClient.Config("", "", base);
+        }
+        // 注意**不要把 baseUrl 也一起清空**：老配对（没有钥匙）要靠它被认成 legacy；
+        // 地址也空着的话客户端只能报 unavailable，而 shim 只认 legacy 才放手，
+        // 结果是老配对上每个请求都失败（2026-12-12 真机踩到）。
+        return new E2eeClient.Config(current.e2eeRk, current.keyId, base);
+    }
+
     private void selectAddress(final String baseUrl) {
         // 同样的理由：内置线路在用的时候，别让探测结果把它顶掉。
         final String chosen = Connections.preferred(this);
@@ -2818,6 +2848,11 @@ public final class MainActivity extends Activity {
         }
         if (baseUrl.equals(loadedBase)) {
             return;
+        }
+        // 换地址＝换一个页面：上一页在途的加密请求与流全部作废。不清的话，
+        // A 电脑的响应会写进 B 电脑的界面（钱的方案里专门点过这一条）。
+        if (e2eeClient != null) {
+            e2eeClient.cancelAll();
         }
         refreshAddressesFromServer(baseUrl);
         final int generation = ++loadGeneration;
@@ -4510,6 +4545,11 @@ public final class MainActivity extends Activity {
             // 没注册成功就注销不掉，忽略。
         }
         loadGeneration++;
+        if (e2eeBridge != null) {
+            e2eeBridge.destroy();
+            e2eeBridge = null;
+            e2eeClient = null;
+        }
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();

@@ -38,10 +38,20 @@ test('Java 源码里没有用 == / != 比较字符串', () => {
     for (const m of text.matchAll(/\b(String|int|long|boolean|double|float|char|byte|short)\s+([A-Za-z_]\w*)\s*[;=,)]/g)) {
       if (!types.has(m[2])) types.set(m[2], m[1])
     }
+    // 按名字声明类型这件事本身有盲区：同一个文件里可能既有 `String code` 又有
+    // `ErrorCode code`，后者用 == 比枚举是**对的**（2026-12-12 E2eeClient 就这么被误报）。
+    // 所以把本文件里声明的枚举名收起来：`ErrorCode.X` 这种比的是枚举常量，跳过。
+    const enums = new Set()
+    for (const m of text.matchAll(/\benum\s+([A-Za-z_]\w*)/g)) enums.add(m[1])
     text.split('\n').forEach((line, index) => {
       for (const m of line.matchAll(/([A-Za-z_][\w.]*)\s*(==|!=)\s*([A-Za-z_][\w.]*)/g)) {
         const [, a, op, b] = m
         if (a === 'null' || b === 'null' || b === 'true' || b === 'false') continue
+        const enumOf = (name) => {
+          const dot = name.indexOf('.')
+          return dot > 0 ? name.slice(0, dot) : ''
+        }
+        if (enums.has(enumOf(a)) || enums.has(enumOf(b))) continue
         const ta = types.get(a.split('.').pop())
         const tb = types.get(b.split('.').pop())
         if (ta === 'String' || tb === 'String') {
