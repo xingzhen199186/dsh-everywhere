@@ -2908,7 +2908,8 @@ function chatSequenceRunner(layout) {
 }
 
 /** 把真实 send() 和 renderChat() 放进同一份滚动状态里，覆盖异步回显的完整顺序。 */
-function sendChatRunner() {
+function sendChatRunner({ manual = false } = {}) {
+  let releaseSend = null
   const previous = { role: 'assistant', text: '上一轮长回答', timestamp: 1 }
   const state = {
     mode: 'chat', history: [{ role: 'user', text: '上一轮', timestamp: 0 }, previous],
@@ -2958,19 +2959,19 @@ function sendChatRunner() {
     state, replyEl, mainEl, inputEl, $,
     timeLabel: () => '12:00', unlockAudio: () => {}, toast: () => {},
     MAX_UPLOAD: 50 * 1024 * 1024, currentTrajectoryTurn: () => null,
-    api: () => Promise.resolve({ ok: true }),
+    api: () => manual ? new Promise((resolve) => { releaseSend = resolve }) : Promise.resolve({ ok: true }),
     setRunning(value) { state.running = value; syncLayout() },
   }
   // 2026-11-12：Markdown 与轨迹拆成独立文件后，渲染那一段要按文件取。
   const build = new Function(...Object.keys(sandbox),
     renderChatCode().replace('return renderChat;', '')
     + `\n${html.slice(s2, e2)}\nfunction render() { renderChat(); }`
-    + '\nreturn { send, render: renderChat };')
+    + '\nreturn { send, render: renderChat, onMainScroll };')
   const runner = build(...Object.values(sandbox))
   syncLayout()
   runner.render()
   mainEl.scrollTop = mainEl.scrollHeight
-  return { ...runner, state, mainEl, inputEl }
+  return { ...runner, state, mainEl, inputEl, releaseSend: (value = { ok: true }) => releaseSend(value) }
 }
 
 test('上一轮还在流式时发送，新指令也要露出来', async () => {
@@ -3003,6 +3004,38 @@ test('发送时展开执行区后，异步画出的新指令仍贴底；随后�
   r.state.live += '，继续生成'
   r.render()
   assert.equal(r.mainEl.scrollTop, 200, '用户随后手动上翻时不被拽回去')
+})
+
+test('发送等待期间用户上翻：异步回显不能用过期发送标记抢回底部', async () => {
+  const r = sendChatRunner({ manual: true })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  r.send()
+  r.mainEl.scrollTop = 200
+  r.onMainScroll()
+  r.releaseSend()
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(r.mainEl.scrollTop, 200, '发送是之前点的，现在的阅读位置才是作数的')
+})
+
+test('图片加载后：跟随底部才贴底，上翻阅读则保持原位置', () => {
+  const start = renderSrc.indexOf('function followChatImages')
+  const end = renderSrc.indexOf('function renderChat', start)
+  const img = { complete: false, addEventListener(name, fn) { if (name === 'load') this.onload = fn } }
+  const replyEl = { querySelectorAll: (selector) => selector === 'img' ? [img] : [] }
+  const mainEl = { scrollTop: 300, scrollHeight: 2000 }
+  const run = new Function('replyEl', 'mainEl',
+    `var chatFollowBottom = true; ${renderSrc.slice(start, end)}
+     return { followChatImages, setFollow: function(v){ chatFollowBottom = v; } };`)(replyEl, mainEl)
+  run.followChatImages()
+  mainEl.scrollHeight = 2600
+  img.onload()
+  assert.equal(mainEl.scrollTop, 2600, '底部跟随者看到图片撑开后仍贴底')
+
+  mainEl.scrollTop = 300
+  run.setFollow(false)
+  img.onload()
+  assert.equal(mainEl.scrollTop, 300, '用户已上翻，再加载图片也不能抢位置')
 })
 
 test('发送后流式暂时清空：不把上一轮回答当成新回答跳回开头', () => {
@@ -4766,6 +4799,7 @@ function trajHarness(chat) {
   const build = new Function(
     'state', 'replyEl', 'escapeHtml', 'mdInline', 'mdToHtml', 'renderChat', 'renderMinimal', 'modeHint', '$',
     'buildChat', 'mainEl', 'atBottom', 'scrollChat', 'restoreScrollTop',
+    'captureChatBottom', 'chatScrollGuard', 'followChatImages', 'releaseChatScrollGuard', 'rememberChatPosition',
     `${diffSrc}\n${html.slice(a, b)}
      return { render, renderFull, toggleTrajGroup, toggleTrajEntry, state, replyEl, getEl: $ };`,
   )
@@ -4778,6 +4812,11 @@ function trajHarness(chat) {
     buildChat,
     { classList: { remove() {} } },
     () => false,
+    () => {},
+    () => {},
+    () => false,
+    false,
+    () => {},
     () => {},
     () => {},
   )
