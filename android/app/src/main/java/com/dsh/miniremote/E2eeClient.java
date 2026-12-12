@@ -39,6 +39,8 @@ import javax.crypto.spec.SecretKeySpec;
  */
 final class E2eeClient {
     static final long SESSION_TTL_MS = 24L * 60L * 60L * 1000L;
+    /** 握手锁：见 ensureSession() 上面那段说明。 */
+    private final Object sessionLock = new Object();
     private static final long MAX_GAP = 65_536L;
     private static final int MAX_JSON_BODY = 1024 * 1024;
 
@@ -388,7 +390,7 @@ final class E2eeClient {
         if (raw == null) return;
         JSONObject envelope = new JSONObject(raw);
         byte[] opened = open(current.ks2c, aad(envelope), envelope.getString("n"), envelope.getString("data"));
-        accept(current, "s2c", "stream", envelope.getLong("seq"), envelope.getLong("ord"));
+        acceptStreamEvent(current, streamId, envelope.getLong("seq"), envelope.getLong("ord"));
         JSONObject event = new JSONObject();
         event.put("ok", true);
         event.put("streamId", streamId);
@@ -396,11 +398,27 @@ final class E2eeClient {
         finishStream(streamId, event);
     }
 
+    /**
+     * 保证"同一时刻只有一个线程在建会话"（2026-12-12 真机）。
+     *
+     * 原来第一个 synchronized 块只是读一下有没有会话，握手在锁外做——首屏几个请求
+     * 同时到达时，两边都看见 session==null，就各建了一个会话，各自从 1 开始数序号，
+     * 后一个被服务端判成 REPLAYED。表现是首屏偶尔冒一句「连接数据没有通过安全校验」。
+     */
     private Session ensureSession() throws Exception {
         synchronized (this) {
             if (session != null && System.currentTimeMillis() < session.expiresAt) return session;
             sessionState = "connecting";
         }
+        synchronized (sessionLock) {
+            synchronized (this) {
+                if (session != null && System.currentTimeMillis() < session.expiresAt) return session;
+            }
+            return establishSession();
+        }
+    }
+
+    private Session establishSession() throws Exception {
         Config config = secrets.read();
         if (config.rk.isEmpty()) throw new ClientException(ErrorCode.LEGACY);
         if (config.keyId.isEmpty() || config.baseUrl.isEmpty()) throw new ClientException(ErrorCode.KEY_UNAVAILABLE);
@@ -554,23 +572,54 @@ final class E2eeClient {
     }
 
     private static long nextSeq(Session session, String direction, String route) {
-        String key = direction + "|" + route;
-        long next = session.nextSeq.getOrDefault(key, 1L);
-        session.nextSeq.put(key, next + 1);
-        return next;
+        // 必须原子（2026-12-12 真机）：首屏会同时发好几个请求，两个线程读到同一个
+        // "下一个序号"时，后到的那个会被服务端判成 REPLAYED——页面看到的就是
+        // 「连接数据没有通过安全校验」，而且只在并发那一刻出现，很难复现。
+        synchronized (session) {
+            String key = direction + "|" + route;
+            long next = session.nextSeq.getOrDefault(key, 1L);
+            session.nextSeq.put(key, next + 1);
+            return next;
+        }
     }
 
     private static void accept(Session session, String direction, String route, long seq, long ord) throws ClientException {
-        String key = direction + "|" + route;
-        long last = session.lastSeq.getOrDefault(key, 0L);
-        if (seq <= last) throw new ClientException(ErrorCode.REPLAYED);
-        if (seq > last + MAX_GAP) throw new ClientException(ErrorCode.GAP_TOO_LARGE);
-        if (ord > 0) {
-            long previous = session.lastOrd.getOrDefault(key, 0L);
-            if (ord != previous + 1) throw new ClientException(ErrorCode.OUT_OF_ORDER);
-            session.lastOrd.put(key, ord);
+        synchronized (session) {
+            String key = direction + "|" + route;
+            long last = session.lastSeq.getOrDefault(key, 0L);
+            if (seq <= last) throw new ClientException(ErrorCode.REPLAYED);
+            if (seq > last + MAX_GAP) throw new ClientException(ErrorCode.GAP_TOO_LARGE);
+            if (ord > 0) {
+                long previous = session.lastOrd.getOrDefault(key, 0L);
+                if (ord != previous + 1) throw new ClientException(ErrorCode.OUT_OF_ORDER);
+                session.lastOrd.put(key, ord);
+            }
+            session.lastSeq.put(key, seq);
         }
-        session.lastSeq.put(key, seq);
+    }
+
+    /**
+     * 收一条流事件：**序号按路由算，帧序按流算**（2026-12-12 真机）。
+     *
+     * 服务端每条 SSE 连接都从 ord=1 重新数（见 lib/e2ee/http.js 的 stream()），而
+     * seq 是同一个 (会话, 方向, route) 上递增的。原来两样都用同一个键，于是**第二条并发流**
+     * 的 ord=1 撞上第一条流已经到 5，被判 OUT_OF_ORDER——现象是页面自己的推送好好的，
+     * 再开一条流就报「连接数据没有通过安全校验」。
+     */
+    private static void acceptStreamEvent(Session session, String streamId, long seq, long ord) throws ClientException {
+        synchronized (session) {
+            String key = "s2c|stream";
+            long last = session.lastSeq.getOrDefault(key, 0L);
+            if (seq <= last) throw new ClientException(ErrorCode.REPLAYED);
+            if (seq > last + MAX_GAP) throw new ClientException(ErrorCode.GAP_TOO_LARGE);
+            if (ord > 0) {
+                String ordKey = key + "|" + streamId;
+                long previous = session.lastOrd.getOrDefault(ordKey, 0L);
+                if (ord != previous + 1) throw new ClientException(ErrorCode.OUT_OF_ORDER);
+                session.lastOrd.put(ordKey, ord);
+            }
+            session.lastSeq.put(key, seq);
+        }
     }
 
     private static JSONObject seal(byte[] key, String aad, byte[] plaintext) throws Exception {
