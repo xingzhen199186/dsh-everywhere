@@ -117,8 +117,11 @@ final class E2ee {
     /** 8 位确认码；和电脑面板上那行逐字比对。 */
     static String confirmOf(byte[] rk) {
         // HKDF-SHA256(ikm=rk, salt=空, info="dsh-e2ee-pair-confirm-v1") 取 5 字节。
-        // 盐为空与"32 个零字节"在 HMAC 里等价（密钥先补零到 64 字节），所以这里用空盐。
-        byte[] prk = hmac(new byte[0], rk);
+        //
+        // 盐写成 32 个零字节而不是空数组：HMAC 会先把密钥补零到 64 字节的分组长度，
+        // 所以"32 个零"和"空"算出来完全一样；而 SecretKeySpec 见到空数组会直接抛
+        // "Empty key"（2026-12-12 实测），拿空数组当盐这条路根本走不通。
+        byte[] prk = hmac(new byte[32], rk);
         byte[] info = "dsh-e2ee-pair-confirm-v1".getBytes(StandardCharsets.UTF_8);
         byte[] block = new byte[info.length + 1];
         System.arraycopy(info, 0, block, 0, info.length);
