@@ -44,11 +44,15 @@ public final class PairingStore {
         }
         String json = decrypt(payload);
         Vault vault = Vault.fromJson(json);
-        boolean legacy = !json.contains("\"formatVersion\"");
+        int version = (int) Json.number(Json.parseObject(json), "formatVersion");
+        boolean legacy = version < 2;
         if (legacy) {
             if (!preferences.contains(PAYLOAD_BACKUP)) {
                 preferences.edit().putString(PAYLOAD_BACKUP, payload).apply();
             }
+        }
+        if (version < Vault.FORMAT_VERSION) {
+            // v2 → v3：继承时间清成 0 后立刻落盘；以后真实探测同毫秒也不再清。
             saveVault(vault);
         }
         return vault;

@@ -16,7 +16,7 @@ import java.util.Map;
  * 这个类**不碰 Android API**：加解密留在 PairingStore，出了事好单独测。
  */
 final class Vault {
-    static final int FORMAT_VERSION = 2;
+    static final int FORMAT_VERSION = 3;
     private static final String DEFAULT_NAME = "我的电脑";
 
     static final class Address {
@@ -38,7 +38,8 @@ final class Vault {
         }
 
         boolean stale(long now) {
-            return lastOkAt == 0L || now - lastOkAt > STALE_AFTER_MS;
+            // 0 = 继承/新配但还没真实连上，不等于坏，也不能因此把地址藏进“更多”。
+            return lastOkAt > 0L && now - lastOkAt > STALE_AFTER_MS;
         }
 
         /** 选择与去重都用它：同一台电脑下 kind + 地址才算一条。 */
@@ -64,10 +65,8 @@ final class Vault {
                 throw new IOException(UiText.t("地址条目缺少 url。"));
             }
             long lastOkAt = Json.number(object, "lastOkAt");
-            if (lastOkAt == 0L) {
-                // 老数据没有这个字段：先当作"刚连上"，给一轮宽限，别一升级就把地址全藏起来。
-                lastOkAt = System.currentTimeMillis();
-            }
+            // 缺时间 = 还没真实连上。旧版曾在这里填当前时间，整批迁移地址因此
+            // 共享一个假“上次连通”时间；0 必须原样保留。
             return new Address(Json.string(object, "kind"), url, lastOkAt);
         }
     }
@@ -146,6 +145,21 @@ final class Vault {
                 addresses.get(i).write(json);
             }
             json.append("]}");
+        }
+
+        /** 仅在读取 v2 旧账时调用；v3 起真实探测允许同毫秒完成，不再按重复值猜。 */
+        void clearInheritedTimes() {
+            java.util.Map<Long, Integer> counts = new java.util.HashMap<>();
+            for (Address address : addresses) {
+                if (address.lastOkAt > 0L) {
+                    counts.put(address.lastOkAt, counts.getOrDefault(address.lastOkAt, 0) + 1);
+                }
+            }
+            for (Address address : addresses) {
+                if (address.lastOkAt > 0L && counts.getOrDefault(address.lastOkAt, 0) > 1) {
+                    address.lastOkAt = 0L;
+                }
+            }
         }
 
         static Computer read(Object value) throws IOException {
@@ -414,16 +428,20 @@ final class Vault {
             throw new IOException(UiText.t("连接信息格式不正确。"));
         }
         Map<?, ?> root = (Map<?, ?>) parsed;
-        if (Json.number(root, "formatVersion") < FORMAT_VERSION) {
+        int version = (int) Json.number(root, "formatVersion");
+        if (version < 2) {
             return migrate(root);
         }
+        boolean clearInheritedTimes = version < 3;
         Vault vault = new Vault();
         Object rawComputers = root.get("computers");
         if (!(rawComputers instanceof List)) {
             throw new IOException(UiText.t("连接信息缺少电脑列表。"));
         }
         for (Object item : (List<?>) rawComputers) {
-            vault.computers.add(Computer.read(item));
+            Computer computer = Computer.read(item);
+            if (clearInheritedTimes) computer.clearInheritedTimes();
+            vault.computers.add(computer);
         }
         vault.activeComputerId = Json.string(root, "activeComputerId");
         if (vault.active() == null && !vault.computers.isEmpty()) {
