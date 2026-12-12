@@ -99,7 +99,8 @@ final class E2eeClient {
         final Map<String, Long> lastSeq = new HashMap<>();
         final Map<String, Long> lastOrd = new HashMap<>();
         /** 见过的出站序号（按 方向|通道）。并发请求的响应会乱序回来，靠它区分"乱序"和"重放"。 */
-        final Map<String, java.util.Set<Long>> seenSeq = new HashMap<>();
+        /** 每个方向/通道 65536 位的滑动接收窗口，允许乱序但拒绝同号重试。 */
+        final Map<String, long[]> seenBits = new HashMap<>();
     }
 
     private static final class HttpResult {
@@ -669,38 +670,58 @@ final class E2eeClient {
     }
 
     /**
-     * 收一条出站消息的序号。
-     *
-     * **比"最高序号"小不等于重放**（2026-12-12 真机）：页面并发发几个请求时，服务端按
-     * 到达顺序分配出站序号，可谁先回来是不定的——B(seq=2) 先回、A(seq=1) 后回，
-     * 按原来的严格递增判断，A 会被当成重放，表现就是首屏偶发「连接数据没有通过安全校验」。
-     *
-     * 所以改成：**见过的一律算重放**，没见过的、又没超出窗口的，收下（不改最高值）。
-     * 见过的号在下一次推进时清掉一部分，内存不会一直涨。
+     * 出站序号采用 65536 位滑动窗口：乱序的新号允许，窗口内同号重试一律拒绝。
+     * 位图按序号循环使用；最高号推进时清掉新号与过期号的旧位，内存固定为 8 KiB/通道。
      */
     private static void accept(Session session, String direction, String route, long seq, long ord) throws ClientException {
         synchronized (session) {
             String key = direction + "|" + route;
-            long last = session.lastSeq.getOrDefault(key, 0L);
-            java.util.Set<Long> seen = session.seenSeq.computeIfAbsent(key, (k) -> new java.util.HashSet<>());
-            if (seq <= last) {
-                if (!seen.add(seq)) throw new ClientException(ErrorCode.REPLAYED);
-                return;
-            }
-            if (seq > last + MAX_GAP) throw new ClientException(ErrorCode.GAP_TOO_LARGE);
+            acceptSequenceLocked(session, key, seq);
+            if (ord < 0) throw new ClientException(ErrorCode.FORMAT);
             if (ord > 0) {
                 long previous = session.lastOrd.getOrDefault(key, 0L);
                 if (ord != previous + 1) throw new ClientException(ErrorCode.OUT_OF_ORDER);
                 session.lastOrd.put(key, ord);
             }
-            session.lastSeq.put(key, seq);
-            seen.add(seq);
-            // 只留最近这一段：再老的号已经被 lastSeq 挡住，留着没用。
-            if (seen.size() > 4096) {
-                long floor = seq - 4096;
-                seen.removeIf((one) -> one < floor);
-            }
         }
+    }
+
+    private static void acceptSequenceLocked(Session session, String key, long seq) throws ClientException {
+        if (seq < 1) throw new ClientException(ErrorCode.FORMAT);
+        long last = session.lastSeq.getOrDefault(key, 0L);
+        long[] bits = session.seenBits.computeIfAbsent(key, (k) -> new long[(int) (MAX_GAP / 64)]);
+        if (seq <= last) {
+            if (seq <= last - MAX_GAP || bitGet(bits, seq)) throw new ClientException(ErrorCode.REPLAYED);
+            bitSet(bits, seq);
+            return;
+        }
+        if (seq > last + MAX_GAP) throw new ClientException(ErrorCode.GAP_TOO_LARGE);
+        for (long number = last + 1; number <= seq; number++) {
+            bitClear(bits, number);
+            long expired = number - MAX_GAP;
+            if (expired > 0) bitClear(bits, expired);
+        }
+        bitSet(bits, seq);
+        session.lastSeq.put(key, seq);
+    }
+
+    private static int bitIndex(long seq) {
+        return (int) (seq % MAX_GAP);
+    }
+
+    private static boolean bitGet(long[] bits, long seq) {
+        int index = bitIndex(seq);
+        return (bits[index >>> 6] & (1L << (index & 63))) != 0;
+    }
+
+    private static void bitSet(long[] bits, long seq) {
+        int index = bitIndex(seq);
+        bits[index >>> 6] |= 1L << (index & 63);
+    }
+
+    private static void bitClear(long[] bits, long seq) {
+        int index = bitIndex(seq);
+        bits[index >>> 6] &= ~(1L << (index & 63));
     }
 
     /**
@@ -714,27 +735,12 @@ final class E2eeClient {
     private static void acceptStreamEvent(Session session, String streamId, long seq, long ord) throws ClientException {
         synchronized (session) {
             String key = "s2c|stream";
-            long last = session.lastSeq.getOrDefault(key, 0L);
-            java.util.Set<Long> seen = session.seenSeq.computeIfAbsent(key, (k) -> new java.util.HashSet<>());
-            // 和 accept 同理：两条流各自的帧交错到达时，序号本来就会乱序，
-            // 只要不是"见过的号"就收下。
-            if (seq <= last) {
-                if (!seen.add(seq)) throw new ClientException(ErrorCode.REPLAYED);
-                return;
-            }
-            if (seq > last + MAX_GAP) throw new ClientException(ErrorCode.GAP_TOO_LARGE);
-            if (ord > 0) {
-                String ordKey = key + "|" + streamId;
-                long previous = session.lastOrd.getOrDefault(ordKey, 0L);
-                if (ord != previous + 1) throw new ClientException(ErrorCode.OUT_OF_ORDER);
-                session.lastOrd.put(ordKey, ord);
-            }
-            session.lastSeq.put(key, seq);
-            seen.add(seq);
-            if (seen.size() > 4096) {
-                long floor = seq - 4096;
-                seen.removeIf((one) -> one < floor);
-            }
+            acceptSequenceLocked(session, key, seq);
+            if (ord < 1) throw new ClientException(ErrorCode.FORMAT);
+            String ordKey = key + "|" + streamId;
+            long previous = session.lastOrd.getOrDefault(ordKey, 0L);
+            if (ord != previous + 1) throw new ClientException(ErrorCode.OUT_OF_ORDER);
+            session.lastOrd.put(ordKey, ord);
         }
     }
 
