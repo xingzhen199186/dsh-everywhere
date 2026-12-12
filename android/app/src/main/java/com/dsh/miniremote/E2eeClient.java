@@ -98,6 +98,8 @@ final class E2eeClient {
         final Map<String, Long> nextSeq = new HashMap<>();
         final Map<String, Long> lastSeq = new HashMap<>();
         final Map<String, Long> lastOrd = new HashMap<>();
+        /** 见过的出站序号（按 方向|通道）。并发请求的响应会乱序回来，靠它区分"乱序"和"重放"。 */
+        final Map<String, java.util.Set<Long>> seenSeq = new HashMap<>();
     }
 
     private static final class HttpResult {
@@ -666,11 +668,25 @@ final class E2eeClient {
         }
     }
 
+    /**
+     * 收一条出站消息的序号。
+     *
+     * **比"最高序号"小不等于重放**（2026-12-12 真机）：页面并发发几个请求时，服务端按
+     * 到达顺序分配出站序号，可谁先回来是不定的——B(seq=2) 先回、A(seq=1) 后回，
+     * 按原来的严格递增判断，A 会被当成重放，表现就是首屏偶发「连接数据没有通过安全校验」。
+     *
+     * 所以改成：**见过的一律算重放**，没见过的、又没超出窗口的，收下（不改最高值）。
+     * 见过的号在下一次推进时清掉一部分，内存不会一直涨。
+     */
     private static void accept(Session session, String direction, String route, long seq, long ord) throws ClientException {
         synchronized (session) {
             String key = direction + "|" + route;
             long last = session.lastSeq.getOrDefault(key, 0L);
-            if (seq <= last) throw new ClientException(ErrorCode.REPLAYED);
+            java.util.Set<Long> seen = session.seenSeq.computeIfAbsent(key, (k) -> new java.util.HashSet<>());
+            if (seq <= last) {
+                if (!seen.add(seq)) throw new ClientException(ErrorCode.REPLAYED);
+                return;
+            }
             if (seq > last + MAX_GAP) throw new ClientException(ErrorCode.GAP_TOO_LARGE);
             if (ord > 0) {
                 long previous = session.lastOrd.getOrDefault(key, 0L);
@@ -678,6 +694,12 @@ final class E2eeClient {
                 session.lastOrd.put(key, ord);
             }
             session.lastSeq.put(key, seq);
+            seen.add(seq);
+            // 只留最近这一段：再老的号已经被 lastSeq 挡住，留着没用。
+            if (seen.size() > 4096) {
+                long floor = seq - 4096;
+                seen.removeIf((one) -> one < floor);
+            }
         }
     }
 
@@ -693,7 +715,13 @@ final class E2eeClient {
         synchronized (session) {
             String key = "s2c|stream";
             long last = session.lastSeq.getOrDefault(key, 0L);
-            if (seq <= last) throw new ClientException(ErrorCode.REPLAYED);
+            java.util.Set<Long> seen = session.seenSeq.computeIfAbsent(key, (k) -> new java.util.HashSet<>());
+            // 和 accept 同理：两条流各自的帧交错到达时，序号本来就会乱序，
+            // 只要不是"见过的号"就收下。
+            if (seq <= last) {
+                if (!seen.add(seq)) throw new ClientException(ErrorCode.REPLAYED);
+                return;
+            }
             if (seq > last + MAX_GAP) throw new ClientException(ErrorCode.GAP_TOO_LARGE);
             if (ord > 0) {
                 String ordKey = key + "|" + streamId;
@@ -702,6 +730,11 @@ final class E2eeClient {
                 session.lastOrd.put(ordKey, ord);
             }
             session.lastSeq.put(key, seq);
+            seen.add(seq);
+            if (seen.size() > 4096) {
+                long floor = seq - 4096;
+                seen.removeIf((one) -> one < floor);
+            }
         }
     }
 
