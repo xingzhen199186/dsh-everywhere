@@ -280,6 +280,15 @@ public final class MainActivity extends Activity {
         {UiText.t("内置 Tailscale 没在跑"), "Built-in Tailscale is not running"},
         {UiText.t("账号地址都配好"), "Account and address are ready"},
         {UiText.t("启动激活内置 Tailscale"), "Start and activate built-in Tailscale"},
+        {UiText.t("使用中"), "In use"},
+        {UiText.t("刚检查：可以连接"), "Just checked: reachable"},
+        {UiText.t("刚检查：连不上"), "Just checked: unreachable"},
+        {UiText.t("还没有连通记录"), "No successful connection recorded"},
+        {UiText.t("上次连通："), "Last connected: "},
+        {UiText.t("刚刚"), "just now"},
+        {UiText.t(" 分钟前"), " min ago"},
+        {UiText.t(" 小时前"), " hr ago"},
+        {UiText.t(" 天前"), " days ago"},
     };
 
     /** 英文时把注入脚本里的中文原句换掉；中文时原样返回。 */
@@ -382,6 +391,8 @@ public final class MainActivity extends Activity {
               var ICON_SWITCH = '<svg viewBox="0 0 24 24"><path d="M4 12h13"/><path d="M12 6l6 6-6 6"/></svg>';
               var ICON_DELETE = '<svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M7 7l1 12h8l1-12"/></svg>';
               var ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>';
+              // 只有真实探测结果才把灯变绿/红；重画面板时保留，不让旧时间戳冒充故障。
+              var probeStates = Object.create(null);
 
               function row(label, hint, buttons, url, current, kind){
                 return '<div class="row" data-url="' + esc(url) + '" data-kind="' + esc(kind) + '" data-current="' + (current ? '1' : '') + '" style="cursor:pointer">'
@@ -397,6 +408,23 @@ public final class MainActivity extends Activity {
                 var text = String(url || '').replace(/^https?:\\/\\//, '');
                 if (text.length > 46) text = text.slice(0, 45) + '…';
                 return text;
+              }
+              function addressDot(url, selected){
+                var state = probeStates[url];
+                if (state) return state.reachable ? ' ok' : ' down';
+                // 非当前线路没有新探测结果就是未知（灰），不能用 lastOkAt 的旧推断它坏了。
+                return selected ? ' ok' : '';
+              }
+              function lastOkText(lastOkAt, selected, state){
+                if (state) return state.reachable ? '刚检查：可以连接' : '刚检查：连不上';
+                if (selected) return '使用中';
+                var stamp = Number(lastOkAt) || 0;
+                if (!stamp) return '还没有连通记录';
+                var elapsed = Math.max(0, Date.now() - stamp);
+                if (elapsed < 60000) return '上次连通：刚刚';
+                if (elapsed < 3600000) return '上次连通：' + Math.floor(elapsed / 60000) + ' 分钟前';
+                if (elapsed < 86400000) return '上次连通：' + Math.floor(elapsed / 3600000) + ' 小时前';
+                return '上次连通：' + Math.floor(elapsed / 86400000) + ' 天前';
               }
               var ICON_DOWN = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
               var ICON_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
@@ -471,11 +499,11 @@ public final class MainActivity extends Activity {
                     + '</div></div>'
                     + '<div id="miniMach-' + esc(it.id) + '" hidden style="padding:2px 0 6px 14px">'
                     + (it.addresses || []).map(function(a){
-                        return '<div class="row" data-pick-machine="' + esc(it.id) + '" data-pick-address="' + esc(a.id) + '" data-url="' + esc(a.url) + '" style="cursor:pointer">'
+                        return '<div class="row" data-pick-machine="' + esc(it.id) + '" data-pick-address="' + esc(a.id) + '" data-url="' + esc(a.url) + '" data-current="' + (a.selected ? '1' : '') + '" data-last-ok="' + esc(a.lastOkAt || 0) + '" style="cursor:pointer">'
                           + '<div style="display:flex;gap:10px;align-items:flex-start;min-width:0">'
-                          + '<span class="mini-dot' + (a.selected ? ' ok' : '') + '"></span>'
+                          + '<span class="mini-dot' + addressDot(a.url, a.selected) + '"></span>'
                           + '<div style="min-width:0"><div class="label">' + esc(a.label) + '</div>'
-                          + '<div class="hint">' + esc(a.url) + '</div></div></div>'
+                          + '<div class="hint">' + esc(a.url) + '<span class="mini-last-ok"> · ' + esc(lastOkText(a.lastOkAt, a.selected, probeStates[a.url])) + '</span></div></div></div>'
                           + '<div class="mini-acts">' + (a.selected ? ICON_CHECK : '') + '</div></div>';
                       }).join('')
                     + ((it.more || []).length
@@ -556,9 +584,7 @@ public final class MainActivity extends Activity {
                 var addRow = document.getElementById('miniAddComputer');
                 if (addRow) addRow.addEventListener('click', function(){ bridge.add(); });
                 window.__miniConnRefresh = render;
-                if (typeof bridge.probe === 'function') {
-                  bridge.probe();
-                }
+                // 打开面板不自动八连探。灰=未知；只有真实探测回来才染绿或红。
               }
 
               // Cloudflare 那两条固定地址：连不上时最常见的原因是隧道进程还在、
@@ -567,6 +593,7 @@ public final class MainActivity extends Activity {
 
               window.miniConnStatus = function(url, reachable){
                 if (!url) return;
+                probeStates[url] = { reachable: reachable === true, at: Date.now() };
                 var rows = body.querySelectorAll('.row[data-url]');
                 for (var i = 0; i < rows.length; i++) {
                   if (rows[i].getAttribute('data-url') !== url) continue;
@@ -577,6 +604,11 @@ public final class MainActivity extends Activity {
                   dot.classList.add(reachable ? 'ok' : 'down');
                   updateRetryHint(row, reachable);
                   updateTailnetHint(row, reachable);
+                  var lastOk = row.querySelector('.mini-last-ok');
+                  if (lastOk) {
+                    lastOk.textContent = ' · ' + lastOkText(row.getAttribute('data-last-ok'),
+                      row.getAttribute('data-current') === '1', probeStates[url]);
+                  }
                 }
               };
 
