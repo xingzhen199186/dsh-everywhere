@@ -80,6 +80,8 @@ final class Vault {
         String deviceSecret;
         String keyId;
         String keyFp;
+        /** 配对时从二维码里取到的根密钥（base64url）；空 = 这条配对没有启用加密。 */
+        String e2eeRk = "";
         String serverMachineId;
         String selectedAddressId;
         final List<Address> addresses = new ArrayList<Address>();
@@ -128,6 +130,7 @@ final class Vault {
             json.append(Json.quote("deviceSecret")).append(':').append(Json.quote(deviceSecret)).append(',');
             json.append(Json.quote("keyId")).append(':').append(Json.quote(keyId)).append(',');
             json.append(Json.quote("keyFp")).append(':').append(Json.quote(keyFp)).append(',');
+            json.append(Json.quote("e2eeRk")).append(':').append(Json.quote(e2eeRk)).append(',');
             json.append(Json.quote("serverMachineId")).append(':')
                     .append(serverMachineId == null ? "null" : Json.quote(serverMachineId)).append(',');
             json.append(Json.quote("selectedAddressId")).append(':')
@@ -162,6 +165,8 @@ final class Vault {
             Computer computer = new Computer(id, deviceId, deviceSecret,
                     Json.string(object, "keyId"), Json.string(object, "keyFp"), Json.string(object, "name"));
             computer.nameLocked = Json.bool(object, "nameLocked");
+            // 老记录里没有这一项：读成空 = 那条配对没启用加密，不是错误。
+            computer.e2eeRk = Json.string(object, "e2eeRk");
             String machineId = Json.string(object, "serverMachineId");
             computer.serverMachineId = machineId.isEmpty() ? null : machineId;
             String selected = Json.string(object, "selectedAddressId");

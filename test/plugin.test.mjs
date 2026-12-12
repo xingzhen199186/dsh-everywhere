@@ -4613,14 +4613,15 @@ function clonePlugin() {
     if (!f.endsWith('.js') && !f.endsWith('.html')) continue
     writeFileSync(join(dir, 'lib', f), readFileSync(join(ROOT, 'lib', f)))
   }
-  // lib/soul/ 是子目录，上面那层只拷平铺文件，得单独带上——
-  // 不然克隆出来的插件会在静态 import 那一步就起不来（2026-11-17 实测）。
-  const soulDir = join(ROOT, 'lib', 'soul')
-  if (existsSync(soulDir)) {
-    mkdirSync(join(dir, 'lib', 'soul'), { recursive: true })
-    for (const f of readdirSync(soulDir)) {
+  // lib 下面那些子目录（soul、e2ee）要单独带上——上面那层只拷平铺文件，
+  // 少了它们，克隆出来的插件会在静态 import 那一步就起不来（2026-11-17 实测）。
+  for (const name of ['soul', 'e2ee']) {
+    const sub = join(ROOT, 'lib', name)
+    if (!existsSync(sub)) continue
+    mkdirSync(join(dir, 'lib', name), { recursive: true })
+    for (const f of readdirSync(sub)) {
       if (!f.endsWith('.js')) continue
-      writeFileSync(join(dir, 'lib', 'soul', f), readFileSync(join(soulDir, f)))
+      writeFileSync(join(dir, 'lib', name, f), readFileSync(join(sub, f)))
     }
   }
   writeFileSync(join(dir, 'package.json'), readFileSync(join(ROOT, 'package.json')))

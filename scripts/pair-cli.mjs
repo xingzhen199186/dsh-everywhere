@@ -60,6 +60,12 @@ console.log(`要连的这条路：${body.picked?.label || body.picked?.kind || '
 console.log(`地址：${body.picked?.url ?? ''}`)
 console.log('')
 console.log('用手机 App 扫上面的二维码；扫不了就在 App 里粘贴那条地址。')
+// 无屏机器上没法看面板，这一行就是「和手机对一下」的那个码。
+const confirm = typeof body.e2ee?.confirm === 'string' ? body.e2ee.confirm : ''
+if (confirm.length === 8) {
+  console.log(`配对确认码：${confirm.slice(0, 4)} ${confirm.slice(4)}`)
+  console.log('手机配对成功后会显示同一个码；对不上就别用这条配对。')
+}
 if (Array.isArray(body.others) && body.others.length) {
   console.log('')
   console.log('这台机器还能走这几条（需要时再试）：')

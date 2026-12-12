@@ -548,9 +548,7 @@ public final class LineConfigActivity extends Activity {
                         }
                     }
                 }
-                PairingStore.Credentials updated = new PairingStore.Credentials(
-                        credentials.deviceId, credentials.deviceSecret, nextAddresses,
-                        credentials.keyId, credentials.keyFp);
+                PairingStore.Credentials updated = credentials.withAddresses(nextAddresses);
                 String message;
                 boolean saved = false;
                 try {
@@ -615,9 +613,7 @@ public final class LineConfigActivity extends Activity {
                     message = AppLocale.t(LineConfigActivity.this, UiText.t("至少要留一条线路，先配好别的一条再清空这条。"), "Keep at least one route. Configure another route before clearing this one.");
                 } else {
                     try {
-                        PairingStore.Credentials updated = new PairingStore.Credentials(
-                                credentials.deviceId, credentials.deviceSecret, nextAddresses,
-                                credentials.keyId, credentials.keyFp);
+                        PairingStore.Credentials updated = credentials.withAddresses(nextAddresses);
                         store.save(updated);
                         credentials = updated;
                         if (originalUrl.equals(Connections.preferred(LineConfigActivity.this))) {
@@ -920,8 +916,20 @@ public final class LineConfigActivity extends Activity {
                                 ? AppLocale.t(LineConfigActivity.this, UiText.t("配对链接已过期，请回电脑重新生成。"), "Pairing link expired. Generate a new one on your PC.") : response.chineseError();
                     } else {
                         paired = PairingStore.Credentials.fromJson(response.body);
-                        store.save(paired);
-                        message = AppLocale.t(LineConfigActivity.this, UiText.t("重新配对成功。"), "Re-paired successfully.");
+                        E2ee.Pair key = pairLink.e2ee;
+                        if (!E2ee.matches(key, paired.keyId, paired.keyFp)) {
+                            // 钥匙对不上就别存：这条新凭据存下来只会让之后的加密请求全部失败。
+                            paired = null;
+                            message = AppLocale.t(LineConfigActivity.this,
+                                    UiText.t("电脑那边存的钥匙和二维码对不上，这次重新配对没有保存。请回电脑上刷新二维码再扫一次。"),
+                                    "The key stored on the PC does not match the QR code. Nothing was saved — refresh the QR code and scan again.");
+                        } else {
+                            if (key != null) {
+                                paired = paired.withE2eeRk(key.rkText());
+                            }
+                            store.save(paired);
+                            message = AppLocale.t(LineConfigActivity.this, UiText.t("重新配对成功。"), "Re-paired successfully.");
+                        }
                     }
                 } catch (IOException e) {
                     message = e.getMessage();

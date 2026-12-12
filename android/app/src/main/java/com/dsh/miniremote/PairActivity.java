@@ -137,8 +137,26 @@ public final class PairActivity extends Activity {
                                 : response.chineseError();
                     } else {
                         paired = PairingStore.Credentials.fromJson(response.body);
-                        new PairingStore(PairActivity.this).save(paired);
-                        message = AppLocale.t(PairActivity.this, UiText.t("配对成功。"), "Paired successfully.");
+                        E2ee.Pair key = pairLink.e2ee;
+                        if (key != null && paired.keyId.isEmpty()) {
+                            // 电脑那边没存下钥匙：多半是电脑端插件还是旧版。
+                            paired = null;
+                            message = AppLocale.t(PairActivity.this,
+                                    UiText.t("电脑端还没有加密功能，这次配对没有保存。请先升级电脑端插件，再重新扫码。"),
+                                    "Your PC plugin has no encryption support yet, so nothing was saved. Update dsh-everywhere on the PC and scan again.");
+                        } else if (!E2ee.matches(key, paired.keyId, paired.keyFp)) {
+                            // 电脑存下的钥匙和二维码里那把不是同一把：宁可不配对，也不要一个"看着成功"的配对。
+                            paired = null;
+                            message = AppLocale.t(PairActivity.this,
+                                    UiText.t("电脑那边存的钥匙和二维码对不上，这次配对没有保存。请回电脑上刷新二维码再扫一次。"),
+                                    "The key stored on the PC does not match the QR code. Nothing was saved — refresh the QR code on your PC and scan again.");
+                        } else {
+                            if (key != null) {
+                                paired = paired.withE2eeRk(key.rkText());
+                            }
+                            new PairingStore(PairActivity.this).save(paired);
+                            message = AppLocale.t(PairActivity.this, UiText.t("配对成功。"), "Paired successfully.");
+                        }
                     }
                 } catch (IOException e) {
                     message = e.getMessage();
@@ -182,9 +200,16 @@ public final class PairActivity extends Activity {
     private void confirmAdd(final PairingStore.Credentials paired) {
         String name = paired.machine == null || paired.machine.trim().isEmpty()
                 ? UiText.t("这台电脑") : paired.machine.trim();
+        // 确认码必须和电脑屏幕上那行对上：对不上说明钥匙在半路被换过，这时候"配对成功"
+        // 是假的。所以它不写在结果提示里（一闪就没了），而是摆在要人按的那个框里。
+        String code = paired.keyFp == null ? "" : paired.keyFp.trim();
+        String detail = code.length() == 8
+                ? UiText.t("配对确认码：") + code.substring(0, 4) + " " + code.substring(4)
+                + UiText.t("\n和电脑屏幕上那行对一下，一样才说明这把钥匙没被半路换掉。")
+                : UiText.t("这次配对没有加密（旧二维码或旧版电脑端）。");
         new android.app.AlertDialog.Builder(this)
                 .setTitle(UiText.t("添加「") + name + UiText.t("」？"))
-                .setMessage(UiText.t("它会作为新电脑保存，已有的电脑不会被覆盖。"))
+                .setMessage(UiText.t("它会作为新电脑保存，已有的电脑不会被覆盖。\n\n") + detail)
                 .setPositiveButton(UiText.t("保存并使用"), new android.content.DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(android.content.DialogInterface dialog, int which) {
@@ -226,10 +251,17 @@ public final class PairActivity extends Activity {
     static final class PairLink {
         final String baseUrl;
         final String grant;
+        /** 二维码里的加密信息；老二维码没有这一项，值为 null（那条路照样能配对，只是不加密）。 */
+        final E2ee.Pair e2ee;
 
         PairLink(String baseUrl, String grant) {
+            this(baseUrl, grant, null);
+        }
+
+        PairLink(String baseUrl, String grant, E2ee.Pair e2ee) {
             this.baseUrl = baseUrl;
             this.grant = grant;
+            this.e2ee = e2ee;
         }
 
         static PairLink parse(String text) {
@@ -253,7 +285,9 @@ public final class PairActivity extends Activity {
                         .encodedAuthority(authority).build().toString();
                 // 同时校验 base URL，后续地址池也沿用同一格式。
                 new AddressPool.Entry(baseUrl, "");
-                return new PairLink(baseUrl, grant);
+                // `#` 后面是加密密钥：浏览器不会把它发给服务器，中继和日志也就看不到。
+                E2ee.Pair e2ee = E2ee.parse(uri.getFragment());
+                return new PairLink(baseUrl, grant, e2ee);
             } catch (IllegalArgumentException e) {
                 if (e.getMessage() != null && e.getMessage().startsWith(UiText.t("配对"))) {
                     throw e;

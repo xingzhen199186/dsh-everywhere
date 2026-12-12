@@ -685,13 +685,42 @@ test('安卓原生配对：不带令牌也能用 grant 换到设备凭据和干�
     keyId: null,
     keyFp: null,
   })
-  assert.deepEqual(registrations, [{ name: '客厅手机', kind: 'android-app' }])
+  assert.deepEqual(registrations, [{ name: '客厅手机', kind: 'android-app', e2ee: null }])
   assert.equal(grants.length, 1)
   assert.equal(grants[0].grant, 'good-grant')
   assert.ok(grants[0].ip, '消费 grant 时要像网页配对一样带来源 IP')
   assert.ok(!JSON.stringify(body).includes('fresh-grant'), '地址池不能带出新的配对 grant')
   assert.ok(!JSON.stringify(body).includes('url-token'), '地址池不能带 token')
   assert.ok(!JSON.stringify(body).includes('not-for-native'), '地址池不能带二维码')
+})
+
+test('安卓原生配对：grant 带着根密钥时，密钥随设备一起登记并回报确认码', async (t) => {
+  const { confirmCode, deriveRootKey } = await import('../lib/e2ee/keys.js')
+  const key = deriveRootKey()
+  const rkText = key.rk.toString('base64url')
+  const registrations = []
+  const { server, base } = await startTestServer({
+    machineName: '书房电脑',
+    consumePairGrant: () => ({ token: 'short-lived-token', rateLimited: false, e2ee: { keyId: key.keyId, rk: rkText } }),
+    devices: {
+      register: (input) => {
+        registrations.push(input)
+        return { id: 'dev-android', name: input.name, credential: 'dev-android.secret' }
+      },
+      verify: () => null,
+      touch: () => {},
+    },
+    pairing: async () => ({ status: 200, body: { entries: [] } }),
+  })
+  t.after(() => server.close())
+
+  const res = await post(base, '/mini/api/native-pair', null, { grant: 'good-grant' })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.keyId, key.keyId, '客户端拿二维码里的密钥算出的索引要能对上')
+  assert.equal(body.keyFp, confirmCode(key.rk), '确认码由电脑算，供客户端核对自己算的那一个')
+  // 名册收到的必须是同一把钥匙：存错了，之后握手就永远过不去。
+  assert.deepEqual(registrations[0].e2ee, { keyId: key.keyId, rk: rkText })
 })
 
 test('安卓原生配对：坏 grant 回 403，而且不登记设备', async (t) => {

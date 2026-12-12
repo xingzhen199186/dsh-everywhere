@@ -845,6 +845,7 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
       { kind: 'lan', label: '内网', hint: '手机连同一个 Wi-Fi 时用这个', url: URL_LAN, qr: QR },
       { kind: 'tailscale', label: 'Tailscale', hint: '在外面也能用', url: URL_TS, qr: null },
     ],
+    e2ee: { keyId: 'k'.repeat(16), confirm: 'ABCD1234' },
   }));
   let tree = null;
   h4.onUpdate(() => { tree = h4.draw(Comp); });
@@ -886,6 +887,15 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
 
   await check('qr 为 null 时退化成文字，界面不崩', () => {
     assert.match(textOf(tree), /二维码没画出来/);
+  });
+
+  await check('配对确认码：整批二维码只显示一个码，四位一组，并说清怎么比对', () => {
+    const text = textOf(tree);
+    assert.match(text, /配对确认码：ABCD 1234/);
+    assert.match(text, /手机配对成功后会显示同一个码/);
+    assert.match(text, /对不上就别用这条配对/);
+    // 只有一条码：两条地址各发一把钥匙的话，人眼就没法比对了。
+    assert.equal((text.match(/配对确认码/g) || []).length, 1);
   });
 
   await check('每条链接各有一个「复制地址」按钮，样式统一', () => {

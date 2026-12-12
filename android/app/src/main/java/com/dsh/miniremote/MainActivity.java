@@ -2123,9 +2123,7 @@ public final class MainActivity extends Activity {
         /** 增删之后把凭据与地址池一起换掉，重启后仍然是这一份。 */
         private String saveAddresses(List<AddressPool.Entry> next) {
             try {
-                PairingStore.Credentials updated = new PairingStore.Credentials(
-                        credentials.deviceId, credentials.deviceSecret, next,
-                        credentials.keyId, credentials.keyFp);
+                PairingStore.Credentials updated = credentials.withAddresses(next);
                 new PairingStore(MainActivity.this).save(updated);
                 credentials = updated;
                 if (!preferredInPool(String.valueOf(Connections.preferred(MainActivity.this)))) {
@@ -2711,8 +2709,7 @@ public final class MainActivity extends Activity {
                     if (next.size() == snapshot.addresses.size() && !pruned) {
                         return;
                     }
-                    final PairingStore.Credentials updated = new PairingStore.Credentials(
-                            snapshot.deviceId, snapshot.deviceSecret, next, snapshot.keyId, snapshot.keyFp);
+                    final PairingStore.Credentials updated = snapshot.withAddresses(next);
                     new PairingStore(MainActivity.this).save(updated);
                     touchAddresses(java.util.Collections.singletonList(baseUrl));
                     mainHandler.post(new Runnable() {

@@ -154,6 +154,8 @@ window.__ModuleLoader__.load({
         groupDiagnostics: L('诊断与高级'), groupDiagnosticsSub: L('版本、进程、接口、服务与最近错误。'),
         subTailscale: L('Tailscale 提示'), subTunnel: L('公网访问'), subManualUrl: L('手动公网地址'),
         connMethods: L('连接方式'),
+        pairConfirm: L('配对确认码'),
+        pairConfirmHint: L('手机配对成功后会显示同一个码。两边对不上就别用这条配对——说明钥匙在半路被换了。'),
         subBRelay: L('专属固定地址'), subSelfRelay: L('自建中继（单用户）'), subMultiRelay: L('自建多用户中继'), subServe: 'Tailscale HTTPS',
         pwdTitle: L('密码'), pwdDesc: L('当前连接密码，扫码时自动携带；也可在此查看或更换。'),
         show: L('显示'), hide: L('藏起来'), copyPwd: L('复制密码'), copyAddr: L('复制地址'), copied: L('已复制'),
@@ -195,6 +197,8 @@ window.__ModuleLoader__.load({
         groupDiagnostics: 'Diagnostics & Advanced', groupDiagnosticsSub: 'Version, process status, routes, services, and recent errors.',
         subTailscale: 'Tailscale Tips', subTunnel: 'Public Tunnel', subManualUrl: 'Manual Public URL',
         connMethods: 'Connection Methods',
+        pairConfirm: 'Pairing Confirmation Code',
+        pairConfirmHint: 'Your phone shows the same code after pairing. If they differ, do not use this pairing — the key was swapped in transit.',
         subBRelay: 'Dedicated Fixed URL', subSelfRelay: 'Self-hosted Relay', subMultiRelay: 'Multi-user Relay', subServe: 'Tailscale HTTPS',
         pwdTitle: 'Access Token', pwdDesc: 'Embedded automatically when scanning QR codes; view or change it here.',
         show: 'Show', hide: 'Hide', copyPwd: 'Copy token', copyAddr: 'Copy URL', copied: 'Copied',
@@ -345,6 +349,9 @@ window.__ModuleLoader__.load({
       entryRow: { display: 'flex', alignItems: 'flex-start', gap: 14, marginTop: 10, flexWrap: 'wrap' },
       qr: { width: 160, height: 160, flex: 'none', borderRadius: 10, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: '#fff' },
       qrFallback: { width: 160, minHeight: 160, flex: 'none', boxSizing: 'border-box', padding: 12, borderRadius: 10, border: '1px dashed var(--dsw-alias-border-l3,#d1d5db)', color: 'var(--dsw-alias-label-tertiary,#8b93a1)', fontSize: 12, lineHeight: 1.5 },
+      // 配对确认码：一行等宽大字（要和手机屏幕上那几个字符逐位比对）+ 一行说明。
+      e2eeBox: { marginTop: 14, padding: '10px 12px', borderRadius: 10, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-1,#f7f9fc)' },
+      e2eeCode: { fontFamily: 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace', fontSize: 18, fontWeight: 600, letterSpacing: '.08em', lineHeight: 1.4, marginBottom: 4 },
       // 地址与「复制」同一行：输入框 flex 伸展（下限 180，再窄就换行），按钮贴住它。
       urlCol: { flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
       input: { font: 'inherit', width: '100%', boxSizing: 'border-box', fontSize: 13, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: 'var(--dsw-alias-bg-base,#fff)', color: 'var(--dsw-alias-label-primary,inherit)' },
@@ -1159,7 +1166,7 @@ window.__ModuleLoader__.load({
               if (!alive || !body || typeof body !== 'object' || !body.ok) return;
               setInfo(function (prev) {
                 if (!prev) return body;
-                return Object.assign({}, prev, { entries: body.entries, token: body.token, port: body.port });
+                return Object.assign({}, prev, { entries: body.entries, token: body.token, port: body.port, e2ee: body.e2ee });
               });
             })
             .catch(function () { /* 换码失败就沿用旧码，下一轮再说 */ });
@@ -3162,6 +3169,16 @@ window.__ModuleLoader__.load({
           mobile.push(h('div', { key: 'none', style: styles.muted }, L('这台电脑暂时没有手机能连上的地址。')));
         } else {
           mobile.push(h('div', { key: 'conn', style: Object.assign({}, styles.entryTitle, { marginTop: 24 }) }, ct('connMethods', L('连接方式'))));
+          // 配对确认码：这一批二维码共用一把钥匙，所以只显示一个码，就在它们上面。
+          // 手机配对成功后显示的是同一个码——两边对不上，说明钥匙在半路被换了。
+          var pairConfirm = info.e2ee && typeof info.e2ee.confirm === 'string' ? info.e2ee.confirm : '';
+          if (pairConfirm) {
+            mobile.push(h('div', { key: 'e2ee', style: styles.e2eeBox },
+              h('div', { style: styles.e2eeCode },
+                ct('pairConfirm', L('配对确认码')) + '：' + pairConfirm.slice(0, 4) + ' ' + pairConfirm.slice(4)),
+              h('div', { style: styles.muted }, ct('pairConfirmHint', L('手机配对成功后会显示同一个码。两边对不上就别用这条配对——说明钥匙在半路被换了。'))),
+            ));
+          }
           for (var i = 0; i < entries.length; i += 1) mobile.push(entryBlock(entries[i], i, copied, copy));
         }
         // 密码紧跟在那几条二维码后面：它是这些链接背后的钥匙，放在一起才讲得通。
