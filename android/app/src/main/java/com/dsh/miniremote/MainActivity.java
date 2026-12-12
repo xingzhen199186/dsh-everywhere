@@ -282,6 +282,8 @@ public final class MainActivity extends Activity {
         {UiText.t("启动激活内置 Tailscale"), "Start and activate built-in Tailscale"},
         {UiText.t("使用中"), "In use"},
         {UiText.t("还没检查过"), "Not checked yet"},
+        {UiText.t("检查中…"), "Checking…"},
+        {UiText.t("这次没连上"), "Unreachable this time"},
         {UiText.t("上次连通："), "Last connected: "},
         {UiText.t("刚刚"), "just now"},
         {UiText.t(" 分钟前"), " min ago"},
@@ -391,6 +393,8 @@ public final class MainActivity extends Activity {
               var ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>';
               // 只有真实探测结果才把灯变绿/红；重画面板时保留，不让旧时间戳冒充故障。
               var probeStates = Object.create(null);
+              var probeMeta = Object.create(null);
+              var PROBE_TTL = 60000;
 
               function row(label, hint, buttons, url, current, kind){
                 return '<div class="row" data-url="' + esc(url) + '" data-kind="' + esc(kind) + '" data-current="' + (current ? '1' : '') + '" style="cursor:pointer">'
@@ -409,19 +413,45 @@ public final class MainActivity extends Activity {
               }
               function addressDot(url, selected){
                 var state = probeStates[url];
-                if (state) return state.reachable ? ' ok' : ' down';
+                if (state) return state.checking ? '' : (state.reachable ? ' ok' : ' down');
                 // 非当前线路没有新探测结果就是未知（灰），不能用 lastOkAt 的旧推断它坏了。
                 return selected ? ' ok' : '';
               }
               function lastOkText(lastOkAt, selected, state){
+                if (state && state.checking) return '检查中…';
                 if (selected && !state) return '使用中';
                 var stamp = state && state.reachable ? state.at : (Number(lastOkAt) || 0);
-                if (!stamp) return '还没检查过';
+                if (!stamp) return state && !state.reachable ? '这次没连上' : '还没检查过';
                 var elapsed = Math.max(0, Date.now() - stamp);
                 if (elapsed < 60000) return '上次连通：刚刚';
                 if (elapsed < 3600000) return '上次连通：' + Math.floor(elapsed / 60000) + ' 分钟前';
                 if (elapsed < 86400000) return '上次连通：' + Math.floor(elapsed / 3600000) + ' 小时前';
                 return '上次连通：' + Math.floor(elapsed / 86400000) + ' 天前';
+              }
+              function probeMachine(machineId){
+                var now = Date.now();
+                if (probeMeta[machineId] && now - probeMeta[machineId] < PROBE_TTL) return;
+                probeMeta[machineId] = now;
+                Array.prototype.forEach.call(body.querySelectorAll('[data-pick-address]'), function(row){
+                  if (row.getAttribute('data-pick-machine') !== machineId) return;
+                  var url = row.getAttribute('data-url');
+                  if (!url) return;
+                  probeStates[url] = { checking: true, at: now };
+                  var dot = row.querySelector('.mini-dot');
+                  if (dot) dot.classList.remove('ok', 'down');
+                  var note = row.querySelector('.mini-last-ok');
+                  if (note) note.textContent = ' · 检查中…';
+                  updateRetryHint(row, true);
+                  updateTailnetHint(row, true);
+                });
+                bridge.probeFor(machineId);
+              }
+              function probeVisibleMachines(){
+                Array.prototype.forEach.call(body.querySelectorAll('[data-expand]'), function(btn){
+                  var machineId = btn.getAttribute('data-expand');
+                  var box = document.getElementById('miniMach-' + machineId);
+                  if (box && !box.hidden) probeMachine(machineId);
+                });
               }
               var ICON_DOWN = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
               var ICON_PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
@@ -545,6 +575,7 @@ public final class MainActivity extends Activity {
                     if (!box) return;
                     box.hidden = !box.hidden;
                     btn.style.transform = box.hidden ? '' : 'rotate(180deg)';
+                    if (!box.hidden) probeMachine(btn.getAttribute('data-expand'));
                   });
                 });
                 Array.prototype.forEach.call(body.querySelectorAll('[data-more-toggle]'), function(rowEl){
@@ -581,7 +612,6 @@ public final class MainActivity extends Activity {
                 var addRow = document.getElementById('miniAddComputer');
                 if (addRow) addRow.addEventListener('click', function(){ bridge.add(); });
                 window.__miniConnRefresh = render;
-                // 打开面板不自动八连探。灰=未知；只有真实探测回来才染绿或红。
               }
 
               // Cloudflare 那两条固定地址：连不上时最常见的原因是隧道进程还在、
@@ -654,6 +684,15 @@ public final class MainActivity extends Activity {
                 hint.appendChild(tip);
               }
 
+              var settingsButton = document.getElementById('btnSettings');
+              if (settingsButton) {
+                settingsButton.addEventListener('click', function(){
+                  setTimeout(function(){
+                    var sheet = document.getElementById('settings');
+                    if (sheet && sheet.classList.contains('open')) probeVisibleMachines();
+                  }, 0);
+                });
+              }
               window.miniConnRerender = render;
               render();
             })();
@@ -2179,35 +2218,43 @@ public final class MainActivity extends Activity {
             return saveAddresses(next);
         }
 
-        /**
-         * 逐条探一下通不通，结果回吐给页面点灯（2026-11-07）。
-         *
-         * 每条各开一个线程：八条线路串着探，慢的时候要等一两分钟，
-         * 圆点就一直是灰的；并行探最多等一个超时。
-         */
+        /** 兼容旧调用：检查当前这台。 */
         @JavascriptInterface
         public String probe() {
-            final String deviceCredential = credentials.deviceCredential();
-            for (final AddressPool.Entry entry : credentials.addresses) {
+            Vault.Computer active = vault == null ? null : vault.active();
+            return active == null ? "err:没有电脑" : probeFor(active.id);
+        }
+
+        /** 展开哪台就并行检查哪台；每种线路最多一条，避免历史地址攒成几十条后全扫。 */
+        @JavascriptInterface
+        public String probeFor(String computerId) {
+            final Vault.Computer target = vault == null ? null : vault.byId(computerId);
+            if (target == null) return "err:没找到这台电脑";
+            final String deviceCredential = target.deviceCredential();
+            final Vault.Address selected = target.selectedAddress();
+            java.util.LinkedHashMap<String, Vault.Address> bySlot = new java.util.LinkedHashMap<>();
+            for (Vault.Address address : target.addresses) {
+                String slot = Connections.slotOf(address.kind);
+                boolean isSelected = selected != null && selected.id().equals(address.id());
+                if (!bySlot.containsKey(slot) || isSelected) bySlot.put(slot, address);
+            }
+            for (final Vault.Address entry : bySlot.values()) {
                 Thread thread = new Thread(new Runnable() {
                     @Override
                     public void run() {
-                        final boolean reachable = reachableQuick(entry.baseUrl, deviceCredential);
-                        if (reachable) {
-                            // 真实探测成功才算“上次连通”；失败只点灯，不伪造时间。
-                            touchAddresses(java.util.Collections.singletonList(entry.baseUrl));
-                        }
+                        final boolean reachable = reachableQuick(entry.url, deviceCredential);
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
-                                if (destroyed || webView == null) {
-                                    return;
+                                if (destroyed || webView == null) return;
+                                if (reachable) {
+                                    // 归属按被展开的电脑，不按当前电脑；失败绝不写时间。
+                                    vault.touchAddress(target.id, entry.url, System.currentTimeMillis());
+                                    saveVaultQuietly();
                                 }
                                 webView.evaluateJavascript(
                                         "window.miniConnStatus && window.miniConnStatus("
-                                                + org.json.JSONObject.quote(entry.baseUrl) + ","
-                                                + reachable + ")",
-                                        null);
+                                                + org.json.JSONObject.quote(entry.url) + "," + reachable + ")", null);
                             }
                         });
                     }
@@ -2528,9 +2575,8 @@ public final class MainActivity extends Activity {
             // 永远红着，明明页面已经能打开（2026-11-08 用户反馈）。
             connection = Net.open(baseUrl + "/mini/api/version");
             connection.setRequestMethod("GET");
-            boolean tailnet = Net.isTailnetAddress(baseUrl);
-            connection.setConnectTimeout(tailnet ? 6000 : 2500);
-            connection.setReadTimeout(tailnet ? 9000 : 3500);
+            connection.setConnectTimeout(2500);
+            connection.setReadTimeout(2500);
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("X-Mini-Device", deviceCredential);
