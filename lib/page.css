@@ -296,6 +296,13 @@
   .bubble.assistant { margin-right: auto; background: var(--panel); border: 1px solid var(--line); }
   .bubble a { color: var(--ice); }
   .bubble .meta { display: block; margin-top: 6px; font-size: 11px; color: var(--muted); }
+  /* 气泡里的图片附件（2026-12-12）：一条消息可以带多张，横排折行；
+     点一下全屏看（见 page-app.js 那处点击处理）。 */
+  .bubble-pics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .bubble-img {
+    display: block; max-width: 100%; max-height: 240px; border-radius: var(--r);
+    background: var(--panel); object-fit: cover; cursor: zoom-in;
+  }
   /* ---- 长指令气泡：默认折叠，点「展开」看全文（2026-10-22） ----
      参考 DeepSeek 安卓端的 MessageOverflowButton：用户自己发的话太长时，不拿它把整屏撑满，
      先露开头几行，想看再展开。它不改变任何落点规则——贴底还是贴底，只是那条指令本身变短。 */
