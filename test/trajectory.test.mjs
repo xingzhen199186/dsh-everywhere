@@ -26,6 +26,7 @@ import {
   replayTrajectory,
   turnStateOf,
   finalizeTrajectory,
+  findAttachmentInEvents,
 } from '../lib/trajectory.js'
 import { createStore } from '../lib/store.js'
 
@@ -753,6 +754,46 @@ test('附件：用户发了文字又带文件，两样都在', () => {
   assert.equal(e.summary, '你看这个')
   assert.equal(e.attachments.length, 1)
   assert.equal(e.attachments[0].kind, 'file')
+})
+
+test('附件：DSH file 块里的 JPG 刷新后仍按图片显示', () => {
+  const groups = replayTrajectory([
+    ev('turn/start', { turn: 1 }),
+    ev('user/message', {
+      turn: 1, id: 'm-img', source: { kind: 'user' },
+      content: [{ type: 'file', attachment: {
+        attachmentId: 'sha256:jpg', name: 'Screenshot.jpg', mediaType: '', bytes: 123,
+      } }],
+    }),
+  ])
+  const attachment = groups[0].entries[0].attachments[0]
+  assert.equal(attachment.id, 'sha256:jpg')
+  assert.equal(attachment.kind, 'image')
+  assert.equal(attachment.mediaType, 'image/jpeg')
+})
+
+test('附件：大会话直接查原始事件，不受 20000 条轨迹上限影响', () => {
+  const ref = { attachmentId: 'sha256:large', name: 'photo.png', bytes: 3 }
+  const events = new Array(20001).fill(null)
+  events[20000] = ev('user/message', {
+    id: 'large-message', source: { kind: 'user' },
+    content: [{ type: 'file', attachment: ref }],
+  })
+  const hit = findAttachmentInEvents(events, 'sha256:large')
+  assert.equal(hit.ref, ref)
+  assert.equal(hit.nativeImage, false, '手机上传 file 块固定走 readFileStream')
+  assert.equal(hit.kind, 'image', '显示类型可以是图片，但不能因此改用 readImage')
+})
+
+test('附件：DSH 原生 image 块保留 readImage 判据', () => {
+  const ref = { attachmentId: 'sha256:native', name: 'native.png', mediaType: 'image/png' }
+  const hit = findAttachmentInEvents([
+    ev('user/message', {
+      id: 'native-message', source: { kind: 'user' },
+      content: [{ type: 'image', attachment: ref }],
+    }),
+  ], 'sha256:native')
+  assert.equal(hit.nativeImage, true)
 })
 
 test('子工具：PTC 派发记下父子与结果，别当顶层工具行', () => {
