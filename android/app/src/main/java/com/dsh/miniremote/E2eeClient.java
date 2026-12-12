@@ -43,6 +43,7 @@ final class E2eeClient {
     private final Object sessionLock = new Object();
     private static final long MAX_GAP = 65_536L;
     private static final int MAX_JSON_BODY = 1024 * 1024;
+    private static final int BLOB_CHUNK = 256 * 1024;
 
     /** 向桥提供当前电脑的密钥与地址；实现方只返回当前项，不持久化副本。 */
     interface SecretStore {
@@ -152,6 +153,50 @@ final class E2eeClient {
             network.execute(() -> runRpc(requestId, method.toUpperCase(), path, body, atGeneration));
         } catch (ClientException error) {
             finishRpcError(requestId, error.code);
+        }
+    }
+
+    /**
+     * 异步上传一个原始字节分片。dataBase64 使用标准 base64，index 从 1 开始，total 为总片数。
+     * 回调复用 RpcCallback：中间包为 {ok,ack,received,total}，末包为 {ok,status,body}。
+     */
+    void uploadChunk(String requestId, String batchId, String path, String contentType,
+                     int index, int total, String dataBase64, RpcCallback callback) {
+        try {
+            requireRequest(requestId, "POST", path, null);
+            if (batchId == null || batchId.isEmpty() || index < 1 || total < index || total > 8192 || callback == null) {
+                throw new ClientException(ErrorCode.FORMAT);
+            }
+            byte[] raw = Base64.decode(dataBase64 == null ? "" : dataBase64, Base64.DEFAULT);
+            if (raw.length > BLOB_CHUNK) throw new ClientException(ErrorCode.UNSUPPORTED);
+            JSONObject inner = new JSONObject();
+            inner.put("id", batchId);
+            inner.put("path", path);
+            inner.put("contentType", contentType == null || contentType.isEmpty() ? "application/octet-stream" : contentType);
+            inner.put("index", index);
+            inner.put("total", total);
+            inner.put("data", dataBase64 == null ? "" : dataBase64);
+            startBlob(requestId, "upload", inner, callback);
+        } catch (ClientException error) {
+            finishRpcError(requestId, error.code);
+        } catch (Exception error) {
+            finishRpcError(requestId, ErrorCode.FORMAT);
+        }
+    }
+
+    /** 异步下载一个分片；index 从 0 开始，回调为 {ok,status,contentType,total,index,data,done}。 */
+    void downloadChunk(String requestId, String path, int index, RpcCallback callback) {
+        try {
+            requireRequest(requestId, "GET", path, null);
+            if (index < 0 || callback == null) throw new ClientException(ErrorCode.FORMAT);
+            JSONObject inner = new JSONObject();
+            inner.put("path", path);
+            inner.put("index", index);
+            startBlob(requestId, "download", inner, callback);
+        } catch (ClientException error) {
+            finishRpcError(requestId, error.code);
+        } catch (Exception error) {
+            finishRpcError(requestId, ErrorCode.FORMAT);
         }
     }
 
@@ -273,6 +318,44 @@ final class E2eeClient {
         } catch (Exception error) {
             finishRpcError(requestId, ErrorCode.NETWORK);
         }
+    }
+
+    private void startBlob(String requestId, String type, JSONObject inner, RpcCallback callback) throws ClientException {
+        synchronized (this) {
+            if (closed) throw new ClientException(ErrorCode.CANCELLED);
+            rpcCallbacks.put(requestId, callback);
+        }
+        final long atGeneration;
+        synchronized (this) { atGeneration = generation; }
+        network.execute(() -> {
+            try {
+                finishRpc(requestId, blobOnce(requestId, type, inner, atGeneration));
+            } catch (ClientException error) {
+                finishRpcError(requestId, error.code);
+            } catch (Exception error) {
+                finishRpcError(requestId, ErrorCode.NETWORK);
+            }
+        });
+    }
+
+    private JSONObject blobOnce(String requestId, String type, JSONObject inner, long atGeneration) throws Exception {
+        if (isCancelled(requestId, atGeneration)) throw new ClientException(ErrorCode.CANCELLED);
+        Session current = ensureSession();
+        long seq = nextSeq(current, "c2s", type);
+        JSONObject fields = envelopeFields(current, type, "c2s", seq, 0);
+        JSONObject sealed = seal(current.kc2s, aad(fields), inner.toString().getBytes(StandardCharsets.UTF_8));
+        fields.put("n", sealed.getString("n"));
+        fields.put("data", sealed.getString("data"));
+        JSONObject reply = requestJson(requestId, "POST", "/mini/e2e/v1/blob", fields, 30_000);
+        if (!current.id.equals(reply.getString("sid")) || !"s2c".equals(reply.getString("d"))
+                || !type.equals(reply.getString("t"))) {
+            throw new ClientException(ErrorCode.FORMAT);
+        }
+        byte[] opened = open(current.ks2c, aad(reply), reply.getString("n"), reply.getString("data"));
+        accept(current, "s2c", type, reply.getLong("seq"), reply.getLong("ord"));
+        JSONObject result = new JSONObject(new String(opened, StandardCharsets.UTF_8));
+        result.put("requestId", requestId);
+        return result;
     }
 
     private JSONObject rpcOnce(String requestId, String method, String path, String body, long atGeneration) throws Exception {

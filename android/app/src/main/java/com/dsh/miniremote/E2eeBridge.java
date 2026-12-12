@@ -22,6 +22,19 @@ final class E2eeBridge {
         client.rpc(requestId, method, path, body, this::postRpc);
     }
 
+    /** 异步上传一片；结果仍走 MiniE2eeCallbacks.rpc，index 从 1 开始。 */
+    @JavascriptInterface
+    public void uploadChunk(String requestId, String batchId, String path, String contentType,
+                            int index, int total, String dataBase64) {
+        client.uploadChunk(requestId, batchId, path, contentType, index, total, dataBase64, this::postRpc);
+    }
+
+    /** 异步下载一片；结果仍走 MiniE2eeCallbacks.rpc，index 从 0 开始。 */
+    @JavascriptInterface
+    public void downloadChunk(String requestId, String path, int index) {
+        client.downloadChunk(requestId, path, index, this::postRpc);
+    }
+
     /** 异步打开 SSE；每帧通过 window.MiniE2eeCallbacks.stream(streamId, json) 推送。 */
     @JavascriptInterface
     public void openStream(String streamId, String path) {
