@@ -3151,6 +3151,10 @@ test('发送后流式暂时清空：不把上一轮回答当成新回答跳回�
   r.state.history = r.state.history.concat([latest])
   r.render()
   assert.equal(r.mainEl.scrollTop, 2388, '真正的新回答到达后仍要对齐它的正文开头')
+
+  r.state.latest = { ...r.state.latest, timestamp: r.state.latest.timestamp + 3 }
+  r.render()
+  assert.equal(r.mainEl.scrollTop, 2388, '同一回答的毫秒时间戳抖动不能再次触发对齐')
 })
 
 test('上一轮较长时，新一轮从流式到落定仍跟着最新回答', () => {
