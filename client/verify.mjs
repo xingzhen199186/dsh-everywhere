@@ -118,6 +118,9 @@ function createHarness() {
   let onUpdate = null;
 
   const React = {
+    // 真 React 里 `Fragment` 是一个符号；这里只要是个**稳定的非字符串标记**就够了
+    // ——它顶多被当作一层"不带 DOM 的壳"，walk/byType 照常往下走。
+    Fragment: Symbol.for('react.fragment'),
     createElement(type, props, ...children) {
       return { type, props: props || {}, children };
     },
@@ -174,6 +177,7 @@ function createHarness() {
  */
 let active = null;
 const ReactFacade = {
+  Fragment: Symbol.for('react.fragment'),
   createElement: (type, props, ...children) => active.React.createElement(type, props, ...children),
   useState: (initial) => active.React.useState(initial),
   useEffect: (fn) => active.React.useEffect(fn),
@@ -3164,6 +3168,68 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
     box.harness.unmount();
     st.harness.unmount();
     fakeLayout.panelInfo.getSnapshot = () => ({ activePanelId: 'conversation' });
+  });
+
+  await check('新版 DSH：面板信息只在槽位标准 prop `usePanelInfo` 上时，「再点一下」照样能退出', async () => {
+    fresh();
+    // 新版布局服务（0.3.0-rc.1 实测）：`selectPanel` 还在，`panelInfo` 没有了。
+    // 面板信息改成槽位组件的标准 prop `usePanelInfo`（真机上 settings.section、
+    // 侧栏那几枚里都有）。
+    const newLayout = { selectPanel: (id) => { layoutCalls.push(id); } };
+    const before = docListeners.length;
+    mod.apply({
+      inject: (names, callback) => callback({
+        layout: newLayout,
+        effect: (fn) => { const off = fn(); return () => { if (typeof off === 'function') off(); }; },
+      }),
+      effect: (fn) => { const off = fn(); return () => { if (typeof off === 'function') off(); }; },
+      slots: { inject: (name, callback) => callback(), register: () => () => {} },
+    });
+    assert.ok(docListeners.length > before,
+      '没有 panelInfo 也必须把「再点一下」挂上——退出功能不能跟着一起丢');
+    const onDocClick = docListeners.filter((one) => one.type === 'click').pop();
+
+    // 外壳递进来的 `usePanelInfo(selector)`：这里直接用给定的快照当返回值。
+    const hookFor = (snapshot) => (select) => select(snapshot);
+    const bridgeOf = (snapshot) => walk(entryOf('sidebar.panellist').Comp({
+      size: 16, usePanelInfo: hookFor(snapshot),
+    })).find((node) => typeof node.type === 'function');
+
+    const first = bridgeOf({ activePanelId: 'conversation' });
+    assert.ok(first, '新版壳给了 usePanelInfo，图标里就该挂上面板信息桥');
+    const hh = useHarness();
+    hh.draw(first.type, first.props);
+    hh.runEffects();
+
+    // ① 人还在会话视图：这一下不归我们管（官方自己切过去）。
+    onDocClick.fn({
+      target: { closest: () => ({ querySelector: () => ({}) }) },
+      stopPropagation: () => {},
+    });
+    assert.deepEqual(layoutCalls, [], '没进远程窗口就不许拦');
+
+    // ② 人在远程窗口里：这一下是退出，回到进来之前那一屏（会话）。
+    const second = bridgeOf({ activePanelId: 'mini-remote' });
+    hh.draw(second.type, second.props);
+    hh.runEffects();
+    onDocClick.fn({
+      target: { closest: () => ({ querySelector: () => ({}) }) },
+      stopPropagation: () => {},
+    });
+    assert.deepEqual(layoutCalls, ['conversation'], '退出要回到进来之前那一屏');
+
+    // 收尾：把布局服务换回本块开头那一份（后面还有用例按它说话）。
+    // 新挂的那个监听器留着也没关系：它拿到的是同一个模块级 layoutFace，
+    // 行为与旧监听器完全一致；真机上 apply 只会跑一次。
+    newLayout.selectPanel = () => {};
+    mod.apply({
+      inject: (names, callback) => callback({
+        layout: fakeLayout,
+        effect: (fn) => { const off = fn(); return () => { if (typeof off === 'function') off(); }; },
+      }),
+      effect: (fn) => { const off = fn(); return () => { if (typeof off === 'function') off(); }; },
+      slots: { inject: (name, callback) => callback(), register: () => () => {} },
+    });
   });
 
   await check('自建中继的配置指引能展开', async () => {
