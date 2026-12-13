@@ -1845,6 +1845,7 @@ function buildSend({ running = false, serverSays = { ok: true }, rejects = false
     unlockAudio: () => {},
     // send() 会无条件把页面拉回底部（见 lib/page.html 里那段注释），所以要给它一个 mainEl。
     mainEl,
+    setChatTop: (top) => { mainEl.scrollTop = top },
     render: () => renders.push(state.mode),
     // 记下 setRunning 被调用的**那一刻**滚动条在哪。发送开头先回到底，
     // 执行区展开后的第二次贴底由下面 sendChatRunner 的完整回归覆盖。
@@ -3026,11 +3027,11 @@ test('图片加载后：跟随底部才贴底，上翻阅读则保持原位置',
   const img = { complete: false, addEventListener(name, fn) { if (name === 'load') this.onload = fn }, removeEventListener() {} }
   const replyEl = { querySelectorAll: (selector) => selector === 'img' ? [img] : [] }
   const mainEl = { scrollTop: 300, scrollHeight: 2000 }
-  const run = new Function('replyEl', 'mainEl',
+  const run = new Function('replyEl', 'mainEl', 'atBottom',
     `var chatFollowBottom = true; var chatBottomScheduled = false;
      ${renderSrc.slice(helperStart, helperEnd)}
      ${renderSrc.slice(start, end)}
-     return { followChatImages, setFollow: function(v){ chatFollowBottom = v; } };`)(replyEl, mainEl)
+     return { followChatImages, setFollow: function(v){ chatFollowBottom = v; } };`)(replyEl, mainEl, () => true)
   run.followChatImages()
   mainEl.scrollHeight = 2600
   img.naturalWidth = 320
@@ -3049,10 +3050,10 @@ test('整块替换暂时变矮：位置修正在同一同步块完成，不留�
   const helperStart = renderSrc.indexOf('function rememberChatPosition')
   const helperEnd = renderSrc.indexOf('function releaseChatScrollGuard', helperStart)
   const mainEl = { scrollTop: 13866, scrollHeight: 14455 }
-  const run = new Function('mainEl',
+  const run = new Function('mainEl', 'atBottom',
     `var chatFollowBottom = true; var chatBottomScheduled = false;
      ${renderSrc.slice(helperStart, helperEnd)}
-     return { scrollBottomWithLayout, setFollow: function(v){ chatFollowBottom = v; } };`)(mainEl)
+     return { scrollBottomWithLayout, setFollow: function(v){ chatFollowBottom = v; } };`)(mainEl, () => true)
   run.scrollBottomWithLayout()
   assert.equal(mainEl.scrollTop, 14455, '同一同步块立即修正，不再把可见工作留到下一帧')
   mainEl.scrollHeight = 17801
@@ -3116,6 +3117,20 @@ test('视口变化只在跟随底部时补偿，不再无条件滚到底', () =>
   assert.match(section, /chatFollowBottom/)
   assert.match(section, /scrollBottomWithLayout\(\)/)
   assert.doesNotMatch(section, /if \(main\) main\.scrollTop = main\.scrollHeight/)
+})
+
+test('程序移到回答开头后，统一写入口同步取消底部跟随', () => {
+  const start = renderSrc.indexOf('function setChatTop')
+  const end = renderSrc.indexOf('/** 贴底必须', start)
+  const mainEl = { scrollTop: 0 }
+  const run = new Function('mainEl', 'atBottom',
+    `var chatFollowBottom = true; var chatRememberedTop = 0;
+     ${renderSrc.slice(start, end)}
+     return { setChatTop, follow: () => chatFollowBottom, remembered: () => chatRememberedTop };`)(mainEl, () => false)
+  run.setChatTop(500)
+  assert.equal(mainEl.scrollTop, 500)
+  assert.equal(run.follow(), false)
+  assert.equal(run.remembered(), 500)
 })
 
 test('底部恰好等于上次对齐位置时，也不能误判成离开底部', () => {
@@ -3592,13 +3607,13 @@ test('对齐开头按键正文第一行算，不按容器：流式和落定的�
   const c = html.indexOf('\n  }', b)
   assert.ok(a > 0 && b > a && c > b, '找不到 firstContentLine / pinToTop')
   // eslint-disable-next-line no-new-func
-  const build = new Function('mainEl',
+  const build = new Function('mainEl', 'setChatTop',
     `${html.slice(a, c + 4)}\nreturn { firstContentLine, pinToTop };`)
   const mainEl = {
     scrollTop: 1000,
     getBoundingClientRect: () => ({ top: 0 }),
   }
-  const { firstContentLine, pinToTop } = build(mainEl)
+  const { firstContentLine, pinToTop } = build(mainEl, (top) => { mainEl.scrollTop = top })
 
   const line = (top) => ({ getBoundingClientRect: () => ({ top }) })
   // .live：虚线不占高度，容器顶和第一行都在 800
@@ -4895,7 +4910,7 @@ function trajHarness(chat) {
     'state', 'replyEl', 'escapeHtml', 'mdInline', 'mdToHtml', 'renderChat', 'renderMinimal', 'modeHint', '$',
     'buildChat', 'mainEl', 'atBottom', 'scrollChat', 'restoreScrollTop',
     'captureChatBottom', 'chatScrollGuard', 'followChatImages', 'releaseChatScrollGuard', 'rememberChatPosition',
-    'captureChatImageBoxes', 'restoreChatImageBoxes',
+    'captureChatImageBoxes', 'restoreChatImageBoxes', 'setChatTop',
     `${diffSrc}\n${html.slice(a, b)}
      return { render, renderFull, toggleTrajGroup, toggleTrajEntry, state, replyEl, getEl: $ };`,
   )
@@ -4916,6 +4931,7 @@ function trajHarness(chat) {
     () => {},
     () => {},
     () => ({}),
+    () => {},
     () => {},
   )
 }
@@ -6775,7 +6791,7 @@ test('回到底部浮标：点了是瞬时到底，不做平滑滚动', () => {
   const i = html.indexOf("$('toBottom').addEventListener('click'")
   assert.ok(i > 0, '浮标的点击没接上')
   const body = html.slice(i, html.indexOf('});', i))
-  assert.match(body, /mainEl\.scrollTop\s*=\s*mainEl\.scrollHeight/,
+  assert.match(body, /setChatTop\(mainEl\.scrollHeight\)/,
     '直接赋值（瞬时）——和「按发送回底部」是同一套动作，'
     + '同一件事用两种脾气（有时滑、有时跳）比哪一种都糟')
   assert.ok(!/smooth|scrollTo\(/.test(body), '用户原话是「瞬间」，不许做成长动画')
