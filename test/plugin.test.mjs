@@ -43,7 +43,7 @@ function freePort() {
  * 照抄这条纪律，好让「写 ctx.webServer」这类在真机必崩的代码在测试里就先挂掉
  * ——它曾经真的从测试底下溜过去了。
  */
-function makeCtx(services, directNames, collected = []) {
+function makeCtx(services, directNames, collected = [], injected = []) {
   return new Proxy(services, {
     get: (target, prop, receiver) => {
       if (typeof prop === 'symbol') return Reflect.get(target, prop, receiver)
@@ -54,7 +54,8 @@ function makeCtx(services, directNames, collected = []) {
       // 在这份测试里永远测不到——而"摘干净"正是每加一条 `/mini-remote/*` 都得补一笔的事。
       if (prop === 'inject') {
         return (names, callback) => {
-          const off = callback(makeCtx(target, [...directNames, ...names], collected))
+          injected.push(...names)
+          const off = callback(makeCtx(target, [...directNames, ...names], collected, injected))
           if (typeof off === 'function') collected.push(off)
         }
       }
@@ -67,11 +68,14 @@ function makeCtx(services, directNames, collected = []) {
   })
 }
 
-function mockCtx({ attachments, sessionQuery, commands, sessionController, subagents, sessionProjections, sessions, agentPresets, workspaceRegistry, pluginManager, loader, pluginPackages, settings } = {}) {
+function mockCtx({ attachments, sessionQuery, commands, sessionController, subagents, sessionProjections, sessions, agentPresets, workspaceRegistry, pluginManager, loader, pluginPackages, settings, connection } = {}) {
   const handlers = new Map()
   // `ctx.on` 的第三个参数（注册选项）也要留下来：提问钩子靠 `prepend` 才能排到
   // 电脑浏览器前面，而漏掉它**不报错、只是永远轮不到**。这种错只能靠断言钉住。
   const handlerOptions = new Map()
+  // 注入过哪些服务名也留一份：新版宿主准入要**同时**注入 `connection` 与它的子服务
+  // `connection.authentication`，漏一个在真机上就是"所有请求 403"（见 lib/index.js）。
+  const injectedNames = []
   const agents = new Map()
   // 插件会注册不止一个 effect（服务、配对路由各一个），全部收集起来——
   // 只记最后一个会导致服务关不掉、测试进程永远不退出。
@@ -80,6 +84,7 @@ function mockCtx({ attachments, sessionQuery, commands, sessionController, subag
   return {
     handlers,
     handlerOptions,
+    injectedNames,
     agents,
     routes,
     stop: () => {
@@ -147,12 +152,15 @@ function mockCtx({ attachments, sessionQuery, commands, sessionController, subag
       // 设置文档：问「这台部署 served 了哪些设置命名空间」——官方那几张设置卡片
       // 就是按它决定出不出现（DSH 那边是 configForms.whileServed）。可缺席。
       ...(settings ? { settings } : {}),
-    }, ['agents', 'logger', 'on', 'effect'], disposers),
+      // 宿主准入服务（`ctx.connection`）：新版只有 `admit()`，旧版只有 `requestRejection()`。
+      // 默认缺席——绝大多数用例不该被宿主判决影响；要验闸门的用例自己摆一份。
+      ...(connection ? { connection } : {}),
+    }, ['agents', 'logger', 'on', 'effect'], disposers, injectedNames),
   }
 }
 
 /** 起一个被测插件实例，返回访问它所需的一切。 */
-async function bootPlugin({ agents = {}, config = {}, attachments = null, sessionQuery = null, commands = null, stored = null, sessionController = null, subagents = null, sessionProjections = null, sessions = null, agentPresets = null, workspaceRegistry = null, pluginManager = null, loader = null, pluginPackages = null, settings = null, files = null, pluginDir = null, proxyCompat = { platform: 'linux', env: {}, networkInterfaces: () => ({}) } } = {}) {
+async function bootPlugin({ agents = {}, config = {}, attachments = null, sessionQuery = null, commands = null, stored = null, sessionController = null, subagents = null, sessionProjections = null, sessions = null, agentPresets = null, workspaceRegistry = null, pluginManager = null, loader = null, pluginPackages = null, settings = null, connection = null, files = null, pluginDir = null, proxyCompat = { platform: 'linux', env: {}, networkInterfaces: () => ({}) } } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsh-mini-home-'))
   process.env.DSH_HOME = home
 
@@ -172,7 +180,7 @@ async function bootPlugin({ agents = {}, config = {}, attachments = null, sessio
   }
 
   const port = await freePort()
-  const mock = mockCtx({ attachments, sessionQuery, commands, sessionController, subagents, sessionProjections, sessions, agentPresets, workspaceRegistry, pluginManager, loader, pluginPackages, settings })
+  const mock = mockCtx({ attachments, sessionQuery, commands, sessionController, subagents, sessionProjections, sessions, agentPresets, workspaceRegistry, pluginManager, loader, pluginPackages, settings, connection })
   const { ctx, handlers, handlerOptions, agents: agentMap } = mock
   for (const [id, agent] of Object.entries(agents)) agentMap.set(id, agent)
 
@@ -198,6 +206,7 @@ async function bootPlugin({ agents = {}, config = {}, attachments = null, sessio
 
   return {
     home, base, token, handlers, handlerOptions, agents: agentMap, ctx, routes: mock.routes,
+    injectedNames: mock.injectedNames,
     stop: () => mock.stop(),
   }
 }
@@ -1306,7 +1315,9 @@ test('agent/created 让会话选择器不用等到有活动才出现', async (t)
 // 配对面板
 // ---------------------------------------------------------------------------
 
-function fakeReq(remoteAddress, { method = 'GET', body = null } = {}) {
+// `url` / `headers` 只在用例显式给了才挂上去：绝大多数用例验的是"谁来的"（socket），
+// 多补两样默认值只会让它们悄悄走上别的分支。
+function fakeReq(remoteAddress, { method = 'GET', body = null, url = null, headers = null } = {}) {
   const listeners = new Map()
   const req = {
     method,
@@ -1317,6 +1328,8 @@ function fakeReq(remoteAddress, { method = 'GET', body = null } = {}) {
     },
     destroy() {},
   }
+  if (url !== null) req.url = url
+  if (headers !== null) req.headers = headers
   if (body !== null) {
     // 异步喂进去，模拟真实的请求体是分块到达的
     queueMicrotask(() => {
@@ -1331,7 +1344,12 @@ function fakeRes() {
   const out = { status: 0, headers: null, body: '' }
   return {
     out,
+    // 我们自己的准入闸门写的是 `res.statusCode = …`（不是 writeHead）：Node 的
+    // ServerResponse 两者都认，替身也得两边都对得上，否则"被我们拒"根本看不出来。
+    get statusCode() { return out.status },
+    set statusCode(value) { out.status = value },
     writeHead(status, headers) { out.status = status; out.headers = headers },
+    setHeader(name, value) { out.headers = { ...(out.headers || {}), [name]: value } },
     end(body) { out.body = body ?? '' },
   }
 }
@@ -1367,6 +1385,123 @@ test('配对路由：本机读得到，别的来源一律挡住', async (t) => {
       assert.match(entry.qr, /^data:image\/png;base64,/, '二维码要能直接塞进 img src')
       assert.ok(entry.label && entry.hint, '要有给人看的标题和说明')
     }
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 宿主载体层的声明（2026-12-13，DSH 0.3.0-rc.1）
+//
+// 新版把"没写 auth"当成 `required`：请求在进我们的处理函数之前就被载体层挡成 401。
+// 实测 `/mini-remote/pairing`、`/mini-remote/selfcheck` 都是这种——没有 content-type、
+// 没有正文。我们自己拒的都会写 `forbidden`，所以两者从响应上就能分清。
+// ---------------------------------------------------------------------------
+
+test('挂到宿主 webServer 上的每条路由都显式声明 auth: "anonymous"', async (t) => {
+  const p = await bootPlugin({ config: { bindAddress: 'auto' } })
+  t.after(p.stop)
+
+  assert.ok(p.routes.size > 40, `路由应该有一大批，实际 ${p.routes.size} 条`)
+  for (const [path, route] of p.routes) {
+    assert.equal(route.auth, 'anonymous', `${path} 没声明 anonymous，新版 DSH 会在载体层就 401`)
+  }
+})
+
+test('新版宿主准入：同时注入 connection 与 connection.authentication 两个名字', async (t) => {
+  // `admit` 内部要读子服务 `connection.authentication`，这次读取要过 cordis 的注入
+  // 检查。只注入 `connection` 的话真机会抛 `cannot get property
+  // "connection.authentication" without inject`——旧写法把那个异常 catch 成 403，
+  // 结果**所有**请求都被拒（2026-12-13 真宿主上撞到过）。
+  const p = await bootPlugin({ connection: { admit: () => ({ rejection: 401 }) } })
+  t.after(p.stop)
+  assert.ok(p.injectedNames.includes('connection'), '要注入 connection')
+  assert.ok(p.injectedNames.includes('connection.authentication'), '还要注入它的子服务')
+})
+
+test('A1+A2 组合：没有 DSH 登录态、但有我们自己的凭据 → 放行；没有凭据 → 被**我们的**闸门拒', async (t) => {
+  // 宿主准入服务按新版的形状摆一份：跨站 → 403，其余一律"没认出 DSH 登录态" → 401。
+  // 真机上带着浏览器 cookie 的请求会得到 `{ peer }`（那条路见 admission.test.mjs）。
+  const seen = []
+  const p = await bootPlugin({
+    config: { bindAddress: 'auto' },
+    connection: {
+      admit: (request) => {
+        seen.push(request)
+        const headers = request.headers ?? {}
+        // 宿主自己的两条判据：跨站直接 403；没有浏览器登录态 → 401。
+        if (headers['sec-fetch-site'] === 'cross-site') return { rejection: 403 }
+        return { rejection: 401 }
+      },
+    },
+  })
+  t.after(p.stop)
+
+  const route = p.routes.get('/mini-remote/pairing')
+  const HOST = { host: '127.0.0.1:19387' }
+
+  // ① 没有 DSH cookie，也没有我们的凭据：拒。而且**是我们自己拒的**——
+  //    有 content-type 和正文 `forbidden`，不是载体层那种空 401。
+  const denied = fakeRes()
+  await route.handler(fakeReq('127.0.0.1', { headers: HOST }), denied)
+  assert.equal(denied.out.status, 401, '没有凭据应当 401')
+  assert.match(String(denied.out.headers?.['content-type'] ?? ''), /text\/plain/,
+    '载体层的 401 没有 content-type；有它就说明走到我们的闸门了')
+  assert.equal(denied.out.body, 'forbidden')
+
+  // ② 同样没有 DSH cookie，但 URL 里带着我们的入场口令：放行。
+  const allowed = fakeRes()
+  await route.handler(fakeReq('127.0.0.1', {
+    url: `/mini-remote/pairing?token=${p.token}`, headers: HOST,
+  }), allowed)
+  assert.equal(allowed.out.status, 200, '带我们的凭据就该过——手机镜像走的就是这条')
+  assert.equal(JSON.parse(allowed.out.body).ok, true)
+
+  // ③ 403（跨站 / Host 不可信）**永远拒**，我们自己有凭据也不顶事。
+  const crossSite = fakeRes()
+  await route.handler(fakeReq('127.0.0.1', {
+    url: `/mini-remote/pairing?token=${p.token}`,
+    headers: { ...HOST, 'sec-fetch-site': 'cross-site' },
+  }), crossSite)
+  assert.equal(crossSite.out.status, 403, '宿主判了 403 就拒——这一条由 admit 决定，凭据不能顶掉')
+
+  // ④ 递给宿主的请求形状：绝对 url（新版拿它复核 Host / Origin）。
+  const pairingCall = seen.filter((one) => /\/mini-remote\/pairing/.test(String(one.url))).pop()
+  assert.ok(pairingCall, `配对那三次要经过宿主准入，实际：${JSON.stringify(seen.map((one) => one.url))}`)
+  assert.match(pairingCall.url, /^http:\/\/127\.0\.0\.1:19387\/mini-remote\/pairing(\?|$)/, '必须是绝对地址')
+})
+
+test('`webserver/entry-url` 监听器带 { global: true }：不带就永远收不到', async (t) => {
+  const p = await bootPlugin()
+  t.after(p.stop)
+
+  const options = p.handlerOptions.get('webserver/entry-url')
+  assert.deepEqual(options, { global: true },
+    'webserver/* 事件按 WebServer 的上下文过滤，普通监听器跨插件收不到')
+
+  const handler = p.handlers.get('webserver/entry-url')
+  assert.equal(typeof handler, 'function')
+
+  // 这条现场记录走的是 console（插件刻意不用 cordis logger：它的 info 不进 stdout）。
+  const lines = []
+  const original = console.log
+  console.log = (...args) => { lines.push(args.map(String).join(' ')) }
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+
+  // 带凭据的那条：记下来（日志留现场）。
+  try {
+    handler('http://127.0.0.1:19387/', [
+      { label: '本机', url: 'http://127.0.0.1:19387/', open: true },
+      { label: '本机（带令牌）', url: 'http://127.0.0.1:19387/?token=abc', open: true },
+    ])
+    await tick()
+    assert.ok(lines.some((line) => /webserver\/entry-url：收到 2 条，有带凭据的那条/.test(line)),
+      `要留一行现场记录，实际日志：${JSON.stringify(lines.slice(-3))}`)
+
+    // 没有带凭据的那条：如实说没有（这就是"电脑端界面打不开"时该看到的证据）。
+    handler('http://127.0.0.1:19387/', [{ label: '本机', url: 'http://127.0.0.1:19387/', open: true }])
+    await tick()
+    assert.ok(lines.some((line) => /webserver\/entry-url：收到 1 条，没有带凭据的那条/.test(line)))
+  } finally {
+    console.log = original
   }
 })
 

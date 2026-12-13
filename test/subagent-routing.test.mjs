@@ -1,10 +1,12 @@
 /**
  * 子代理模型路由（自 dsh-subagent-custom 并入）的验收测试。
  *
- * 对着张三定的三条硬标志写：
- *   1. 开关关着 → 请求字段逐字段一致（这里断言的是同一个对象，强于逐字段相等）；
- *   2. 开关打开 → provider/model/reasoningEffort 被改成判定值，日志里看得见「改之前 → 改之后」；
- *   3. 两个插件同时启用 → 只改写一次，不叠加、不报错。
+ * 2026-12-13 审计后改过契约：DSH 0.3.0 起 `agent/request` **改不了 provider/model**
+ * （升级指南："cannot change provider or model, or add, change, or clear reasoning effort"，
+ * 且明确要求不要新增该监听器）。所以改写从"请求层"挪到"子代理建成那一刻"：
+ * `agent/created` → `agent.model.select(...)`，官方时点是「before prompt assembly」。
+ *
+ * 这份测试钉的正是新契约，外加一条防回归：**不许再注册 `agent/request`**。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -27,206 +29,281 @@ function makeLog() {
 }
 
 /** 一条判定的形状（判定侧写进 Map 的就是这个）。 */
-const ROUTE = { role: 'junior', provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' }
+const ROUTE = { role: 'junior', provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high', taskClass: 'mechanical' }
 
-/** 调用方原本传下来的请求配置。 */
-const callerConfig = () => ({
-  provider: 'deepseek',
-  model: 'deepseek-v4',
-  reasoningEffort: 'medium',
-  temperature: 0.3,
-})
+/** 调用方原本传下来的路由。 */
+const CALLER_ROUTE = { provider: 'deepseek', model: 'deepseek-v4', reasoningEffort: 'medium' }
 
-/** 一个子代理 agent 的最小形状：够 keyFor 找到父会话。 */
-const childOf = (parentSession, childId = 'child-1') => ({
-  options: { subagentDepth: 1 },
-  session: { id: childId, header: { origin: 'subagent', parentSession } },
+/**
+ * 造一个 agent：`agent.model.current()/select()` 是 0.3.0 的真契约。
+ * select 会把现值真的换掉，并记下每次调用的参数。
+ */
+function makeAgent({
+  parentSession = 's1',
+  childId = 'child-1',
+  origin = 'subagent',
+  current = CALLER_ROUTE,
+  hasModel = true,
+  selectThrows = null,
+} = {}) {
+  const selects = []
+  const state = { current }
+  const model = hasModel
+    ? {
+      current: () => state.current,
+      select: (selection) => {
+        if (selectThrows) throw new Error(selectThrows)
+        selects.push(selection)
+        state.current = selection
+      },
+    }
+    : undefined
+  return {
+    selects,
+    state,
+    agent: {
+      session: {
+        id: childId,
+        header: {
+          origin,
+          parentSession,
+          delegationDepth: origin === 'subagent' ? 1 : 0,
+        },
+      },
+      ...(model ? { model } : {}),
+    },
+  }
+}
+
+const engineOn = (log = makeLog()) => createSubagentRouting({
+  routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true },
+  log,
 })
 
 test('默认关闭：SUBAGENT_ROUTING_DEFAULTS.enabled 是 false', () => {
   assert.equal(SUBAGENT_ROUTING_DEFAULTS.enabled, false)
 })
 
-test('开关关着：请求原样返回，是同一个对象（强于逐字段相等）', async () => {
+test('开关关着：一个子代理都不接管，model.select 一次都不调', () => {
   const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS }, log: makeLog() })
   engine.setDecision('s1', ROUTE)
-  const config = callerConfig()
-  const out = await engine.enforceRequest({ agent: childOf('s1') }, config)
-  assert.equal(out, config, '关着时必须原样返回同一个对象')
-  assert.deepEqual(out, callerConfig(), '逐字段未变')
-  assert.equal(engine.ledger.length, 0, '关着时不许记账')
+  const { agent, selects } = makeAgent()
+
+  assert.equal(engine.adoptCreatedAgent(agent).outcome, 'disabled')
+  assert.equal(selects.length, 0)
+  assert.equal(engine.ledger.length, 0)
 })
 
-test('开关打开但本轮没有判定：仍然原样返回，不自作主张', async () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
-  const config = callerConfig()
-  const out = await engine.enforceRequest({ agent: childOf('s1') }, config)
-  assert.equal(out, config)
+test('开关打开但这一轮没判定：不接管，也不乱选模型', () => {
+  const engine = engineOn()
+  const { agent, selects } = makeAgent()
+
+  assert.equal(engine.adoptCreatedAgent(agent).outcome, 'no-decision')
+  assert.equal(selects.length, 0)
 })
 
-test('开关打开且有判定：provider/model/reasoningEffort 被改写，日志有「→」', async () => {
-  const log = makeLog()
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log })
+test('父会话（不是子代理）绝不动它的模型', () => {
+  const engine = engineOn()
   engine.setDecision('s1', ROUTE)
+  const { agent, selects } = makeAgent({ origin: 'user', childId: 's1', parentSession: undefined })
 
-  const out = await engine.enforceRequest({ agent: childOf('s1') }, callerConfig())
+  assert.equal(engine.adoptCreatedAgent(agent).outcome, 'not-subagent')
+  assert.equal(selects.length, 0)
+})
 
-  assert.equal(out.provider, ROUTE.provider)
-  assert.equal(out.model, ROUTE.model)
-  assert.equal(out.reasoningEffort, ROUTE.reasoningEffort)
-  assert.equal(out.temperature, 0.3, '与本功能无关的字段必须原样保留')
+test('子代理建成时：model.select 收到判定的 provider/model/reasoningEffort', () => {
+  const log = makeLog()
+  const engine = engineOn(log)
+  engine.setDecision('s1', ROUTE)
+  const { agent, selects } = makeAgent()
+
+  assert.equal(engine.adoptCreatedAgent(agent).outcome, 'applied')
+  assert.deepEqual(selects, [{ provider: ROUTE.provider, model: ROUTE.model, reasoningEffort: ROUTE.reasoningEffort }])
 
   const line = log.lines.find((l) => l.includes('改写'))
   assert.ok(line, '日志里必须有改写记录')
   assert.match(line, /deepseek\/deepseek-v4\/medium → opencode-go\/deepseek-v4\.1-flash\/high/)
-
-  assert.equal(engine.ledger.length, 1)
-  assert.equal(engine.ledger[0].role, 'junior')
-  assert.equal(engine.ledger[0].provider, ROUTE.provider)
 })
 
-test('判定里没有 reasoningEffort：把调用方传的那个删掉，而不是留着旧的', async () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
+test('判定里没有 reasoningEffort：选择里就不带这一项，也不保留调用方的旧值', () => {
+  const engine = engineOn()
   engine.setDecision('s1', { role: 'junior', provider: 'opencode-go', model: 'deepseek-v4.1-flash' })
+  const { agent, selects } = makeAgent()
 
-  const out = await engine.enforceRequest({ agent: childOf('s1') }, callerConfig())
-
-  assert.equal(out.provider, ROUTE.provider)
-  assert.equal('reasoningEffort' in out, false, '不该留下调用方的 medium')
+  engine.adoptCreatedAgent(agent)
+  assert.deepEqual(selects, [{ provider: 'opencode-go', model: 'deepseek-v4.1-flash' }])
+  assert.equal('reasoningEffort' in selects[0], false)
 })
 
-test('幂等：已经是目标路由时不再改写，只记一行跳过', async () => {
-  const log = makeLog()
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log })
+test('已经是目标路由：不再 select 一次，记为 already', () => {
+  const engine = engineOn()
   engine.setDecision('s1', ROUTE)
-
-  const already = { provider: ROUTE.provider, model: ROUTE.model, reasoningEffort: ROUTE.reasoningEffort }
-  const out = await engine.enforceRequest({ agent: childOf('s1') }, already)
-
-  assert.equal(out, already, '已是目标值就当没发生过')
-  assert.equal(engine.ledger.length, 0, '不许重复记账')
-  assert.ok(log.lines.some((l) => l.includes('跳过重复改写')))
-})
-
-test('两个插件同时启用：只改写一次，最终值等于判定值（不叠加、不报错）', async () => {
-  const log = makeLog()
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log })
-  engine.setDecision('s1', ROUTE)
-
-  // 模拟旧插件（dsh-subagent-custom）先跑一遍：它把请求改成同一个判定值。
-  const legacyRewrite = (config) => ({ ...config, ...ROUTE, role: undefined })
-
-  const payload = { agent: childOf('s1') }
-  const afterLegacy = legacyRewrite(callerConfig())
-  const afterOurs = await engine.enforceRequest(payload, afterLegacy)
-
-  assert.equal(afterOurs, afterLegacy, '第二遍不该再造一个新对象')
-  assert.deepEqual(
-    { provider: afterOurs.provider, model: afterOurs.model, reasoningEffort: afterOurs.reasoningEffort },
-    { provider: ROUTE.provider, model: ROUTE.model, reasoningEffort: ROUTE.reasoningEffort },
-  )
-  assert.equal(engine.ledger.length, 0, '两个插件同开时，账只记一次（这次由旧插件记）')
-  assert.equal(
-    log.lines.filter((l) => l.includes('改写') && !l.includes('跳过')).length,
-    0,
-    '我们这一侧不该出现第二次实际改写（只允许出现「跳过重复改写」那一行）',
-  )
-})
-
-test('判型：开关关着时一次都不判，也不写判定', async () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS }, log: makeLog() })
-  await engine.classifyTurn({ agent: { session: { id: 's1', header: {} } }, messages: [] })
-  assert.equal(engine.decisions.size, 0)
-})
-
-test('判型：mode 为 off 时同样不写判定（即使总开关是开的）', async () => {
-  const engine = createSubagentRouting({
-    routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true, mode: 'off' },
-    log: makeLog(),
+  const { agent, selects } = makeAgent({
+    current: { provider: ROUTE.provider, model: ROUTE.model, reasoningEffort: ROUTE.reasoningEffort },
   })
-  await engine.classifyTurn({ agent: { session: { id: 's1', header: {} } }, messages: [] })
-  assert.equal(engine.decisions.size, 0)
+
+  assert.equal(engine.adoptCreatedAgent(agent).outcome, 'already')
+  assert.equal(selects.length, 0)
+  assert.equal(engine.outcomeForChild('child-1').outcome, 'already')
 })
 
-test('注册路径：开关关着时两个钩子都放行，pre-step 返回原 decision', async () => {
-  const handlers = new Map()
-  const ctx = { on: (name, fn) => handlers.set(name, fn) }
-  const routing = { ...SUBAGENT_ROUTING_DEFAULTS }
-  applySubagentRouting(ctx, { routing, log: makeLog() })
+test('版本里没有 agent.model.select：如实记 unavailable，不假装改过', () => {
+  const engine = engineOn()
+  engine.setDecision('s1', ROUTE)
+  const { agent } = makeAgent({ hasModel: false })
 
-  assert.ok(handlers.has('agent/pre-step'))
-  assert.ok(handlers.has('agent/request'))
-
-  const decision = { kind: 'enter', messages: [] }
-  const pre = await handlers.get('agent/pre-step')({ agent: { session: { id: 's1', header: {} } } }, async () => decision)
-  assert.equal(pre, decision)
-
-  const config = callerConfig()
-  const req = await handlers.get('agent/request')({ agent: childOf('s1') }, async () => config)
-  assert.equal(req, config)
+  assert.equal(engine.adoptCreatedAgent(agent).outcome, 'unavailable')
+  assert.equal(engine.outcomeForChild('child-1').outcome, 'unavailable')
+  assert.equal(engine.routeForChild('child-1'), undefined, '没生效就不许在面板上显示模型')
 })
 
-test('注册路径：开关打开时，改写发生在真实注册的钩子里', async () => {
+test('切换抛错：记为 failed，面板照样不显示模型', () => {
+  const log = makeLog()
+  const engine = engineOn(log)
+  engine.setDecision('s1', ROUTE)
+  const { agent } = makeAgent({ selectThrows: 'route rejected' })
+
+  const result = engine.adoptCreatedAgent(agent)
+  assert.equal(result.outcome, 'failed')
+  assert.match(result.reason, /route rejected/)
+  assert.equal(engine.outcomeForChild('child-1').outcome, 'failed')
+  assert.equal(engine.routeForChild('child-1'), undefined)
+  assert.ok(log.lines.some((l) => l.includes('选模型失败')))
+})
+
+test('面板详情：只回报真的生效过的子会话', () => {
+  const engine = engineOn()
+  engine.setDecision('s1', ROUTE)
+  const { agent } = makeAgent({ childId: 'child-9' })
+  engine.adoptCreatedAgent(agent)
+
+  assert.deepEqual(engine.routeForChild('child-9'), {
+    role: 'junior', provider: ROUTE.provider, model: ROUTE.model,
+  })
+  assert.equal(engine.routeForChild('child-never'), undefined)
+})
+
+// ---------------- 注册路径（防回归的重点） ----------------
+
+/** 记下 apply 里注册了哪些事件。 */
+function makeCtx() {
   const handlers = new Map()
-  const ctx = { on: (name, fn) => handlers.set(name, fn) }
+  return {
+    handlers,
+    ctx: {
+      on: (name, fn) => handlers.set(name, fn),
+      inject: () => {},
+    },
+  }
+}
+
+test('注册的是 agent/pre-step + agent/created，**不是** agent/request', () => {
+  const { ctx, handlers } = makeCtx()
+  applySubagentRouting(ctx, { routing: { ...SUBAGENT_ROUTING_DEFAULTS }, log: makeLog() })
+
+  assert.ok(handlers.has('agent/pre-step'), '判型要挂在 pre-step')
+  assert.ok(handlers.has('agent/created'), '改写要挂在 created')
+  // 0.3.0 起 agent/request 改不了模型；挂了就是静默无效，所以不许再挂。
+  assert.equal(handlers.has('agent/request'), false, 'agent/request 已在 0.3.0 失能，不许再注册')
+})
+
+test('注册路径：created 回调真的会调 model.select', () => {
+  const { ctx, handlers } = makeCtx()
   const routing = { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }
   const engine = applySubagentRouting(ctx, { routing, log: makeLog() })
   engine.setDecision('s1', ROUTE)
 
-  const out = await handlers.get('agent/request')({ agent: childOf('s1') }, async () => callerConfig())
-  assert.equal(out.provider, ROUTE.provider)
-  assert.equal(out.model, ROUTE.model)
+  const { agent, selects } = makeAgent()
+  handlers.get('agent/created')({ agent })
+
+  assert.deepEqual(selects, [{ provider: ROUTE.provider, model: ROUTE.model, reasoningEffort: ROUTE.reasoningEffort }])
+})
+
+test('注册路径：created 回调里抛错也不能把创建流程带崩', () => {
+  const { ctx, handlers } = makeCtx()
+  const routing = { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }
+  const engine = applySubagentRouting(ctx, { routing, log: makeLog() })
+  engine.setDecision('s1', ROUTE)
+  const broken = { session: { id: 'child-x', header: { origin: 'subagent', parentSession: 's1', delegationDepth: 1 } }, get model() { throw new Error('boom') } }
+
+  assert.doesNotThrow(() => handlers.get('agent/created')({ agent: broken }))
+})
+
+test('注册路径：开关关着时 pre-step 原样放行', async () => {
+  const { ctx, handlers } = makeCtx()
+  const routing = { ...SUBAGENT_ROUTING_DEFAULTS }
+  applySubagentRouting(ctx, { routing, log: makeLog() })
+
+  const decision = { kind: 'enter', messages: [] }
+  const out = await handlers.get('agent/pre-step')({ agent: makeAgent().agent }, async () => decision)
+  assert.equal(out, decision)
 })
 
 // ---------------- 两段系统提示（902 角色 / 903 判定） ----------------
 
-/** AssembleContext 的最小形状：真正实现里就是 `{ session?, scope?, signal? }`。 */
-const assembleContext = (parentSession = 's1', childId = 'child-1') => ({
-  session: childOf(parentSession, childId).session,
+const assembleContext = (parentSession = 's1', childId = 'child-1', origin = 'subagent') => ({
+  session: { id: childId, header: { origin, parentSession, delegationDepth: origin === 'subagent' ? 1 : 0 } },
 })
 
-test('角色段：开关关着 → 空串（按空文本准入规则不渲染）', () => {
+test('角色段：开关关着 → 空串', () => {
   const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS }, log: makeLog() })
   engine.setDecision('s1', ROUTE)
   assert.equal(roleTextFor(engine, assembleContext()), '')
 })
 
-test('角色段：不是子代理会话 → 空串', () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
+test('角色段：不是子代理 → 空串', () => {
+  const engine = engineOn()
   engine.setDecision('s1', ROUTE)
-  assert.equal(roleTextFor(engine, { session: { id: 's1', header: { origin: 'user' } } }), '')
-})
-
-test('角色段：是子代理但本轮没有判定 → 空串', () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
-  assert.equal(roleTextFor(engine, assembleContext()), '')
+  assert.equal(roleTextFor(engine, assembleContext('s1', 's1', 'user')), '')
 })
 
 test('角色段：子代理 + 判定 → 出现角色名与该角色职责', () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
+  const engine = engineOn()
   engine.setDecision('s1', ROUTE)
   const text = roleTextFor(engine, assembleContext())
   assert.match(text, /「junior」/)
-  assert.ok(text.includes(ROLE_DUTY.junior), '职责原文要带上')
+  assert.ok(text.includes(ROLE_DUTY.junior))
 })
 
-test('判定段：出现任务类别与所跑的 provider/model', () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
-  engine.setDecision('s1', { ...ROUTE, taskClass: 'mechanical' })
+test('判定段：模型还没换成时，只说任务类别，**不说模型**', () => {
+  const engine = engineOn()
+  engine.setDecision('s1', ROUTE)
+  // 注意：这里没有 adoptCreatedAgent，等于"还没换上"
+  const text = verdictTextFor(engine, assembleContext())
+  assert.match(text, /本轮任务类别：mechanical/)
+  assert.doesNotMatch(text, /跑在/)
+})
+
+test('判定段：真的换成功之后才写模型名', () => {
+  const engine = engineOn()
+  engine.setDecision('s1', ROUTE)
+  engine.adoptCreatedAgent(makeAgent().agent)
+
   const text = verdictTextFor(engine, assembleContext())
   assert.match(text, /本轮任务类别：mechanical/)
   assert.match(text, /opencode-go\/deepseek-v4\.1-flash/)
 })
 
-test('两段都是幂等的：连着取两次文本一字不差（不消耗任何状态）', () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
-  engine.setDecision('s1', { ...ROUTE, taskClass: 'mechanical' })
+test('判定段：切换失败时只报类别，不报那个没生效的模型', () => {
+  const engine = engineOn()
+  engine.setDecision('s1', ROUTE)
+  engine.adoptCreatedAgent(makeAgent({ selectThrows: 'nope' }).agent)
+
+  const text = verdictTextFor(engine, assembleContext())
+  assert.match(text, /本轮任务类别：mechanical/)
+  assert.doesNotMatch(text, /跑在/)
+})
+
+test('两段都是幂等的：连着取两次一字不差', () => {
+  const engine = engineOn()
+  engine.setDecision('s1', ROUTE)
+  engine.adoptCreatedAgent(makeAgent().agent)
   const ctxObj = assembleContext()
   assert.equal(roleTextFor(engine, ctxObj), roleTextFor(engine, ctxObj))
   assert.equal(verdictTextFor(engine, ctxObj), verdictTextFor(engine, ctxObj))
 })
 
-test('挂载：两段以 902 / 903 注册，且回调在真实参数形状下产出中文文案', () => {
+test('挂载：两段以 902 / 903 注册', () => {
   const sections = []
   const ctx = {
     on: () => {},
@@ -235,36 +312,33 @@ test('挂载：两段以 902 / 903 注册，且回调在真实参数形状下产
       fn({ systemPrompt: { section: (s) => sections.push(s) } })
     },
   }
-  const engine = createSubagentRouting({
-    routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true },
-    log: makeLog(),
-  })
-  // 预置一条判定：模拟"父轮已经判完、子代理现在要组装它的第一次提示"
-  engine.setDecision('s1', { ...ROUTE, taskClass: 'mechanical' })
+  const engine = engineOn()
+  engine.setDecision('s1', ROUTE)
   registerPromptSections(ctx, engine, { log: makeLog() })
 
-  assert.equal(sections.length, 2)
   assert.deepEqual(sections.map((s) => s.name), [
     'dsh-everywhere:subagent-role',
     'dsh-everywhere:subagent-verdict',
   ])
   assert.deepEqual(sections.map((s) => s.order), [902, 903])
-  // 回调的入参就是 AssembleContext；不是子代理时不出文本
-  assert.equal(typeof sections[0].text({}), 'string')
   assert.equal(sections[0].text({}), '')
-  // 子代理的第一次组装：能从 session 认出来，并读到父轮写下的判定
   const childContext = assembleContext()
   assert.match(sections[0].text(childContext), /「junior」/)
-  assert.match(sections[1].text(childContext), /本轮任务类别：mechanical/)
 })
 
-test('面板详情：改写过的子会话能用 child id 查回它的角色与模型', async () => {
-  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
-  engine.setDecision('s1', ROUTE)
-  await engine.enforceRequest({ agent: childOf('s1', 'child-9') }, callerConfig())
+// ---------------- 判型本身 ----------------
 
-  const found = engine.routeForChild('child-9')
-  assert.deepEqual(found, { role: 'junior', provider: ROUTE.provider, model: ROUTE.model })
-  // 没派发过的会话：查不到就返回 undefined，页面那边据此什么都不显示（不编"未知模型"）
-  assert.equal(engine.routeForChild('child-never'), undefined)
+test('判型：开关关着时一次都不判', async () => {
+  const engine = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS }, log: makeLog() })
+  await engine.classifyTurn({ agent: { session: { id: 's1', header: {} } }, messages: [] })
+  assert.equal(engine.decisions.size, 0)
+})
+
+test('判型：mode 为 off 时同样不写判定', async () => {
+  const engine = createSubagentRouting({
+    routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true, mode: 'off' },
+    log: makeLog(),
+  })
+  await engine.classifyTurn({ agent: { session: { id: 's1', header: {} } }, messages: [] })
+  assert.equal(engine.decisions.size, 0)
 })

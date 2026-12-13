@@ -7391,6 +7391,30 @@ window.__ModuleLoader__.load({
     var uiWorkspaceFace = null;   // 官方会话/工作区界面服务 ctx.uiWorkspace
     var rootCtx = null;           // apply(ctx) 那一个根 ctx，给 AI 配置入口取 sessions/conversation
     var panelBeforeRemote = null; // 进远程窗口之前选中的面板；null = 会话视图（官方默认）
+    var panelInfoSnapshot;        // 新版 DSH 里「当前面板」的最新快照；undefined = 还不知道
+
+    /**
+     * 当前选中的全局面板 id；两代接口都拿不到时返回 undefined（= 不知道，不做任何拦截）。
+     *
+     * **两代取法**（2026-12-13，DSH 0.3.0-rc.1 实测）：
+     *   · 旧版：面板信息挂在官方布局服务上（`ctx.layout.panelInfo`，一个能订阅的小对象）；
+     *   · 新版：布局服务上没有这一项了，改成**槽位组件的标准 prop** `usePanelInfo`
+     *     （`settings.section`、侧栏那几枚里都有）。由下面的 `PanelInfoBridge` 抄过来。
+     *
+     * 为什么留一个模块级变量而不是 React 状态：判断发生在 document 的捕获阶段、
+     * React 之外，那里读不到 hook 的返回值。
+     */
+    function currentPanelId() {
+      if (layoutFace && layoutFace.panelInfo && typeof layoutFace.panelInfo.getSnapshot === 'function') {
+        try {
+          var info = layoutFace.panelInfo.getSnapshot();
+          return info ? info.activePanelId : undefined;
+        } catch (err) {
+          return undefined;
+        }
+      }
+      return panelInfoSnapshot;
+    }
 
     /** 当前主会话的 id；服务还没就绪时返回空串。 */
     function currentSessionId() {
@@ -7465,10 +7489,8 @@ window.__ModuleLoader__.load({
 
     /** 记住「上一个不是远程窗口的面板」——退出时回到它。 */
     function rememberPanel() {
-      if (!layoutFace) return;
-      var info = layoutFace.panelInfo.getSnapshot();
-      var id = info && info.activePanelId;
-      if (id !== PANEL_ID) panelBeforeRemote = id;
+      var id = currentPanelId();
+      if (id !== undefined && id !== PANEL_ID) panelBeforeRemote = id;
     }
 
     /**
@@ -7516,12 +7538,31 @@ window.__ModuleLoader__.load({
       var target = e.target;
       var row = target && typeof target.closest === 'function' ? target.closest('button') : null;
       if (!row || !row.querySelector('[' + ICON_MARK + ']')) return;   // 不是我们那一条
-      var info = layoutFace.panelInfo.getSnapshot();
-      if (!info || info.activePanelId !== PANEL_ID) return;            // 还没进去：让官方照常办
+      if (currentPanelId() !== PANEL_ID) return;                       // 还没进去：让官方照常办
       e.stopPropagation();                                             // 拦掉官方「又选中自己」那一下
       // 在某一台的界面里：这一下是**退回名单**（还在这一屏里）；已经在名单上才是退出。
       if (remoteTarget) { leaveRemoteScreen(); return; }
       leaveRemotePanel();
+    }
+
+    /**
+     * 新版 DSH 的「面板信息」桥：把槽位标准 prop `usePanelInfo` 的最新快照抄到模块级
+     * 变量里，供上面那个 document 级点击判断同步读取。
+     *
+     * **挂在哪**：挂在侧栏那枚图标里（见 `MiniRemoteIcon`）。它在面板被选中时**仍然挂着**
+     * ——正是"再点一下"发生的那一刻；换到别处（比如面板自己）就会在切走时留下过期快照，
+     * 下一次点击会把"进去"误判成"出去"。
+     *
+     * **只在 prop 在的时候调用**（新版壳才递）：旧版没有这个 prop，也就没有这个组件，
+     * 那条路由 `ctx.layout.panelInfo` 走（见 `apply` 里那一段）。
+     */
+    function PanelInfoBridge(props) {
+      var info = props.usePanelInfo(function (snapshot) { return snapshot; });
+      useEffect(function () {
+        panelInfoSnapshot = info && info.activePanelId !== undefined ? info.activePanelId : undefined;
+        rememberPanel();
+      }, [info && info.activePanelId]);
+      return null;
     }
 
     /**
@@ -7531,7 +7572,7 @@ window.__ModuleLoader__.load({
      */
     function MiniRemoteIcon(props) {
       var size = typeof props.size === 'number' ? props.size : 16;
-      return h('svg', {
+      var icon = h('svg', {
         width: size,
         height: size,
         viewBox: '0 0 16 16',
@@ -7546,6 +7587,11 @@ window.__ModuleLoader__.load({
         h('rect', { x: 1.75, y: 2.75, width: 12.5, height: 8.5, rx: 2, stroke: 'currentColor', strokeWidth: 1.5 }),
         h('path', { d: 'M6.25 13.25h3.5', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
       );
+      // 新版壳会往每个槽位组件递标准 prop `usePanelInfo`；旧版没有。有就顺带挂上
+      // 那截桥（它只同步一个变量、不画东西），没有就原样返回图标本身。
+      return typeof props.usePanelInfo === 'function'
+        ? h(React.Fragment, null, icon, h(PanelInfoBridge, props))
+        : icon;
     }
 
     function apply(ctx) {
@@ -7561,13 +7607,20 @@ window.__ModuleLoader__.load({
         });
         ctx.inject(['layout'], function (scope) {
           var layout = scope.layout;
-          if (!layout || !layout.panelInfo) return;
+          if (!layout || typeof layout.selectPanel !== 'function') return;
           layoutFace = layout;
-          scope.effect(function () {
-            rememberPanel();
-            return layout.panelInfo.subscribe(rememberPanel);
-          }, L('dsh-everywhere: 记住进入远程窗口之前的面板'));
+          // 旧版：面板信息就在布局服务上，订阅它就能记「进来之前那一屏」。
+          // 新版没有这一项了（见 PanelInfoBridge）：那边靠标准 prop 抄过来，
+          // 所以这里没有可订阅的东西，跳过就好——不要因此把整个退出功能一起丢掉。
+          if (layout.panelInfo && typeof layout.panelInfo.subscribe === 'function') {
+            scope.effect(function () {
+              rememberPanel();
+              return layout.panelInfo.subscribe(rememberPanel);
+            }, L('dsh-everywhere: 记住进入远程窗口之前的面板'));
+          }
           // 退出那一下：整条行的点击（文字、空白、键盘回车都算），只在已是当前面板时动手。
+          // 这一条两版都要挂：新版的面板信息是异步抄过来的（PanelInfoBridge 的 effect），
+          // 拿不到时 currentPanelId() 返回 undefined，判断直接放过，什么也不会做坏。
           scope.effect(function () {
             document.addEventListener('click', onDocumentClick, true);
             return function () { document.removeEventListener('click', onDocumentClick, true); };

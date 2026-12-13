@@ -19,7 +19,7 @@ test('预设守卫：只移除当前存在的本地工具；b_* 和 A 非物理�
   const ctx = {
     effect: (fn) => fn(),
     tools: {
-      schemas: () => [
+      getAll: () => [
         { name: 'read' }, { name: 'bash' }, { name: 'b_read' },
         { name: 'web_call' }, { name: 'schedule_create' }, { name: 'ask_advisors' },
       ],
@@ -34,4 +34,26 @@ test('预设守卫：只移除当前存在的本地工具；b_* 和 A 非物理�
   assert.equal(calls.guard({ name: 'schedule_create' }), undefined)
   assert.match(calls.guard({ name: 'read' }), /移除了 A 本地文件和命令工具/)
   assert.match(calls.guard({ name: 'bash' }), /移除了 A 本地文件和命令工具/)
+})
+
+test('工具表还没就绪（根注册表未到）时不抛：restrict 跳过，guard 照旧按名单拒', () => {
+  // 新版 DSH（0.3.0-rc.1）：`tools.getAll()` 在作用域没接到根注册表时抛
+  // `ToolRegistryUnavailableError`。那不是失败——名单不需要工具先存在。
+  const calls = {}
+  const ctx = {
+    effect: (fn) => fn(),
+    tools: {
+      getAll: () => {
+        const err = new Error('tool registry is not available')
+        err.name = 'ToolRegistryUnavailableError'
+        throw err
+      },
+      restrict: (filter) => { calls.restrict = filter; return () => {} },
+      guard: (guard) => { calls.guard = guard; return () => {} },
+    },
+  }
+  assert.doesNotThrow(() => apply(ctx))
+  assert.equal(calls.restrict, undefined, '不知道有哪些工具时不给 restrict 名单')
+  assert.match(calls.guard({ name: 'write' }), /移除了 A 本地文件和命令工具/,
+    'guard 不靠工具先存在：执行时照样拒')
 })
