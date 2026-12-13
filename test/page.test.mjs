@@ -3118,6 +3118,17 @@ test('视口变化只在跟随底部时补偿，不再无条件滚到底', () =>
   assert.doesNotMatch(section, /if \(main\) main\.scrollTop = main\.scrollHeight/)
 })
 
+test('底部恰好等于上次对齐位置时，也不能误判成离开底部', () => {
+  const start = renderSrc.indexOf('function captureChatBottom')
+  const end = renderSrc.indexOf('function rememberChatPosition', start)
+  const mainEl = { scrollTop: 1200 }
+  const capture = new Function('mainEl', 'state', 'atBottom', 'pinnedAnswerSpot',
+    `var chatFollowBottom = true; var chatRememberedTop = 1200;
+     ${renderSrc.slice(start, end)} return captureChatBottom;`)(
+      mainEl, { live: '' }, () => true, 1200)
+  assert.equal(capture(), true, 'actual=true 时早退分支不许把人判成不跟随')
+})
+
 test('发送后流式暂时清空：不把上一轮回答当成新回答跳回开头', () => {
   const previous = { role: 'assistant', text: '上一轮回答', timestamp: 1 }
   const latest = { role: 'assistant', text: '这一轮回答', timestamp: 2 }
