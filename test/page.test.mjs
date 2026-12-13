@@ -3018,24 +3018,111 @@ test('发送等待期间用户上翻：异步回显不能用过期发送标记�
   assert.equal(r.mainEl.scrollTop, 200, '发送是之前点的，现在的阅读位置才是作数的')
 })
 
-test('图片加载后：跟随底部才贴底，上翻阅读则保持原位置', () => {
+test('图片加载后：跟随底部才贴底，上翻阅读则保持原位置', async () => {
   const start = renderSrc.indexOf('function followChatImages')
   const end = renderSrc.indexOf('function renderChat', start)
-  const img = { complete: false, addEventListener(name, fn) { if (name === 'load') this.onload = fn } }
+  const helperStart = renderSrc.indexOf('function rememberChatPosition')
+  const helperEnd = renderSrc.indexOf('function releaseChatScrollGuard', helperStart)
+  const img = { complete: false, addEventListener(name, fn) { if (name === 'load') this.onload = fn }, removeEventListener() {} }
   const replyEl = { querySelectorAll: (selector) => selector === 'img' ? [img] : [] }
   const mainEl = { scrollTop: 300, scrollHeight: 2000 }
   const run = new Function('replyEl', 'mainEl',
-    `var chatFollowBottom = true; ${renderSrc.slice(start, end)}
+    `var chatFollowBottom = true; var chatBottomScheduled = false;
+     ${renderSrc.slice(helperStart, helperEnd)}
+     ${renderSrc.slice(start, end)}
      return { followChatImages, setFollow: function(v){ chatFollowBottom = v; } };`)(replyEl, mainEl)
   run.followChatImages()
   mainEl.scrollHeight = 2600
+  img.naturalWidth = 320
   img.onload()
+  await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(mainEl.scrollTop, 2600, '底部跟随者看到图片撑开后仍贴底')
 
   mainEl.scrollTop = 300
   run.setFollow(false)
   img.onload()
+  await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(mainEl.scrollTop, 300, '用户已上翻，再加载图片也不能抢位置')
+})
+
+test('整块替换暂时变矮：不把夹取点当底部，布局恢复后才贴底', async () => {
+  const helperStart = renderSrc.indexOf('function rememberChatPosition')
+  const helperEnd = renderSrc.indexOf('function releaseChatScrollGuard', helperStart)
+  const mainEl = { scrollTop: 13866, scrollHeight: 14455 }
+  const run = new Function('mainEl',
+    `var chatFollowBottom = true; var chatHeightBefore = 17801; var chatBottomScheduled = false;
+     ${renderSrc.slice(helperStart, helperEnd)}
+     return { scrollBottomWithLayout, setFollow: function(v){ chatFollowBottom = v; } };`)(mainEl)
+  run.scrollBottomWithLayout()
+  assert.equal(mainEl.scrollTop, 13866, '当前高度是暂时矮化，不在这一拍把夹取点当底部')
+  mainEl.scrollHeight = 17801
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(mainEl.scrollTop, 17801, '布局恢复后再贴底')
+
+  mainEl.scrollTop = 13866
+  mainEl.scrollHeight = 14455
+  run.scrollBottomWithLayout()
+  run.setFollow(false)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(mainEl.scrollTop, 13866, '用户已经上翻，排队的贴底必须取消')
+})
+
+test('同一张图重画时保留旧宽高，真图加载后恢复自然布局', () => {
+  const start = renderSrc.indexOf('function chatImageKey')
+  const end = renderSrc.indexOf('/** 图片会后撑高', start)
+  const makeImg = (width, height) => ({
+    attrs: { 'data-attach-image': 'sha256:same', src: 'blob:same' },
+    style: {
+      values: {},
+      set width(value) { this.values.width = value },
+      set height(value) { this.values.height = value },
+      removeProperty(name) { delete this.values[name] },
+    },
+    getAttribute(name) { return this.attrs[name] || null },
+    getBoundingClientRect: () => ({ width, height }),
+    complete: false, naturalWidth: 0,
+    addEventListener(name, fn) { if (name === 'load') this.onload = fn },
+    removeEventListener() {},
+  })
+  const oldImg = makeImg(300, 200)
+  const nextImg = makeImg(300, 200)
+  let current = [oldImg]
+  const replyEl = { querySelectorAll: () => current }
+  const run = new Function('replyEl', `${renderSrc.slice(start, end)}
+    return { captureChatImageBoxes, restoreChatImageBoxes };`)(replyEl)
+  const boxes = run.captureChatImageBoxes()
+  current = [nextImg]
+  run.restoreChatImageBoxes(boxes)
+  assert.equal(nextImg.style.values.width, '300px')
+  assert.equal(nextImg.style.values.height, '200px')
+  nextImg.complete = true
+  nextImg.naturalWidth = 320
+  nextImg.onload()
+  assert.equal(nextImg.style.values.width, undefined)
+  assert.equal(nextImg.style.values.height, undefined)
+})
+
+test('轨迹合并重画走模式总分发，不绕过完整模式的穿插', () => {
+  const start = renderSrc.indexOf('function renderSoon')
+  const end = renderSrc.indexOf('function renderChat', start)
+  let dispatched = 0
+  let directChat = 0
+  const renderSoon = new Function('render', 'renderChat', 'requestAnimationFrame',
+    `var renderSoonPending = false; ${renderSrc.slice(start, end)} return renderSoon;`)(
+      () => { dispatched += 1 }, () => { directChat += 1 }, (fn) => fn())
+  renderSoon()
+  assert.equal(dispatched, 1)
+  assert.equal(directChat, 0, '不能把完整模式的帧直接写死成聊天重画')
+})
+
+test('视口变化只在跟随底部时补偿，不再无条件滚到底', () => {
+  const app = readFileSync(new URL('../lib/page-app.js', import.meta.url), 'utf8')
+  const start = app.indexOf('// 可见视口高度写进')
+  const end = app.indexOf('// 键盘弹起时收窄输入条', start)
+  const section = app.slice(start, end)
+  assert.match(section, /chatFollowBottom/)
+  assert.match(section, /scrollBottomWithLayout\(\)/)
+  assert.doesNotMatch(section, /if \(main\) main\.scrollTop = main\.scrollHeight/)
 })
 
 test('发送后流式暂时清空：不把上一轮回答当成新回答跳回开头', () => {
@@ -4800,6 +4887,7 @@ function trajHarness(chat) {
     'state', 'replyEl', 'escapeHtml', 'mdInline', 'mdToHtml', 'renderChat', 'renderMinimal', 'modeHint', '$',
     'buildChat', 'mainEl', 'atBottom', 'scrollChat', 'restoreScrollTop',
     'captureChatBottom', 'chatScrollGuard', 'followChatImages', 'releaseChatScrollGuard', 'rememberChatPosition',
+    'captureChatImageBoxes', 'restoreChatImageBoxes',
     `${diffSrc}\n${html.slice(a, b)}
      return { render, renderFull, toggleTrajGroup, toggleTrajEntry, state, replyEl, getEl: $ };`,
   )
@@ -4818,6 +4906,8 @@ function trajHarness(chat) {
     false,
     () => {},
     () => {},
+    () => {},
+    () => ({}),
     () => {},
   )
 }
