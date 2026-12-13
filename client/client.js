@@ -870,6 +870,73 @@ window.__ModuleLoader__.load({
       var externalGroupState = useState(false);
       var externalGroupOpen = externalGroupState[0];
       var setExternalGroupOpen = externalGroupState[1];
+      // 子代理模型路由（2026-12-13 自 dsh-subagent-custom 并入）。
+      // 默认收起：这一页的大类都是收起状态，它不该是例外。
+      var subagentRoutingGroupState = useState(false);
+      var subagentRoutingGroupOpen = subagentRoutingGroupState[0];
+      var setSubagentRoutingGroupOpen = subagentRoutingGroupState[1];
+      // 这一组自己的数据：读 / 改 / 存。块函数 subagentRoutingBlock 只画不存。
+      var subagentRoutingDataState = useState({ form: null, error: null, note: null, busy: false });
+      var subagentRouting = subagentRoutingDataState[0];
+      var setSubagentRouting = subagentRoutingDataState[1];
+
+      useEffect(function () {
+        var alive = true;
+        fetch(SUBAGENT_ROUTING_PATH)
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            if (!alive) return;
+            if (!body || body.ok === false || !body.subagentRouting) {
+              setSubagentRouting(function (prev) {
+                return Object.assign({}, prev, { error: (body && body.error) || L('读不到这组设置') });
+              });
+              return;
+            }
+            setSubagentRouting(function (prev) {
+              return Object.assign({}, prev, { form: body.subagentRouting, error: null });
+            });
+          })
+          .catch(function (err) {
+            if (!alive) return;
+            setSubagentRouting(function (prev) {
+              return Object.assign({}, prev, { error: String((err && err.message) || err) });
+            });
+          });
+        return function () { alive = false; };
+      }, []);
+
+      var patchSubagentRouting = function (patch) {
+        setSubagentRouting(function (prev) {
+          return Object.assign({}, prev, { form: Object.assign({}, prev.form, patch), note: null });
+        });
+      };
+
+      var saveSubagentRouting = function () {
+        var draft = subagentRouting.form;
+        setSubagentRouting(function (prev) {
+          return Object.assign({}, prev, { busy: true, error: null, note: null });
+        });
+        fetch(SUBAGENT_ROUTING_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(draft),
+        })
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            setSubagentRouting(function (prev) {
+              var next = Object.assign({}, prev, { busy: false });
+              if (body && body.subagentRouting) next.form = body.subagentRouting;
+              if (!body || body.ok === false) next.error = (body && body.error) || L('保存失败');
+              else next.note = L('已保存。要让这组设置生效，需要重载插件。');
+              return next;
+            });
+          })
+          .catch(function (err) {
+            setSubagentRouting(function (prev) {
+              return Object.assign({}, prev, { busy: false, error: String((err && err.message) || err) });
+            });
+          });
+      };
       var externalSubState = useState({
         tailscale: false, tunnel: false, bRelay: false,
         manualUrl: false, selfRelay: false, multiRelay: false, serve: false,
@@ -3036,6 +3103,11 @@ window.__ModuleLoader__.load({
           toggleExternal: function () { setExternalGroupOpen(function (v) { return !v; }); },
           externalSubs: externalSubs,
           toggleExternalSub: toggleExternalSub,
+          subagentRoutingOpen: subagentRoutingGroupOpen,
+          toggleSubagentRouting: function () { setSubagentRoutingGroupOpen(function (v) { return !v; }); },
+          subagentRouting: subagentRouting,
+          patchSubagentRouting: patchSubagentRouting,
+          saveSubagentRouting: saveSubagentRouting,
           computersOpen: computersGroupOpen,
           toggleComputers: function () { setComputersGroupOpen(function (v) { return !v; }); },
           agentOpen: agentGroupOpen,
@@ -3266,6 +3338,10 @@ window.__ModuleLoader__.load({
         // 移魂排在诊断之前：它是给人用的功能，不是排障。默认收起，和别的组一致。
         // ⚠️ children 必须是**数组**：settingsGroup 开头有一句 `if (!children.length) return null`，
         // 传单个元素的话 .length 是 undefined，整组会被静默丢掉（2026-11-17 真机上就是这么丢的）。
+        // 子代理模型路由：并进这一页当分组，不另开标签页（2026-12-13 用户口径）。
+        settingsGroup('subagentRouting', ct('groupSubagentRouting', L('子代理模型路由')), groups.subagentRoutingOpen, groups.toggleSubagentRouting,
+          [subagentRoutingBlock(groups)],
+          ct('groupSubagentRoutingSub', L('让每个子代理按任务性质跑在不同模型上：先判型，再把子代理自己的请求改写过去。'))),
         settingsGroup('soul', L('移魂大法'), groups.soulOpen, groups.toggleSoul,
           [soulBlock(groups.soul, groups.setSoul)],
           ct('groupSoulSub', L('把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。'))),
@@ -6553,77 +6629,33 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 「子代理模型路由」设置段（自 dsh-subagent-custom 并入）。
+     * 「子代理模型路由」分组的内容（自 dsh-subagent-custom 并入）。
+     *
+     * 写法照这一页的惯例：是个**块函数**而不是独立组件——它由 `MiniRemoteSettingsTab`
+     * 在拼分组时直接调用（`[subagentRoutingBlock()]`），和 devicesBlock / soulBlock 同一套。
+     * 组的外壳（标题、摘要、展开收起）由 `settingsGroup` 给，这里只管内容。
      *
      * 只做一件事：把这组设置读出来、改、存回去。判定与改写全在宿主侧，
      * 这里不参与任何请求改写——设置页崩了不该影响子代理怎么跑。
      *
-     * 三句说明都写在卡片上，而且都不是客套话：
+     * 三句说明都写在组里，而且都不是客套话：
      *   · 改了要重载插件——老许拨了开关没反应，会以为功能坏了；
      *   · 填错不会崩，但也不会生效——不说明白，他会以为填了就一定生效；
-     *   · 角色模型用出厂预设——卡片上有 provider/model 字段，不写这句他会以为能改角色映射。
+     *   · 角色模型用出厂预设——这里有 provider/model 字段，不写这句他会以为能改角色映射。
      */
-    function SubagentRoutingSettingsTab() {
-      var [form, setForm] = useState(null);
-      var [error, setError] = useState(null);
-      var [note, setNote] = useState(null);
-      var [busy, setBusy] = useState(false);
-
-      useEffect(function () {
-        var alive = true;
-        fetch(SUBAGENT_ROUTING_PATH)
-          .then(function (res) { return res.json(); })
-          .then(function (body) {
-            if (!alive) return;
-            if (!body || body.ok === false || !body.subagentRouting) {
-              setError((body && body.error) || L('读不到这组设置'));
-              return;
-            }
-            setForm(body.subagentRouting);
-          })
-          .catch(function (err) { if (alive) setError(String((err && err.message) || err)); });
-        return function () { alive = false; };
-      }, []);
-
-      var patchForm = function (patch) {
-        setForm(function (prev) { return Object.assign({}, prev, patch); });
-        setNote(null);
-      };
-
-      var save = function () {
-        setBusy(true);
-        setError(null);
-        setNote(null);
-        fetch(SUBAGENT_ROUTING_PATH, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(form),
-        })
-          .then(function (res) { return res.json(); })
-          .then(function (body) {
-            setBusy(false);
-            if (body && body.subagentRouting) setForm(body.subagentRouting);
-            if (!body || body.ok === false) {
-              setError((body && body.error) || L('保存失败'));
-              return;
-            }
-            setNote(L('已保存。要让这组设置生效，需要重载插件。'));
-          })
-          .catch(function (err) {
-            setBusy(false);
-            setError(String((err && err.message) || err));
-          });
-      };
-
-      var head = h('div', { style: styles.block },
-        h('div', { style: styles.title }, L('子代理模型路由')),
-        h('div', { style: styles.muted },
-          L('让每个子代理按任务性质跑在不同的模型上：先判型，再把子代理自己的请求改写过去。'),
-        ),
-      );
+    function subagentRoutingBlock(groups) {
+      // 状态在外层（见 subagentRoutingGroupState 那几行），这里只负责画——
+      // 和 devicesBlock / soulBlock 一样：块函数不持有状态，才好被这一页反复重建。
+      var sr = groups.subagentRouting || {};
+      var form = sr.form;
+      var error = sr.error;
+      var note = sr.note;
+      var busy = sr.busy;
+      var patchForm = groups.patchSubagentRouting;
+      var save = groups.saveSubagentRouting;
 
       if (form === null) {
-        return h('div', { style: styles.card }, head,
+        return h('div', { style: styles.block },
           error ? h('div', { style: styles.error }, error) : h('div', { style: styles.loading }, L('读取中…')),
         );
       }
@@ -6654,9 +6686,7 @@ window.__ModuleLoader__.load({
         );
       };
 
-      return h('div', { style: styles.card },
-        head,
-
+      return h('div', { style: styles.block },
         h('label', { style: styles.toggleRow },
           h('input', {
             type: 'checkbox',
@@ -7585,19 +7615,6 @@ window.__ModuleLoader__.load({
         );
       });
 
-      // 子代理模型路由（自 dsh-subagent-custom 并入）也走同一个设置页槽位，
-      // 排在「遥控设置」之后（order 3）。同样等声明出现再注册。
-      ctx.slots.inject('settings.section', function () {
-        return ctx.slots.register(
-          {
-            name: 'settings.section',
-            id: 'subagent-routing',
-            order: 3,
-            label: () => ct('subagentRoutingTitle', L('子代理模型路由')),
-          },
-          SubagentRoutingSettingsTab,
-        );
-      });
     }
 
     exports.name = 'dsh-everywhere';

@@ -2761,6 +2761,7 @@ function sendChatRunner({ manual = false } = {}) {
     latest: previous, live: '', running: false, uploads: [], queued: [], boundSessionId: 's1',
   }
   let geometry = { height: 3600, saidTops: [200], liveTop: 3400 }
+  const listeners = {}
   const mainEl = {
     classList: { remove() {} }, clientHeight: 600, scrollHeight: 3600, _scrollTop: 0,
     get scrollTop() { return this._scrollTop },
@@ -2769,6 +2770,8 @@ function sendChatRunner({ manual = false } = {}) {
       this._scrollTop = Math.max(0, Math.min(top, max))
     },
     getBoundingClientRect: () => ({ top: 0 }),
+    // 手势靠这两根线：和真页面一样，滚动那条由 onMainScroll 负责。
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn) },
   }
   const node = (top) => ({ getBoundingClientRect: () => ({ top: top - mainEl.scrollTop }) })
   function syncLayout() {
@@ -2811,12 +2814,25 @@ function sendChatRunner({ manual = false } = {}) {
   const build = new Function(...Object.keys(sandbox),
     renderChatCode().replace('return renderChat;', '')
     + `\n${html.slice(s2, e2)}\nfunction render() { renderChat(); }`
-    + '\nreturn { send, render: renderChat, onMainScroll };')
+    + '\nreturn { send, render: renderChat, onMainScroll, bind: chatBindListeners };')
   const runner = build(...Object.values(sandbox))
+  runner.bind()
+  // 真页面里滚动那根线是 page-app 挂给 onMainScroll 的；这里照抄这根线。
+  mainEl.addEventListener('scroll', () => runner.onMainScroll())
   syncLayout()
   runner.render()
   mainEl.scrollTop = mainEl.scrollHeight
-  return { ...runner, state, mainEl, inputEl, releaseSend: (value = { ok: true }) => releaseSend(value) }
+  return {
+    ...runner, state, mainEl, inputEl,
+    /** 用户手势滚到某个位置：按下 → 位置动 → 松手（真机顺序）。 */
+    userScrollTo(top) {
+      (listeners.touchstart || []).slice().forEach((fn) => fn({ type: 'touchstart' }))
+      mainEl.scrollTop = top
+      ;(listeners.scroll || []).slice().forEach((fn) => fn({ type: 'scroll' }))
+      ;(listeners.touchend || []).slice().forEach((fn) => fn({ type: 'touchend' }))
+    },
+    releaseSend: (value = { ok: true }) => releaseSend(value),
+  }
 }
 
 test('上一轮还在流式时发送，新指令也要露出来', async () => {
@@ -2843,9 +2859,11 @@ test('发送时展开执行区后，异步画出的新指令仍贴底；随后�
 
   r.state.live = '新一轮正在生成'
   r.render()
-  assert.equal(r.mainEl.scrollTop, 3388, '随后的新回答仍停在正文第一行')
+  // 这副假版面里，新回答一出现就比一屏高（第一行在 3400、底在 3880）：
+  // 按新口径就是「钉在第一行上方 12px」——3400 - 12。
+  assert.equal(r.mainEl.scrollTop, 3388, '新回答满一屏：停在正文第一行上方 12px')
 
-  r.mainEl.scrollTop = 200
+  r.userScrollTo(200)
   r.state.live += '，继续生成'
   r.render()
   assert.equal(r.mainEl.scrollTop, 200, '用户随后手动上翻时不被拽回去')
@@ -2855,8 +2873,7 @@ test('发送等待期间用户上翻：异步回显不能用过期发送标记�
   const r = sendChatRunner({ manual: true })
   await new Promise((resolve) => setTimeout(resolve, 0))
   r.send()
-  r.mainEl.scrollTop = 200
-  r.onMainScroll()
+  r.userScrollTo(200)
   r.releaseSend()
   await Promise.resolve()
   await Promise.resolve()
@@ -2875,14 +2892,20 @@ test('发送等待期间用户上翻：异步回显不能用过期发送标记�
  *   ② 节点的矩形是**视口坐标**（文档位置 - scrollTop），和真 DOM 一致；
  *   ③ #reply 里有没有 .live 由渲染出来的 HTML 说了算（querySelector 扫 class 字符串）。
  *
- * 三种动因各有各的入口，不许混：
+ * 四种动因各有各的入口，不许混：
  *   · render()          整块重画（快照来了 / 换会话 / 落定）
  *   · grow()            内容尺寸变了（流式长高、图片晚到、键盘改高度）
- *   · userScrollTo()    用户手动滚（位置先动，再跑页面上那根 scroll 线）
+ *   · userScrollTo()    **用户手势**：按下 → 位置跟着手指动 → 松手（真机的顺序）
+ *   · scrollOnly()      位置变了但没人动手指（惯性滑行、浏览器夹取）
+ *
+ * 时钟是假的（`advance(ms)` 推它）：惯性窗口（420ms）那几条规定要能定住才验得准。
  */
 function scrollRunner({ clientHeight = 700, height = 3000, liveTop = 3000 } = {}) {
   const world = { height, liveTop }
   const writes = []          // [from, to]：真机上 __scrollLog 里那本账
+  const listeners = {}
+  const frames = []          // 排队的 rAF：测试自己决定什么时候"到下一帧"
+  let clock = 0
   const mainEl = {
     classList: { remove() {} },
     clientHeight,
@@ -2896,6 +2919,8 @@ function scrollRunner({ clientHeight = 700, height = 3000, liveTop = 3000 } = {}
       this._top = next
     },
     getBoundingClientRect: () => ({ top: 0 }),
+    // 真的挂监听：手势（touch/pointer）和尺寸观察都靠它。
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn) },
   }
   const state = { mode: 'chat', history: [], live: '', latest: null, boundSessionId: 's1', queued: [] }
   // 文档坐标 → 视口坐标：和真 DOM 一样，容器一滚，矩形就跟着走。
@@ -2921,26 +2946,62 @@ function scrollRunner({ clientHeight = 700, height = 3000, liveTop = 3000 } = {}
     },
   }
   // eslint-disable-next-line no-new-func
-  const build = new Function('state', 'replyEl', 'mainEl', 'timeLabel', 'requestAnimationFrame',
+  const build = new Function('state', 'replyEl', 'mainEl', 'timeLabel', 'requestAnimationFrame', 'performance',
     renderChatCode().replace('return renderChat;', '')
     + '\nfunction render() { renderChat(); }'
-    + `\nreturn { renderChat, onMainScroll, contentChanged: chatAfterContentChange,
-         sticky: function () { return chatSticky; }, left: function () { return chatLeft; } };`)
+    + `\nreturn { renderChat, onMainScroll, contentChanged: chatAfterContentChange, bind: chatBindListeners,
+         sticky: function () { return chatSticky; }, left: function () { return chatLeft; },
+         anchor: function () { return chatAnchor; } };`)
   // 重画期间会把「自己写出来的滚动事件」挡掉（chatScrollGuard），下一帧才放开。
   // 这里把那一帧做成同步的：测试要在重画之后紧接着模拟一次用户手势。
-  const api = build(state, replyEl, mainEl, () => '12:00', (fn) => fn())
+  const api = build(state, replyEl, mainEl, () => '12:00', (fn) => frames.push(fn),
+    { now: () => clock })
+  api.bind()
+  // 真页面里滚动这根线是 page-app 挂给 onMainScroll 的；替身照抄同一根。
+  mainEl.addEventListener('scroll', () => api.onMainScroll())
+  const fire = (type) => (listeners[type] || []).slice().forEach((fn) => fn({ type }))
+  const put = (top) => { mainEl._top = Math.max(0, Math.min(top, mainEl.scrollHeight - clientHeight)) }
+  /** 到下一帧：把排队里的 rAF 跑掉（重画的滚动闸门、程序写入锁都在这时候解开）。 */
+  const flush = () => { while (frames.length) frames.shift()(clock) }
   return {
     state, mainEl, replyEl, writes, world,
     top: () => mainEl.scrollTop,
     sticky: () => api.sticky(),
     left: () => api.left(),
+    anchor: () => api.anchor(),
+    /** 回答第一行（锚点那一行）相对视口顶部的偏移：真机上就是量这个数。 */
+    offset: () => world.liveTop - mainEl.scrollTop,
     render: () => api.renderChat(),
     /** 内容尺寸变了（重画之外的那条路：流式长高、图片晚到、键盘改高度）。 */
     grow: (patch) => { if (patch) Object.assign(world, patch); sync(); api.contentChanged() },
-    /** 用户手动滚到某个位置：位置先动（这是手势，不算程序写入），再跑那根 scroll 线。 */
+    /** 内容变矮（执行区收起、旧回答被换掉）：浏览器会把位置夹回新的底，也会补一条 scroll 事件。 */
+    shrink: (patch) => { flush(); if (patch) Object.assign(world, patch); sync(); fire('scroll') },
+    /** 到下一帧（不模拟任何其它动作）。 */
+    flush,
+    /** 现在几点往前推 ms（假时钟）。 */
+    advance: (ms) => { clock += ms },
+    /** 手指按下（真机上 touchstart 在滚动开始时就来了）。 */
+    touchDown: () => { flush(); fire('touchstart') },
+    /** 只发 pointerdown（桌面鼠标，或者不给 touch 事件的 WebView）。 */
+    pointerDown: () => { flush(); fire('pointerdown') },
+    /** 手指抬起：之后的 CHAT_INERTIA_MS 是惯性滑行。 */
+    touchUp: () => { fire('touchend') },
+    /** 原样派发一个事件（要复刻真机那种特殊时序时用，比如 pointercancel）。 */
+    fire: (type) => { fire(type) },
+    /** 没人动手指，位置自己变了（惯性滑行、浏览器夹取）：到下一帧再发这次事件。 */
+    scrollOnly(top) { flush(); put(top); fire('scroll') },
+    /** 我们刚写出去的这一次位置，浏览器紧接着补发的那条 scroll 事件（**同一帧内**）。 */
+    scrollFromWrite(top) { put(top); fire('scroll') },
+    /**
+     * 用户手势滚到某个位置：按下 → 位置跟着手指走（滚动事件）→ 松手。
+     * 先动再放事件，和真机的顺序一致（scroll 事件在手指按着的时候就来了）。
+     */
     userScrollTo(top) {
-      mainEl._top = Math.max(0, Math.min(top, mainEl.scrollHeight - clientHeight))
-      api.onMainScroll()
+      flush()
+      fire('touchstart')
+      put(top)
+      fire('scroll')
+      fire('touchend')
     },
   }
 }
@@ -2982,17 +3043,18 @@ test('回答正文第一行顶到视口顶部：精确停在它上面 12px', () 
   assert.equal(p.sticky(), false, '这一轮到此为止：跟随的状态关掉')
 })
 
-test('第一行到顶之后内容继续长：一次都不写，页面一格不动', () => {
+test('第一行到顶之后，**下面**的内容继续长：位置一格不动（也不需要补偿写入）', () => {
   const p = frozenRunner()
   const before = p.writes.length
   p.grow({ height: 5000 })
   p.grow({ height: 9000 })
   p.render()
-  assert.equal(p.writes.length, before, '内容长了几千像素，没有任何一次写入')
+  assert.equal(p.writes.length, before, '长高的是回答自己（在锚点下面），位置不用动、也就没有写入')
   assert.equal(p.top(), 2988, '位置原样不动')
+  assert.equal(p.offset(), 12, '第一行仍然在视口顶上 12px')
 })
 
-test('回答落定（写完）不发生任何跳动：零写入，就停在原处', () => {
+test('回答落定（写完）不发生任何跳动：第一行仍在 12px，不跳回页尾', () => {
   const p = frozenRunner()
   const before = p.writes.length
   // 落定那一刻：流式块换成落定的回答块，历史里多出这一条，内容总高也变了。
@@ -3001,8 +3063,49 @@ test('回答落定（写完）不发生任何跳动：零写入，就停在原�
   p.grow({ height: 3900 })
   p.render()
   p.render()
-  assert.equal(p.writes.length, before, '落定前后一次都没写')
+  assert.equal(p.writes.length, before, '落定这一下位置本来就没变：没有写入')
   assert.equal(p.top(), 2988, '停在第一行，不跳回开头、也不跳回页尾')
+  assert.equal(p.offset(), 12, '第一行仍在视口顶上 12px')
+  assert.equal(p.anchor(), 'said', '锚点从流式块换成了落定的那一条（不是松手不管）')
+})
+
+test('冻结之后**上方**内容变高（工具行 / 用户消息重排）：反向补偿，第一行仍在 12px', () => {
+  const p = frozenRunner()
+  assert.equal(p.offset(), 12)
+  const before = p.writes.length
+  // 工具调用摘要行出现 / 用户消息块重新排版：锚点上面多了 170px，下面不变。
+  p.grow({ height: 3800 + 170, liveTop: 3000 + 170 })
+  assert.equal(p.writes.length, before + 1, '补一笔就够（不是每帧写）')
+  assert.deepEqual(p.writes[p.writes.length - 1], [2988, 3158], '往上补 170px，方向和它被顶下去的方向相反')
+  assert.equal(p.offset(), 12, '视觉上第一行纹丝不动（真机报的 170px 漂移就是这一条要拦的）')
+
+  // 再来一次（图片晚到、又一次重排）：照样钉住。
+  p.grow({ height: 3970 + 90, liveTop: 3170 + 90 })
+  assert.equal(p.offset(), 12)
+})
+
+test('落定之后上方内容再变高：钉的是那条 .said，一样补回来', () => {
+  const p = frozenRunner()
+  p.state.live = ''
+  p.state.history = p.state.history.concat([{ role: 'assistant', text: '一条很长的回答', timestamp: 2 }])
+  p.grow({ height: 3900 })
+  p.render()
+  assert.equal(p.anchor(), 'said')
+  const before = p.writes.length
+  p.grow({ height: 3900 + 170, liveTop: 3000 + 170 })
+  assert.equal(p.writes.length, before + 1)
+  assert.equal(p.offset(), 12, '落定之后同样钉住：170px 的漂移不许再出现')
+})
+
+test('工具调用把 live 清空的那一刻：没有新回答落定，别钉到上一条 .said 上', () => {
+  const p = frozenRunner()
+  const before = p.writes.length
+  p.state.live = ''
+  p.grow({ height: 3800 })       // 只是流式块暂时空了（工具在跑），历史里没有新回答
+  p.render()
+  assert.equal(p.writes.length, before, '这一下没有锚点可钉：不写')
+  assert.equal(p.top(), 2988, '位置不动')
+  assert.equal(p.anchor(), 'live', '锚点还留在「正在写的那段」上，等它再长出来')
 })
 
 test('用户手动上翻之后：内容增长、重画、图片晚到都不抢位置', () => {
@@ -3039,6 +3142,113 @@ test('他自己滑回底部，才恢复跟随', () => {
   // 再长就轮到「第一行到顶」那一条了：停止跟随、停在第一行上方 12px。
   p.grow({ height: 4000 })
   assert.equal(p.top(), 2988, '第一行顶到视口顶部之后又停住（3000 - 12）')
+})
+
+test('松手后的惯性滑行，不算「用户要走」', () => {
+  // 用户 2026-12-13 报的那种假动作：手一松、页面还在惯性里滑一段，跟随就被关掉了。
+  const p = scrollRunner()
+  p.state.history = [{ role: 'user', text: '问一句', timestamp: 1 }]
+  p.state.live = '一条回答'
+  p.render()                       // 贴底 2300
+  assert.equal(p.sticky(), true)
+
+  p.touchDown()
+  p.touchUp()                      // 手指抬起：之后 420ms 是惯性窗口
+  p.advance(100)
+  p.scrollOnly(2300 - 60)          // 惯性/回弹把位置甩上去 60px
+  assert.equal(p.sticky(), true, '惯性滑行不是他要走：跟随不许被关掉')
+  assert.equal(p.left(), false, '也不许记成「是他自己走的」')
+})
+
+test('文档变矮把位置夹到底部附近：不算「他要跟」，别从停住的地方跳回页尾', () => {
+  // 2026-12-13 真机：落定 44 秒后页面自己跳到底部，栈是「跟随」那条——根因是
+  // 执行区收起、旧回答被换掉，文档矮了一截，位置被**夹**到离底 40px 以内，
+  // 于是被当成「他滑回底部了」。这里钉住：夹到底部不等于他要跟。
+  const p = frozenRunner()
+  assert.equal(p.anchor(), 'live')
+  // 文档矮了 400px：浏览器把位置夹到新的底（指针上没有任何手指）。
+  p.shrink({ height: 3400 })
+  assert.equal(p.top(), 2700, '被夹到新的底（3400 - 700）')
+  assert.equal(p.sticky(), false, '夹出来的「到底」不许打开跟随')
+  // 内容又长起来：锚点还在，于是钉回第一行——但**不是**跳回页尾。
+  p.grow({ height: 4600 })
+  assert.notEqual(p.top(), 3900, '不许跳回页尾（3900）')
+  assert.equal(p.top(), 2988, '锚点把第一行钉回 12px（3000 - 12）')
+  assert.equal(p.offset(), 12)
+})
+
+test('手指按着滑回底部：那才恢复跟随', () => {
+  const p = scrollRunner()
+  p.state.history = [{ role: 'user', text: '问一句', timestamp: 1 }]
+  p.state.live = '一条回答'
+  p.render()
+  p.userScrollTo(1200)
+  assert.equal(p.sticky(), false)
+  p.touchDown()
+  p.scrollOnly(p.mainEl.scrollHeight)   // 手指按着滑到最底下
+  p.touchUp()
+  assert.equal(p.sticky(), true, '手指按着滑到底 = 他要跟')
+  assert.equal(p.left(), false)
+})
+
+test('手指按着往上滑，那一下才算「他自己走了」：松手也不改判', () => {
+  const p = scrollRunner()
+  p.state.history = [{ role: 'user', text: '问一句', timestamp: 1 }]
+  p.state.live = '一条回答'
+  p.render()
+
+  p.touchDown()
+  p.scrollOnly(1200)               // 手指按着、页面跟着手指走
+  assert.equal(p.sticky(), false, '按着时的上滑立刻算数')
+  assert.equal(p.left(), true)
+  p.touchUp()                      // 松手（净位移也是往上）：维持原判
+  assert.equal(p.left(), true, '松手不许把刚才那次真手势又撤销掉')
+})
+
+test('真机的事件顺序：滚动一开始浏览器就发 pointercancel，手指其实还按着', () => {
+  // 2026-12-13 真机踩到：Chrome 把触摸判定成滚动时会发 pointercancel。
+  // 当时把它当成「手抬起来了」，于是整段拖动落进惯性窗口——
+  // 「他真的上滑了」反而漏判，跟随关不掉，新内容一来就把他拽回底部。
+  const p = scrollRunner()
+  p.state.history = [{ role: 'user', text: '问一句', timestamp: 1 }]
+  p.state.live = '一条回答'
+  p.render()
+  assert.equal(p.sticky(), true)
+
+  p.pointerDown()
+  p.fire('pointercancel')          // 浏览器接管滚动：手指还在屏幕上
+  p.scrollOnly(1200)               // 手指按着往上拖
+  p.touchUp()                      // 松手
+  assert.equal(p.left(), true, 'pointercancel 之后拖出来的位移仍然是用户意图')
+  assert.equal(p.sticky(), false)
+})
+
+test('手指按下但一路往下滚：不记成「走开了」，只把锚点作废', () => {
+  const p = frozenRunner()
+  assert.equal(p.anchor(), 'live', '先停在第一行')
+  p.touchDown()
+  p.scrollOnly(2988 + 60)          // 往下读一点（还没滑到底：底是 3100）
+  p.touchUp()
+  assert.equal(p.left(), false, '往下读不是「他走了」：新的一轮来了还是要跟')
+  assert.equal(p.anchor(), '', '但锚点要让位：不许把他拽回第一行')
+  const before = p.writes.length
+  p.grow({ height: 4200 })
+  assert.equal(p.writes.length, before, '锚点作废之后，内容变化不许再动位置')
+  assert.equal(p.top(), 2988 + 60, '他读到哪就是哪')
+})
+
+test('我们自己写出去的那一次滚动，不许反推成「用户上翻」', () => {
+  // 冻结之后上方内容变高 → 我们补一笔（往上）。浏览器紧接着会为这次赋值补发一条
+  // scroll 事件；不认这一个是自己写的，它就会被判成「用户往上滚了」，跟随当场关掉。
+  const p = frozenRunner()
+  p.grow({ height: 3800 + 170, liveTop: 3000 + 170 })
+  assert.deepEqual(p.writes[p.writes.length - 1], [2988, 3158], '补偿写出去 170px')
+  p.scrollFromWrite(3158)          // 同一帧里补发的那条事件
+  assert.equal(p.left(), false, '自己写的滚不是用户意图')
+  assert.equal(p.anchor(), 'live', '锚点也不许被自己写的滚清掉')
+  assert.equal(p.sticky(), false, '跟随状态还是「停住」，别被自己的事件改成跟随')
+  p.flush()
+  assert.equal(p.left(), false, '到下一帧解锁之后，状态也还是干净的')
 })
 
 test('新的一轮（历史里多了一条用户指令）重新开始跟随', () => {
@@ -3160,7 +3370,7 @@ test('停住的位置按正文第一行算，不按容器：流式和落定量�
   // eslint-disable-next-line no-new-func
   const build = new Function('state', 'replyEl', 'mainEl',
     `${renderSrc.slice(start, end)}
-     return { chatPinTop: chatPinTop };`)
+     return { lineTop: chatLineTop, livePin: chatLivePin };`)
   const line = (top) => ({ getBoundingClientRect: () => ({ top }) })
   const live = {
     classList: { contains: () => false },
@@ -3174,8 +3384,10 @@ test('停住的位置按正文第一行算，不按容器：流式和落定量�
     getBoundingClientRect: () => ({ top: 0 }),
   }
   const run = build({ live: '正在写' }, replyEl, mainEl)
-  assert.equal(run.chatPinTop(), 1000 + 830 - 12,
+  assert.equal(run.livePin(), 1000 + 830 - 12,
     '按正文第一行（830）算，不是容器顶（820）——差的那 10px 就是真机上那一下跳')
+  assert.equal(run.lineTop(live), 1000 + 830 - 12, '同一个量法，落定的 .said 也走这条')
+  assert.equal(run.lineTop(null), null, '量不到就不动（别拿 0 当答案）')
 })
 
 test('切会话：回到他上次读到的位置，并按落点决定要不要继续跟', () => {
@@ -4635,7 +4847,7 @@ function trajHarness(chat) {
     // （新的一轮判定 + 内容变了一次判定）。这里给的是替身：那一批测试管的是
     // 轨迹穿插的形状，不是滚动；滚动本身由下面聊天模式那批用例真跑。
     'chatSticky', 'chatLeft', 'chatNoticeNewContent', 'chatAfterContentChange',
-    'chatResumeFollow', 'chatSetTop', 'chatNearBottom', 'chatBindLayout',
+    'chatResumeFollow', 'chatSetTop', 'chatNearBottom', 'chatBindListeners',
     `${diffSrc}\n${html.slice(a, b)}
      return { render, renderFull, toggleTrajGroup, toggleTrajEntry, state, replyEl, getEl: $ };`,
   )
@@ -4662,7 +4874,7 @@ function trajHarness(chat) {
     () => {},      // chatResumeFollow
     (top) => {},   // chatSetTop
     () => true,    // chatNearBottom
-    () => {},      // chatBindLayout
+    () => {},      // chatBindListeners
   )
 }
 
