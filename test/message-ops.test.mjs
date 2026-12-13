@@ -75,14 +75,37 @@ test('「离底一屏内」也不许把人按到页尾（2026-11-14 跳动的直
   const render = readFileSync(new URL('../lib/page-render.js', import.meta.url), 'utf8')
   // 2026-12-13 滚动收敛之后，「要不要动他」只剩一条判据：chatSticky。
   // 「离底不到一屏也算跟着看」那条老口径连根拔掉了——它正是当年那次跳动的来源。
-  // 所以这里改钉新的不变量：那一处判定（chatAfterContentChange）先看跟随状态，
-  // 不跟随就立刻返回，别的一个字都不写。
+  // 所以这里改钉新的不变量：那一处判定（chatAfterContentChange）先看「用户走没走」
+  // 和「停在第一行」，再看跟随状态；不跟随时别的一个字都不写。
   const start = render.indexOf('function chatAfterContentChange')
   assert.ok(start > 0, '找不到 chatAfterContentChange（滚动那唯一一处判定）')
   const body = render.slice(start, render.indexOf('\n  }', start) + 4)
+  assert.match(body, /if \(chatLeft\) return;/, '用户自己翻走了：一个字都不写')
   assert.match(body, /if \(!chatSticky\) return;/, '不跟随就一个字都不写')
   assert.doesNotMatch(body, /atBottom\(\)/, '「离底多近」不再是判据：差一点没到底也不跟')
   assert.doesNotMatch(render, /离底部不到一屏/, '那条老口径（离底一屏内也算跟着看）不许回来')
+})
+
+test('判断「用户要走」之前必须先排除惯性滑行和程序写入（2026-12-13 真机口径）', () => {
+  const render = readFileSync(new URL('../lib/page-render.js', import.meta.url), 'utf8')
+  const start = render.indexOf('function chatOnScroll')
+  assert.ok(start > 0, '找不到 chatOnScroll（判断用户滚动的唯一入口）')
+  const body = render.slice(start, render.indexOf('\n  }', start) + 4)
+  // ① 程序写入锁：自己写出来的那一次滚动事件只更新位置记忆，不改状态。
+  assert.match(body, /if \(chatProgrammatic\)/, '程序写入造成的滚动必须先挡掉')
+  assert.match(body, /return;/, '挡掉就是不动任何状态')
+  // ② 手势：只有手指按着、或最近有滚轮，位移才可能是用户意图。
+  assert.match(body, /if \(!chatUserMoving\(\)\) return;/, '惯性/夹取造成的位移不许改跟随状态')
+  const moving = render.slice(render.indexOf('function chatUserMoving'),
+    render.indexOf('\n  }', render.indexOf('function chatUserMoving')) + 4)
+  assert.match(moving, /if \(chatFingerDown\) return true;/, '手指按着才算')
+  assert.match(moving, /chatInertiaUntil/, '松手后的惯性窗口要显式拦一道')
+  assert.match(moving, /chatWheelUntil/, '桌面滚轮也要算「人在滚」（它没有手指）')
+  // 解锁不能用固定毫秒：用 rAF 兜底（scroll 事件在 rAF 之前派发，顺序正好）。
+  const lock = render.slice(render.indexOf('function chatProgrammaticBegin'),
+    render.indexOf('\n  }', render.indexOf('function chatProgrammaticBegin')) + 4)
+  assert.match(lock, /requestAnimationFrame/, '用 rAF 解锁，不用固定毫秒的定时器')
+  assert.doesNotMatch(lock, /setTimeout/, '固定毫秒在慢设备上会把真实滚动吞掉')
 })
 
 test('记录器不许自己调自己（会抛栈溢出、整页白屏）', () => {

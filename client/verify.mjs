@@ -292,11 +292,11 @@ console.log('\n[3] apply(ctx) 的 slots 注册');
 await check('apply(fakeCtx) 不抛错', () => {
   assert.doesNotThrow(() => mod.apply(fakeCtx));
 });
-await check('四个槽位都走 inject（等声明出现再注册）：main / sidebar.panellist / settings.section ×2', () => {
-  assert.deepEqual(injected, ['main', 'sidebar.panellist', 'settings.section', 'settings.section']);
+await check('三个槽位都走 inject（等声明出现再注册）：main / sidebar.panellist / settings.section', () => {
+  assert.deepEqual(injected, ['main', 'sidebar.panellist', 'settings.section']);
 });
-await check('register 一共调用了四次（图标一枚 + 面板一屏 + 设置页两节）', () => {
-  assert.equal(registered.length, 4);
+await check('register 一共调用了三次（图标一枚 + 面板一屏 + 设置页一节）', () => {
+  assert.equal(registered.length, 3);
 });
 
 // —— main：keyed 槽。注册的键写在 `key` 上，不是 id。
@@ -3621,7 +3621,7 @@ setGlobal('fetch', () => new Promise((resolve) => { resolveFetch = resolve; }));
     const order = walk(tree)
       .map((n) => n && n.props && n.props.key)
       .filter((key) => typeof key === 'string' && key.startsWith('group-'));
-    assert.deepEqual(order, ['group-mobile', 'group-external', 'group-computers', 'group-agent', 'group-feishu', 'group-soul', 'group-diagnostics'],
+    assert.deepEqual(order, ['group-mobile', 'group-external', 'group-computers', 'group-agent', 'group-feishu', 'group-subagentRouting', 'group-soul', 'group-diagnostics'],
       '顶部链接区保持第一，大类顺序固定');
   });
 
@@ -3880,46 +3880,54 @@ console.log('\n[4l] 桌面端中英双语切换');
 
 // ---------------------------------------------------------------- 结果
 
-// ---------------------------------------------------------------- 4z. 子代理模型路由设置段
-// （2026-12-13 自 dsh-subagent-custom 并入：只验"这一节能挂上、能读、三句说明在"。
-//  保存那条路走的是宿主侧的 /mini-remote/subagent-routing，校验规则和运行时同一套。）
+// ---------------------------------------------------------------- 4z. 子代理模型路由分组
+// （2026-12-13 用户口径：不做独立标签页，并进「遥控设置」当一个分组。
+//  保存那条路走宿主侧的 /mini-remote/subagent-routing，校验规则和运行时同一套。）
 {
-  const entry = registered.find(({ def }) => def.name === 'settings.section' && def.id === 'subagent-routing');
-  await check('设置页里注册了「子代理模型路由」那一节', () => {
-    assert.ok(entry, '没注册这一节');
-    assert.equal(typeof entry.Comp, 'function');
+  // 遥控设置页要读很多端点；给一个"全都 ok"的兜底，只有我们这一条回真数据。
+  setGlobal('fetch', async (url) => {
+    if (String(url).includes('/mini-remote/subagent-routing')) {
+      return jsonResponse(200, {
+        ok: true,
+        subagentRouting: {
+          enabled: false, mode: 'auto', provider: 'openrouter',
+          endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone',
+          model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200,
+          apiKeyEnvName: 'OPENROUTER_API_KEY', keyConfigured: true,
+        },
+      });
+    }
+    return jsonResponse(200, { ok: true });
   });
 
-  const RouteComp = entry && entry.Comp;
-  let resolveRoute = null;
-  setGlobal('fetch', () => new Promise((resolve) => { resolveRoute = resolve; }));
-  const hr = useHarness();
+  const SettingsComp = entryOf('settings.section').Comp;
+  const hz = useHarness();
   let tree = null;
-  hr.onUpdate(() => { tree = hr.draw(RouteComp); });
+  hz.onUpdate(() => { tree = hz.draw(SettingsComp); });
 
-  await check('挂载先显示「读取中…」，并在 useEffect 里发起 GET', () => {
-    tree = hr.draw(RouteComp);
-    assert.match(textOf(tree), /读取中/);
-    hr.runEffects();
-    assert.equal(typeof resolveRoute, 'function', 'useEffect 里没有发起 fetch');
+  await check('「遥控设置」里多了一个分组：子代理模型路由（默认收起，不是独立槽位）', async () => {
+    tree = hz.draw(SettingsComp);
+    hz.runEffects();
+    await tick();
+    tree = hz.draw(SettingsComp);
+    const text = textOf(tree);
+    assert.match(text, /子代理模型路由/, '没在设置页里找到这个分组');
+    assert.match(text, /让每个子代理按任务性质跑在不同模型上/, '分组摘要不在');
+    // 排在「移魂大法」之前：它是这一页里的一个分组，而不是另一个标签页。
+    assert.ok(text.indexOf('子代理模型路由') < text.indexOf('移魂大法'), '分组顺序不对');
+    const group = walk(tree).find((n) => n && n.props && n.props.key === 'group-subagentRouting');
+    assert.ok(group, '设置页应有分组 group-subagentRouting');
+    assert.ok(byType(group, 'button').some((b) => textOf(b) === '展开'),
+      '这一页的大类都默认收起，它也应该是收起态');
   });
 
-  await check('读回来之后三句说明都在：重载 / 填错不生效 / 角色用出厂预设', async () => {
-    resolveRoute(jsonResponse(200, {
-      ok: true,
-      subagentRouting: {
-        enabled: false, mode: 'auto', provider: 'openrouter',
-        endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone',
-        model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200,
-        apiKeyEnvName: 'OPENROUTER_API_KEY', keyConfigured: true,
-      },
-    }));
-    await tick();
+  await check('展开后三句说明都在：重载 / 填错不生效 / 角色用出厂预设', async () => {
+    await expandSettingsGroup(tree, 'subagentRouting');
+    tree = hz.draw(SettingsComp);
     const text = textOf(tree);
     assert.match(text, /改完要重载插件才生效/)
     assert.match(text, /角色模型使用出厂预设/)
     assert.match(text, /填错不会让插件崩/)
-    assert.match(text, /子代理模型路由/)
   });
 }
 
