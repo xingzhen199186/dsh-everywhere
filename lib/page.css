@@ -1854,6 +1854,18 @@ body.mini-typing #input{padding:6px 8px 18px 2px !important;}
 /* 上边距必须留（2026-11-30 真机）：写成 0 时输入条紧贴底栏顶沿，圆角被切平，
    看着像"顶部被削掉"。下边距仍收窄，键盘态不叠安全区。 */
 body.mini-typing footer{padding:8px 12px 6px !important;align-items:flex-end !important;}
+/* 有字就展开成两行（2026-12-13 真机回归）：输入框在上、图标落到下面一行。
+   JS 里早就按 #miniComposer.has-text 切类（见 page-app.js 的 syncText），
+   但这里一直没有对应样式，于是那条路是空的——只有键盘高度那条（body.mini-typing）
+   能把两行撑开，键盘不改变视口高度时就什么都没发生。 */
+#miniComposer.has-text #btnAttach,
+#miniComposer.has-text #btnSend{
+  position:static !important;transform:none !important;
+  top:auto !important;left:auto !important;right:auto !important;
+  margin:4px 2px 0 !important;
+}
+#miniComposer.has-text #btnSend{margin-left:auto !important;}
+#miniComposer.has-text #input{padding:6px 8px 6px 2px !important;}
 #btnAttach{order:2 !important;}
 #btnSend{order:3 !important;margin-left:auto !important;}
 body:not(.mini-typing) #btnAttach,
