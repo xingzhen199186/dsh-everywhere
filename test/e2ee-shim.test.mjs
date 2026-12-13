@@ -212,7 +212,24 @@ Object.defineProperty(FakeElement.prototype, 'innerHTML', {
   get() { return this._innerHTML },
   set(value) { this._innerHTML = String(value) },
 })
-function FakeImage() { FakeElement.call(this, 'IMG'); this._src = '' }
+function FakeImage() {
+  FakeElement.call(this, 'IMG')
+  this._src = ''
+  this.complete = false
+  this.naturalWidth = 0
+  this.naturalHeight = 0
+  this.listeners = {}
+  this.style = {
+    values: {},
+    set width(v) { this.values.width = v },
+    set height(v) { this.values.height = v },
+    set aspectRatio(v) { this.values.aspectRatio = v },
+    set minHeight(v) { this.values.minHeight = v },
+    removeProperty(name) { delete this.values[name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] },
+  }
+  this.addEventListener = (name, fn) => { (this.listeners[name] || (this.listeners[name] = [])).push(fn) }
+  this.removeEventListener = () => {}
+}
 FakeImage.prototype = Object.create(FakeElement.prototype)
 FakeImage.prototype.constructor = FakeImage
 Object.defineProperty(FakeImage.prototype, 'src', {
@@ -235,6 +252,9 @@ function installFakeDom(window) {
   let serial = 0
   window.URL.createObjectURL = () => `blob:test-${++serial}`
   window.URL.revokeObjectURL = () => {}
+  window.Image = class {
+    async decode() { this.naturalWidth = 320; this.naturalHeight = 200 }
+  }
 }
 
 async function waitFor(check) {
@@ -257,6 +277,11 @@ test('img.src 附件只换成 blob URL，innerHTML 也先改写再解析', async
   assert.match(img.src, /^blob:test-/)
   assert.equal(img.getAttribute('data-mini-e2ee-original'), '/mini/api/attachment?sessionId=s&id=img')
   assert.equal(bridge.calls.filter((one) => one.type === 'download').length, 2)
+  assert.equal(img.style.values.aspectRatio, '320/200', '按路径缓存的真实宽高交给页面')
+  img.complete = true
+  img.naturalWidth = 320
+  img.listeners.load.forEach((fn) => fn())
+  assert.equal(img.style.values.minHeight, undefined, '真图到位后释放占位高度')
   const body = new FakeElement('div')
   body.innerHTML = '<img src="/mini/api/attachment?id=next">'
   assert.match(body.innerHTML, /data-mini-e2ee-original=/)
