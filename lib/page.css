@@ -1866,6 +1866,17 @@ body.mini-typing footer{padding:8px 12px 6px !important;align-items:flex-end !im
 }
 #miniComposer.has-text #btnSend{margin-left:auto !important;}
 #miniComposer.has-text #input{padding:6px 8px 6px 2px !important;}
+/* 兜底：不管 JS 有没有加上 has-text，只要输入框被聚焦（也就是在打字），
+   就按两行排。2026-12-13 真机：has-text 那条路在 WebView 里没生效，
+   用户看到的就是"输入时还是一行"。 */
+#miniComposer:focus-within #btnAttach,
+#miniComposer:focus-within #btnSend{
+  position:static !important;transform:none !important;
+  top:auto !important;left:auto !important;right:auto !important;
+  margin:4px 2px 0 !important;
+}
+#miniComposer:focus-within #btnSend{margin-left:auto !important;}
+#miniComposer:focus-within #input{padding:6px 8px 6px 2px !important;}
 #btnAttach{order:2 !important;}
 #btnSend{order:3 !important;margin-left:auto !important;}
 body:not(.mini-typing) #btnAttach,
