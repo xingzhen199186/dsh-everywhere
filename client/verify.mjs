@@ -292,11 +292,11 @@ console.log('\n[3] apply(ctx) 的 slots 注册');
 await check('apply(fakeCtx) 不抛错', () => {
   assert.doesNotThrow(() => mod.apply(fakeCtx));
 });
-await check('三个槽位都走 inject（等声明出现再注册）：main / sidebar.panellist / settings.section', () => {
-  assert.deepEqual(injected, ['main', 'sidebar.panellist', 'settings.section']);
+await check('四个槽位都走 inject（等声明出现再注册）：main / sidebar.panellist / settings.section ×2', () => {
+  assert.deepEqual(injected, ['main', 'sidebar.panellist', 'settings.section', 'settings.section']);
 });
-await check('register 一共调用了三次（图标一枚 + 面板一屏 + 设置页一节）', () => {
-  assert.equal(registered.length, 3);
+await check('register 一共调用了四次（图标一枚 + 面板一屏 + 设置页两节）', () => {
+  assert.equal(registered.length, 4);
 });
 
 // —— main：keyed 槽。注册的键写在 `key` 上，不是 id。
@@ -3879,6 +3879,49 @@ console.log('\n[4l] 桌面端中英双语切换');
 }
 
 // ---------------------------------------------------------------- 结果
+
+// ---------------------------------------------------------------- 4z. 子代理模型路由设置段
+// （2026-12-13 自 dsh-subagent-custom 并入：只验"这一节能挂上、能读、三句说明在"。
+//  保存那条路走的是宿主侧的 /mini-remote/subagent-routing，校验规则和运行时同一套。）
+{
+  const entry = registered.find(({ def }) => def.name === 'settings.section' && def.id === 'subagent-routing');
+  await check('设置页里注册了「子代理模型路由」那一节', () => {
+    assert.ok(entry, '没注册这一节');
+    assert.equal(typeof entry.Comp, 'function');
+  });
+
+  const RouteComp = entry && entry.Comp;
+  let resolveRoute = null;
+  setGlobal('fetch', () => new Promise((resolve) => { resolveRoute = resolve; }));
+  const hr = useHarness();
+  let tree = null;
+  hr.onUpdate(() => { tree = hr.draw(RouteComp); });
+
+  await check('挂载先显示「读取中…」，并在 useEffect 里发起 GET', () => {
+    tree = hr.draw(RouteComp);
+    assert.match(textOf(tree), /读取中/);
+    hr.runEffects();
+    assert.equal(typeof resolveRoute, 'function', 'useEffect 里没有发起 fetch');
+  });
+
+  await check('读回来之后三句说明都在：重载 / 填错不生效 / 角色用出厂预设', async () => {
+    resolveRoute(jsonResponse(200, {
+      ok: true,
+      subagentRouting: {
+        enabled: false, mode: 'auto', provider: 'openrouter',
+        endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone',
+        model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200,
+        apiKeyEnvName: 'OPENROUTER_API_KEY', keyConfigured: true,
+      },
+    }));
+    await tick();
+    const text = textOf(tree);
+    assert.match(text, /改完要重载插件才生效/)
+    assert.match(text, /角色模型使用出厂预设/)
+    assert.match(text, /填错不会让插件崩/)
+    assert.match(text, /子代理模型路由/)
+  });
+}
 
 console.log(`\n通过 ${passed} 项，失败 ${failures.length} 项。`);
 if (failures.length) {

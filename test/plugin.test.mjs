@@ -2707,7 +2707,7 @@ test('声明成 volatile 的字段只有那两个：能兑现的才标', async (
     '多标一个是谎话（DSH 就不再重载，而我们手里还是旧值），少标一个就白白多重载一次')
 
   assert.deepEqual(Object.keys(dict).sort(),
-    ["agentAllowManage", "agentAllowShell", "agentAllowWrite", "agentMode", "agentRoots", "agentToken", "agentUrl", "allowAgent", "allowRemoteComputers", "androidApkPath", "bActivationCode", "bHostname", "bRelayEnabled", "bindAddress", "defaultMode", "feishu", "manualPublicUrl", "maxHistory", "multiRelayControlUrl", "multiRelayEnabled", "multiRelayHostname", "notify", "port", "selfRelay", "sensitiveNoTap", "sensitiveNoTapWords", "sensitivePrivacy", "sensitivePrivacyWords", "tailnetApiToken", "token", "tts", "tunnel"],
+    ["agentAllowManage", "agentAllowShell", "agentAllowWrite", "agentMode", "agentRoots", "agentToken", "agentUrl", "allowAgent", "allowRemoteComputers", "androidApkPath", "bActivationCode", "bHostname", "bRelayEnabled", "bindAddress", "defaultMode", "feishu", "manualPublicUrl", "maxHistory", "multiRelayControlUrl", "multiRelayEnabled", "multiRelayHostname", "notify", "port", "selfRelay", "sensitiveNoTap", "sensitiveNoTapWords", "sensitivePrivacy", "sensitivePrivacyWords", "subagentRouting", "tailnetApiToken", "token", "tts", "tunnel"],
     '每个设置都该在声明里露面，否则标准通道看不见它')
   // 飞书那一块**故意不标 volatile**：它的长连接是拿 appId/appSecret 建的，改了凭据
   // 就得把连接整个换掉，"就地改一个值"兑现不了。上面那条 volatile 清单因此不该有它。
@@ -4500,7 +4500,7 @@ test('自检：该回答的那几样一样不缺（版本 / 进程 / 接口 / �
   ]) {
     assert.ok(paths.includes(want), `清单里少了 ${want}`)
   }
-  assert.equal(body.routes.length, 58, '五十八条注册就报五十八条（清单和注册同一处发生）')
+  assert.equal(body.routes.length, 59, '五十九条注册就报五十九条（清单和注册同一处发生；2026-12-13 加子代理模型路由那一条）')
   assert.ok(body.routes.every((one) => one.mounted === true), '刚起来的这一份，条条都该是"在"')
 
   // ④ 开关：默认关
@@ -4613,14 +4613,14 @@ function clonePlugin() {
     if (!f.endsWith('.js') && !f.endsWith('.html')) continue
     writeFileSync(join(dir, 'lib', f), readFileSync(join(ROOT, 'lib', f)))
   }
-  // lib 下面那些子目录（soul、e2ee）要单独带上——上面那层只拷平铺文件，
+  // lib 下面那些子目录（soul、e2ee、subagent-routing）要单独带上——上面那层只拷平铺文件，
   // 少了它们，克隆出来的插件会在静态 import 那一步就起不来（2026-11-17 实测）。
-  for (const name of ['soul', 'e2ee']) {
+  for (const name of ['soul', 'e2ee', 'subagent-routing']) {
     const sub = join(ROOT, 'lib', name)
     if (!existsSync(sub)) continue
     mkdirSync(join(dir, 'lib', name), { recursive: true })
     for (const f of readdirSync(sub)) {
-      if (!f.endsWith('.js')) continue
+      if (!f.endsWith('.js') && !f.endsWith('.mjs')) continue
       writeFileSync(join(dir, 'lib', name, f), readFileSync(join(sub, f)))
     }
   }
@@ -4933,4 +4933,3 @@ test('语音朗读路由：本机限定保存/清除/校验 Key，绝不回显�
   assert.equal(cleared.out.status, 200)
   assert.equal(JSON.parse(cleared.out.body).tts.configured, false)
 })
-
