@@ -1960,6 +1960,11 @@ body.mini-typing #btnVoice,#miniComposer.has-text #btnVoice { margin: 0 0 0 auto
 body.mini-typing #btnSend,#miniComposer.has-text #btnSend { order: 4 !important; margin: 0 2px 0 8px !important; }
 #voiceBar {
   order: 1 !important; flex: 1 1 100% !important;
+  /* **2026-12-13 真机根因**：这一行是 flex 子项，默认 min-width:auto 会取
+     内容的"最小宽度"，而里面的频谱条不可收缩——条数一多，整条被撑到 412px，
+     比输入框（333px）还宽，于是右内边距连同计时文字一起被顶到话筒底下。
+     允许它收缩，宽度才会老老实实等于输入框。 */
+  min-width: 0 !important;
   display: flex; align-items: center; gap: 8px;
   min-height: 32px; padding: 0 72px 0 38px;
 }
@@ -1976,7 +1981,9 @@ body.mini-typing #voiceBar { padding: 4px 8px 14px 2px; min-height: 44px; }
   font-size: 14px; line-height: 1; display: grid; place-items: center; cursor: pointer;
 }
 .voice-spectrum {
-  flex: 1 1 auto; min-width: 60px; height: 26px;
+  /* 频谱条不可收缩（flex:0 0 auto），所以这里必须允许容器自己缩到 0；
+     否则它的"最小宽度"会把整条 voiceBar 撑出输入框（2026-12-13 真机）。 */
+  flex: 1 1 auto; min-width: 0; height: 26px;
   display: flex; align-items: center; justify-content: center; gap: 3px;
   overflow: hidden; pointer-events: none;
 }
