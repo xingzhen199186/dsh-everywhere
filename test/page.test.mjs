@@ -3144,6 +3144,18 @@ test('底部恰好等于上次对齐位置时，也不能误判成离开底部',
   assert.equal(capture(), true, 'actual=true 时早退分支不许把人判成不跟随')
 })
 
+test('相同 HTML 不重复写 innerHTML，避免无谓图片重建', () => {
+  const start = renderSrc.indexOf('function writeChatHtml')
+  const end = renderSrc.indexOf('function renderChat', start)
+  let writes = 0
+  const replyEl = { set innerHTML(value) { writes += 1 }, get innerHTML() { return '' } }
+  const write = new Function('replyEl', `var chatHtmlBefore = null;${renderSrc.slice(start, end)}return writeChatHtml;`)(replyEl)
+  assert.equal(write('same'), true)
+  assert.equal(write('same'), false)
+  assert.equal(write('new'), true)
+  assert.equal(writes, 2)
+})
+
 test('发送后流式暂时清空：不把上一轮回答当成新回答跳回开头', () => {
   const previous = { role: 'assistant', text: '上一轮回答', timestamp: 1 }
   const latest = { role: 'assistant', text: '这一轮回答', timestamp: 2 }
@@ -3176,11 +3188,11 @@ test('发送后流式暂时清空：不把上一轮回答当成新回答跳回�
   r.state.latest = latest
   r.state.history = r.state.history.concat([latest])
   r.render()
-  assert.equal(r.mainEl.scrollTop, 2388, '真正的新回答到达后仍要对齐它的正文开头')
+  assert.equal(r.mainEl.scrollTop, 1988, '2026-12-13 用户口径：生成期间已冻结在第一行，落定不再跳那一下')
 
   r.state.latest = { ...r.state.latest, timestamp: r.state.latest.timestamp + 3 }
   r.render()
-  assert.equal(r.mainEl.scrollTop, 2388, '同一回答的毫秒时间戳抖动不能再次触发对齐')
+  assert.equal(r.mainEl.scrollTop, 1988, '同一回答的毫秒时间戳抖动不能再次触发对齐')
 })
 
 test('上一轮较长时，新一轮从流式到落定仍跟着最新回答', () => {
@@ -4910,7 +4922,7 @@ function trajHarness(chat) {
     'state', 'replyEl', 'escapeHtml', 'mdInline', 'mdToHtml', 'renderChat', 'renderMinimal', 'modeHint', '$',
     'buildChat', 'mainEl', 'atBottom', 'scrollChat', 'restoreScrollTop',
     'captureChatBottom', 'chatScrollGuard', 'followChatImages', 'releaseChatScrollGuard', 'rememberChatPosition',
-    'captureChatImageBoxes', 'restoreChatImageBoxes', 'setChatTop',
+    'captureChatImageBoxes', 'restoreChatImageBoxes', 'setChatTop', 'writeChatHtml',
     `${diffSrc}\n${html.slice(a, b)}
      return { render, renderFull, toggleTrajGroup, toggleTrajEntry, state, replyEl, getEl: $ };`,
   )
@@ -4933,6 +4945,7 @@ function trajHarness(chat) {
     () => ({}),
     () => {},
     () => {},
+    (html) => { replyEl.innerHTML = html; return true },
   )
 }
 
