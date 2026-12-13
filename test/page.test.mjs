@@ -3045,26 +3045,19 @@ test('图片加载后：跟随底部才贴底，上翻阅读则保持原位置',
   assert.equal(mainEl.scrollTop, 300, '用户已上翻，再加载图片也不能抢位置')
 })
 
-test('整块替换暂时变矮：不把夹取点当底部，布局恢复后才贴底', async () => {
+test('整块替换暂时变矮：位置修正在同一同步块完成，不留下中间帧', async () => {
   const helperStart = renderSrc.indexOf('function rememberChatPosition')
   const helperEnd = renderSrc.indexOf('function releaseChatScrollGuard', helperStart)
   const mainEl = { scrollTop: 13866, scrollHeight: 14455 }
   const run = new Function('mainEl',
-    `var chatFollowBottom = true; var chatHeightBefore = 17801; var chatBottomScheduled = false;
+    `var chatFollowBottom = true; var chatBottomScheduled = false;
      ${renderSrc.slice(helperStart, helperEnd)}
      return { scrollBottomWithLayout, setFollow: function(v){ chatFollowBottom = v; } };`)(mainEl)
   run.scrollBottomWithLayout()
-  assert.equal(mainEl.scrollTop, 13866, '当前高度是暂时矮化，不在这一拍把夹取点当底部')
+  assert.equal(mainEl.scrollTop, 14455, '同一同步块立即修正，不再把可见工作留到下一帧')
   mainEl.scrollHeight = 17801
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(mainEl.scrollTop, 17801, '布局恢复后再贴底')
-
-  mainEl.scrollTop = 13866
-  mainEl.scrollHeight = 14455
   run.scrollBottomWithLayout()
-  run.setFollow(false)
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(mainEl.scrollTop, 13866, '用户已经上翻，排队的贴底必须取消')
+  assert.equal(mainEl.scrollTop, 17801, '图片布局恢复后仍走同一同步入口')
 })
 
 test('同一张图重画时保留旧宽高，真图加载后恢复自然布局', () => {
