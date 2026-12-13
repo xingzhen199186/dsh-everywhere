@@ -42,6 +42,8 @@ window.__ModuleLoader__.load({
     })();
 
     var PAIRING_PATH = '/mini-remote/pairing';
+    // 子代理模型路由（自 dsh-subagent-custom 并入）：设置读写在同一条端点上，GET 读、POST 存。
+    var SUBAGENT_ROUTING_PATH = '/mini-remote/subagent-routing';
     var TOKEN_PATH = '/mini-remote/token';
     var TUNNEL_PATH = '/mini-remote/tunnel';
     var MANUAL_URL_PATH = '/mini-remote/manual-url';
@@ -6550,6 +6552,191 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /**
+     * 「子代理模型路由」设置段（自 dsh-subagent-custom 并入）。
+     *
+     * 只做一件事：把这组设置读出来、改、存回去。判定与改写全在宿主侧，
+     * 这里不参与任何请求改写——设置页崩了不该影响子代理怎么跑。
+     *
+     * 三句说明都写在卡片上，而且都不是客套话：
+     *   · 改了要重载插件——老许拨了开关没反应，会以为功能坏了；
+     *   · 填错不会崩，但也不会生效——不说明白，他会以为填了就一定生效；
+     *   · 角色模型用出厂预设——卡片上有 provider/model 字段，不写这句他会以为能改角色映射。
+     */
+    function SubagentRoutingSettingsTab() {
+      var [form, setForm] = useState(null);
+      var [error, setError] = useState(null);
+      var [note, setNote] = useState(null);
+      var [busy, setBusy] = useState(false);
+
+      useEffect(function () {
+        var alive = true;
+        fetch(SUBAGENT_ROUTING_PATH)
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            if (!alive) return;
+            if (!body || body.ok === false || !body.subagentRouting) {
+              setError((body && body.error) || L('读不到这组设置'));
+              return;
+            }
+            setForm(body.subagentRouting);
+          })
+          .catch(function (err) { if (alive) setError(String((err && err.message) || err)); });
+        return function () { alive = false; };
+      }, []);
+
+      var patchForm = function (patch) {
+        setForm(function (prev) { return Object.assign({}, prev, patch); });
+        setNote(null);
+      };
+
+      var save = function () {
+        setBusy(true);
+        setError(null);
+        setNote(null);
+        fetch(SUBAGENT_ROUTING_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(form),
+        })
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            setBusy(false);
+            if (body && body.subagentRouting) setForm(body.subagentRouting);
+            if (!body || body.ok === false) {
+              setError((body && body.error) || L('保存失败'));
+              return;
+            }
+            setNote(L('已保存。要让这组设置生效，需要重载插件。'));
+          })
+          .catch(function (err) {
+            setBusy(false);
+            setError(String((err && err.message) || err));
+          });
+      };
+
+      var head = h('div', { style: styles.block },
+        h('div', { style: styles.title }, L('子代理模型路由')),
+        h('div', { style: styles.muted },
+          L('让每个子代理按任务性质跑在不同的模型上：先判型，再把子代理自己的请求改写过去。'),
+        ),
+      );
+
+      if (form === null) {
+        return h('div', { style: styles.card }, head,
+          error ? h('div', { style: styles.error }, error) : h('div', { style: styles.loading }, L('读取中…')),
+        );
+      }
+
+      var textField = function (label, key, hint) {
+        return h('label', { key: key, style: styles.block },
+          h('div', { style: styles.entryTitleSub }, label),
+          hint ? h('div', { style: styles.muted }, hint) : null,
+          h('input', {
+            type: 'text',
+            style: styles.input,
+            value: String(form[key] ?? ''),
+            onChange: function (event) { patchForm({ [key]: event.target.value }); },
+          }),
+        );
+      };
+
+      var numberField = function (label, key, hint) {
+        return h('label', { key: key, style: styles.block },
+          h('div', { style: styles.entryTitleSub }, label),
+          hint ? h('div', { style: styles.muted }, hint) : null,
+          h('input', {
+            type: 'number',
+            style: styles.input,
+            value: String(form[key] ?? ''),
+            onChange: function (event) { patchForm({ [key]: Number(event.target.value) }); },
+          }),
+        );
+      };
+
+      return h('div', { style: styles.card },
+        head,
+
+        h('label', { style: styles.toggleRow },
+          h('input', {
+            type: 'checkbox',
+            checked: form.enabled === true,
+            onChange: function (event) { patchForm({ enabled: event.target.checked }); },
+          }),
+          L('开启子代理模型路由'),
+        ),
+        h('div', { style: styles.warn }, L('改完要重载插件才生效（这一组不是热生效的）。')),
+
+        h('label', { style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('判型时机')),
+          h('div', { style: styles.muted }, L('off 完全不判；once 只在指令里带 /route 或 /jev 时判；auto 每轮都判。')),
+          h('select', {
+            style: styles.input,
+            value: String(form.mode ?? 'auto'),
+            onChange: function (event) { patchForm({ mode: event.target.value }); },
+          },
+            h('option', { value: 'off' }, L('off — 不判')),
+            h('option', { value: 'auto' }, L('auto — 每轮判')),
+            h('option', { value: 'once' }, L('once — 只认 /route 与 /jev')),
+          ),
+        ),
+
+        h('label', { style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('判定服务')),
+          h('div', { style: styles.muted }, L('bai、openrouter、typesafe 三选一；它决定下面端点与密钥的出厂值。')),
+          h('select', {
+            style: styles.input,
+            value: String(form.provider ?? 'openrouter'),
+            onChange: function (event) { patchForm({ provider: event.target.value }); },
+          },
+            h('option', { value: 'openrouter' }, 'openrouter'),
+            h('option', { value: 'typesafe' }, 'typesafe'),
+            h('option', { value: 'bai' }, 'bai'),
+          ),
+        ),
+
+        textField(L('端点'), 'endpoint', L('必须是 http(s) 地址。')),
+        textField(L('接口路径'), 'apiPath', L('以 / 开头。')),
+        textField(L('模型'), 'model', L('TypeSafe 的模型 id 或别名。')),
+        h('label', { style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('密钥（或存密钥的环境变量名）')),
+          h('div', { style: styles.muted },
+            form.keyConfigured
+              ? (form.apiKeyEnvName
+                ? L('已经配好（读环境变量 ' + form.apiKeyEnvName + '）。要换就在这里重填；留空则沿用。')
+                : L('已经配好（直接存在插件设置里）。要换就在这里重填；留空则沿用。'))
+              : L('还没有配。填环境变量名或直接填密钥都行。'),
+          ),
+          h('input', {
+            type: 'password',
+            style: styles.input,
+            placeholder: form.keyConfigured ? L('留空 = 沿用已保存的那一枚') : '',
+            value: String(form.apiKeyEnv ?? ''),
+            onChange: function (event) { patchForm({ apiKeyEnv: event.target.value }); },
+          }),
+        ),
+        numberField(L('超时（毫秒）'), 'timeoutMs', L('不得小于 50。判超时这一轮就不路由，对话照常。')),
+        numberField(L('上送判定的文本上限（字符）'), 'stateChars', L('不得小于 100。')),
+
+        h('div', { style: styles.muted }, L('角色模型使用出厂预设，暂不支持在此修改。')),
+        h('div', { style: styles.muted },
+          L('填错不会让插件崩，但那一组设置也不会生效——保存时会先按运行时同一套规则校验。'),
+        ),
+
+        error ? h('div', { style: styles.error }, error) : null,
+        note ? h('div', { style: styles.muted }, note) : null,
+
+        h('div', { style: styles.block },
+          h('button', {
+            type: 'button',
+            disabled: busy,
+            onClick: save,
+            style: styles.btnPrimary || styles.btn,
+          }, busy ? L('保存中…') : L('保存')),
+        ),
+      );
+    }
+
     function MiniRemotePanel() {
       // —— 名单那一层要的三样东西。**hook 全排在函数开头**：这一屏有两层，下面按
       //    「在看某一台 / 在看名单」分两头返回；hook 排在分支之后的话，切换那一瞬间
@@ -7395,6 +7582,20 @@ window.__ModuleLoader__.load({
             label: () => ct('settingsTitle', L('遥控设置')),
           },
           MiniRemoteSettingsTab,
+        );
+      });
+
+      // 子代理模型路由（自 dsh-subagent-custom 并入）也走同一个设置页槽位，
+      // 排在「遥控设置」之后（order 3）。同样等声明出现再注册。
+      ctx.slots.inject('settings.section', function () {
+        return ctx.slots.register(
+          {
+            name: 'settings.section',
+            id: 'subagent-routing',
+            order: 3,
+            label: () => ct('subagentRoutingTitle', L('子代理模型路由')),
+          },
+          SubagentRoutingSettingsTab,
         );
       });
     }

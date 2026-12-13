@@ -1843,9 +1843,12 @@ function buildSend({ running = false, serverSays = { ok: true }, rejects = false
     state, inputEl: input,
     Date: { now: () => 1700000000000 },
     unlockAudio: () => {},
-    // send() 会无条件把页面拉回底部（见 lib/page.html 里那段注释），所以要给它一个 mainEl。
+    // send() 会无条件把页面拉回底部（见 lib/page-render.js 里「按发送回到底部」那段），
+    // 所以给它一个 mainEl 和滚动权威那两个入口的替身。真实现的细节由
+    // scrollRunner / sendChatRunner 那两条线真跑，这里只验「发送这一刻有没有喊它们」。
     mainEl,
-    setChatTop: (top) => { mainEl.scrollTop = top },
+    chatResumeFollow: (force) => { sandbox.__resumed.push(force === true) },
+    chatScrollToBottom: () => { mainEl.scrollTop = mainEl.scrollHeight },
     render: () => renders.push(state.mode),
     // 记下 setRunning 被调用的**那一刻**滚动条在哪。发送开头先回到底，
     // 执行区展开后的第二次贴底由下面 sendChatRunner 的完整回归覆盖。
@@ -1856,6 +1859,7 @@ function buildSend({ running = false, serverSays = { ok: true }, rejects = false
     escapeHtml: md.escapeHtml,
     MAX_UPLOAD: 50 * 1024 * 1024,
     currentTrajectoryTurn: () => null, // 测试桩：没有轨迹数据时返回 null
+    __resumed: [],
     api: (path, opts) => {
       calls.push({ path, opts })
       return rejects ? Promise.reject(new Error('发不出去')) : Promise.resolve(serverSays)
@@ -1864,7 +1868,7 @@ function buildSend({ running = false, serverSays = { ok: true }, rejects = false
   // eslint-disable-next-line no-new-func
   const build = new Function(...Object.keys(sandbox), `${html.slice(s2, e2)}\nreturn send;`)
   const send = build(...Object.values(sandbox))
-  return { send, input, calls, toasts, renders, runnings, state, els, mainEl, scrollAtSetRunning }
+  return { send, input, calls, toasts, renders, runnings, state, els, mainEl, scrollAtSetRunning, resumed: sandbox.__resumed }
 }
 
 // ---------------------------------------------------------------------------
@@ -1910,69 +1914,6 @@ test('聊天模式下，正在写的那段跟在最后一条消息后面', () =>
   const live = out.indexOf('正在写')
   assert.ok(live > said, '要排在整串消息后面')
   assert.match(out, /class="live"/)
-})
-
-/**
- * 渲染一次，返回渲染后的滚动位置。用来盯「会不会把用户拽回底部」。
- *
- * 假 mainEl 的 scrollHeight 不会自己变，所以渲染后 scrollTop 只有三种结果：
- *   1. 被设成 scrollHeight —— 跟到底了；
- *   2. **被对齐到回答开头**（2026-09-24 之后新增的第三条路，见 renderChat 的 scrollChat）；
- *   3. 原样不动 —— 没打扰用户。
- *
- * 假 replyEl 必须能 `querySelector('.live')`，否则第 2 条会静默退化成空操作，
- * 测试就测了个寂寞。`.live` 的开头固定在 800，容器顶固定在 0。
- */
-function scrollAfterRender(state, { scrollTop, scrollHeight, clientHeight }) {
-  const replyEl = {
-    innerHTML: '',
-    querySelector(sel) {
-      if (sel !== '.live') return null
-      return this.innerHTML.includes('class="live"')
-        ? { getBoundingClientRect: () => ({ top: 800 }) } : null
-    },
-  }
-  const mainEl = {
-    classList: { remove() {} }, scrollTop, scrollHeight, clientHeight,
-    getBoundingClientRect: () => ({ top: 0 }),
-  }
-  const lb = html.indexOf('function liveBlock')
-  // eslint-disable-next-line no-new-func
-  const build = new Function(
-    'state', 'replyEl', 'mainEl', 'timeLabel',
-    renderChatCode(),
-  )
-  build(state, replyEl, mainEl, () => '12:00')()
-  return mainEl.scrollTop
-}
-
-test('用户翻上去看历史时，不把他拽回底部', () => {
-  // 用户 2026-09-22 实机提的：「有动画的时候手机端页面运动到上面都会自动调回底部，
-  // 这种机制没必要吧。」原来每次重画都无条件滚到底，而鲸鱼娘一帧一动、流式一秒七次，
-  // 于是想往上翻根本翻不动——手一松就被拽回去。
-  const state = {
-    running: true,
-    live: '正在写',
-    history: [
-      { role: 'user', text: '一条指令', timestamp: 1 },
-      { role: 'assistant', text: '一条回答', timestamp: 2 },
-    ],
-  }
-
-  // 用户翻在上面（离底部 800px）：别动他的位置
-  const up = scrollAfterRender(state, { scrollTop: 100, scrollHeight: 2000, clientHeight: 0 })
-  assert.equal(up, 100, '用户翻上去看历史，不该被拽回底部')
-
-  // 本来就在底部：**不再跟着滚到末尾，改成把回答的开头对齐到顶部**
-  // （2026-09-24 用户提的「回答出现时页面应该停留在回答的开头而非末尾」）。
-  // 开头在 800，容器顶在 0：1990 + 800 - 12 = 2778。
-  const bottom = scrollAfterRender(state, { scrollTop: 1990, scrollHeight: 2000, clientHeight: 0 })
-  assert.equal(bottom, 2778, '本来就在底部，就把回答开头拉上来（不是滚到末尾）')
-
-  // 差几个像素（手指惯性、地址栏收起）也算在底部——48px 容差现在管的是
-  // 「要不要动他」这件事：1960 + 800 - 12 = 2748。
-  const near = scrollAfterRender(state, { scrollTop: 1960, scrollHeight: 2000, clientHeight: 0 })
-  assert.equal(near, 2748, '差一点点也算在底部，同样把开头拉上来')
 })
 
 test('按发送时，不管翻到哪儿都立刻回到底部', () => {
@@ -2811,103 +2752,6 @@ test('回答对象没有 timestamp 时也不跳——没有判据就不动', () 
   assert.equal(r.mainEl.scrollTop, 1200, '没有判据就不该跳')
 })
 
-/**
- * 聊天模式的滚动：**回答的开头才是要读的地方，不是末尾。**
- *
- * 用户 2026-09-24 提的：「聊天模式下，回答出现时，页面也应该停留在回答的开头
- * 而非末尾，这样用户不用往上滚到开头」。
- *
- * 这推翻了原先那条「聊天模式照旧黏底（用户只说了单帧）」——当时他只说了单帧，
- * 所以聊天模式特意保持原样。现在口径变了，测试跟着变，不是测试写错了。
- */
-function chatRunner({
-  latest, live, history = [], scrollTop = 0, scrollHeight = 2000,
-  liveTop = 800, saidTop = 600, mainTop = 0, clientHeight = 0,
-} = {}) {
-  // 假的 replyEl：querySelector / querySelectorAll 靠扫 innerHTML 里的 class 字符串，
-  // 不真去解析 HTML——够用，而且渲染细节变了也不会误红。
-  const replyEl = {
-    innerHTML: '',
-    querySelector(sel) {
-      if (sel !== '.live') return null
-      return this.innerHTML.includes('class="live"')
-        ? { getBoundingClientRect: () => ({ top: liveTop }) } : null
-    },
-    querySelectorAll(sel) {
-      if (sel !== '.said') return []
-      const n = (this.innerHTML.match(/class="said"/g) || []).length
-      return Array.from({ length: n }, (_, i) => ({
-        getBoundingClientRect: () => ({ top: saidTop + i * 10 }),
-      }))
-    },
-  }
-  const mainEl = {
-    classList: { remove() {} },
-    scrollTop, scrollHeight, clientHeight,
-    getBoundingClientRect: () => ({ top: mainTop }),
-  }
-  const state = { mode: 'chat', history, live: live || '', latest, boundSessionId: 's1' }
-  const lb = html.indexOf('function liveBlock')
-  assert.ok(lb > 0, '在 page.html 里找不到 liveBlock')
-  // eslint-disable-next-line no-new-func
-  const build = new Function(
-    'state', 'replyEl', 'mainEl', 'timeLabel',
-    renderChatCode(),
-  )
-  return { render: build(state, replyEl, mainEl, () => '12:00'), state, mainEl, replyEl }
-}
-
-/**
- * 连续几轮渲染用的假布局：矩形随 scrollTop 移动，scrollTop 也像真浏览器一样
- * 夹到合法范围。layout 只在 innerHTML 重写时更新，保留「先量旧页、再换新页」的顺序。
- */
-function chatSequenceRunner(layout) {
-  const state = { mode: 'chat', history: [], live: '', latest: null, boundSessionId: 's1' }
-  let geometry = { height: 0, saidTops: [], liveTop: 0 }
-  const mainEl = {
-    classList: { remove() {} }, clientHeight: 600, scrollHeight: 0, _scrollTop: 0,
-    get scrollTop() { return this._scrollTop },
-    set scrollTop(top) {
-      const max = Math.max(0, this.scrollHeight - this.clientHeight)
-      this._scrollTop = Math.max(0, Math.min(top, max))
-    },
-    getBoundingClientRect: () => ({ top: 0 }),
-  }
-  const node = (top) => ({
-    getBoundingClientRect: () => ({ top: top - mainEl.scrollTop }),
-  })
-  const replyEl = {
-    _html: '',
-    get innerHTML() { return this._html },
-    set innerHTML(value) { this._html = value; syncLayout() },
-    querySelector(sel) {
-      if (sel !== '.live' || !this._html.includes('class="live"')) return null
-      return node(geometry.liveTop)
-    },
-    querySelectorAll(sel) {
-      if (sel !== '.said') return []
-      const n = (this._html.match(/class="said"/g) || []).length
-      return Array.from({ length: n }, (_, i) => node(geometry.saidTops[i]))
-    },
-  }
-  function syncLayout() {
-    geometry = layout(state)
-    mainEl.scrollHeight = geometry.height
-    mainEl.scrollTop = mainEl.scrollTop
-  }
-  const lb = html.indexOf('function liveBlock')
-  assert.ok(lb > 0, '在 page.html 里找不到 liveBlock')
-  // eslint-disable-next-line no-new-func
-  const build = new Function(
-    'state', 'replyEl', 'mainEl', 'timeLabel',
-    renderChatCode(),
-  )
-  const render = build(state, replyEl, mainEl, () => '12:00')
-  syncLayout()
-  mainEl.scrollTop = mainEl.scrollHeight
-  return { state, mainEl, render }
-}
-
 /** 把真实 send() 和 renderChat() 放进同一份滚动状态里，覆盖异步回显的完整顺序。 */
 function sendChatRunner({ manual = false } = {}) {
   let releaseSend = null
@@ -3019,422 +2863,358 @@ test('发送等待期间用户上翻：异步回显不能用过期发送标记�
   assert.equal(r.mainEl.scrollTop, 200, '发送是之前点的，现在的阅读位置才是作数的')
 })
 
-test('图片加载后：跟随底部才贴底，上翻阅读则保持原位置', async () => {
-  const start = renderSrc.indexOf('function followChatImages')
-  const end = renderSrc.indexOf('function renderChat', start)
-  const helperStart = renderSrc.indexOf('function rememberChatPosition')
-  const helperEnd = renderSrc.indexOf('function releaseChatScrollGuard', helperStart)
-  const img = { complete: false, addEventListener(name, fn) { if (name === 'load') this.onload = fn }, removeEventListener() {} }
-  const replyEl = { querySelectorAll: (selector) => selector === 'img' ? [img] : [] }
-  const mainEl = { scrollTop: 300, scrollHeight: 2000 }
-  const run = new Function('replyEl', 'mainEl', 'atBottom',
-    `var chatFollowBottom = true; var chatBottomScheduled = false;
-     ${renderSrc.slice(helperStart, helperEnd)}
-     ${renderSrc.slice(start, end)}
-     return { followChatImages, setFollow: function(v){ chatFollowBottom = v; } };`)(replyEl, mainEl, () => true)
-  run.followChatImages()
-  mainEl.scrollHeight = 2600
-  img.naturalWidth = 320
-  img.onload()
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(mainEl.scrollTop, 2600, '底部跟随者看到图片撑开后仍贴底')
-
-  mainEl.scrollTop = 300
-  run.setFollow(false)
-  img.onload()
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.equal(mainEl.scrollTop, 300, '用户已上翻，再加载图片也不能抢位置')
-})
-
-test('整块替换暂时变矮：位置修正在同一同步块完成，不留下中间帧', async () => {
-  const helperStart = renderSrc.indexOf('function rememberChatPosition')
-  const helperEnd = renderSrc.indexOf('function releaseChatScrollGuard', helperStart)
-  const mainEl = { scrollTop: 13866, scrollHeight: 14455 }
-  const run = new Function('mainEl', 'atBottom',
-    `var chatFollowBottom = true; var chatBottomScheduled = false;
-     ${renderSrc.slice(helperStart, helperEnd)}
-     return { scrollBottomWithLayout, setFollow: function(v){ chatFollowBottom = v; } };`)(mainEl, () => true)
-  run.scrollBottomWithLayout()
-  assert.equal(mainEl.scrollTop, 14455, '同一同步块立即修正，不再把可见工作留到下一帧')
-  mainEl.scrollHeight = 17801
-  run.scrollBottomWithLayout()
-  assert.equal(mainEl.scrollTop, 17801, '图片布局恢复后仍走同一同步入口')
-})
-
-test('同一张图重画时保留旧宽高，真图加载后恢复自然布局', () => {
-  const start = renderSrc.indexOf('function chatImageKey')
-  const end = renderSrc.indexOf('/** 图片会后撑高', start)
-  const makeImg = (width, height) => ({
-    attrs: { 'data-attach-image': 'sha256:same', src: 'blob:same' },
-    style: {
-      values: {},
-      set width(value) { this.values.width = value },
-      set height(value) { this.values.height = value },
-      removeProperty(name) { delete this.values[name] },
+/**
+ * 聊天页滚动的**新**跑法（2026-12-13 收敛成「单一权威」之后）。
+ *
+ * 这里不再给每个旧状态各造一个替身，而是把真页面那套**整段装进来**：
+ * renderChatCode() 的切片里已经有 chatSticky / chatSetTop / chatAfterContentChange /
+ * chatOnScroll / chatResumeFollow / chatNoticeNewContent 那一整套，替身只补三件
+ * 真浏览器才有的东西：
+ *   ① mainEl 像浏览器一样把 scrollTop 夹进 [0, scrollHeight - clientHeight]，
+ *      并记下**每一次写入**（就是真机上 __scrollLog 那本账，位置没变也照记）；
+ *   ② 节点的矩形是**视口坐标**（文档位置 - scrollTop），和真 DOM 一致；
+ *   ③ #reply 里有没有 .live 由渲染出来的 HTML 说了算（querySelector 扫 class 字符串）。
+ *
+ * 三种动因各有各的入口，不许混：
+ *   · render()          整块重画（快照来了 / 换会话 / 落定）
+ *   · grow()            内容尺寸变了（流式长高、图片晚到、键盘改高度）
+ *   · userScrollTo()    用户手动滚（位置先动，再跑页面上那根 scroll 线）
+ */
+function scrollRunner({ clientHeight = 700, height = 3000, liveTop = 3000 } = {}) {
+  const world = { height, liveTop }
+  const writes = []          // [from, to]：真机上 __scrollLog 里那本账
+  const mainEl = {
+    classList: { remove() {} },
+    clientHeight,
+    scrollHeight: world.height,
+    _top: 0,
+    get scrollTop() { return this._top },
+    set scrollTop(value) {
+      const max = Math.max(0, this.scrollHeight - this.clientHeight)
+      const next = Math.max(0, Math.min(Number(value) || 0, max))
+      writes.push([this._top, next])
+      this._top = next
     },
-    getAttribute(name) { return this.attrs[name] || null },
-    getBoundingClientRect: () => ({ width, height }),
-    complete: false, naturalWidth: 0,
-    addEventListener(name, fn) { if (name === 'load') this.onload = fn },
-    removeEventListener() {},
-  })
-  const oldImg = makeImg(300, 200)
-  const nextImg = makeImg(300, 200)
-  let current = [oldImg]
-  const replyEl = { querySelectorAll: () => current }
-  const run = new Function('replyEl', `${renderSrc.slice(start, end)}
-    return { captureChatImageBoxes, restoreChatImageBoxes };`)(replyEl)
-  const boxes = run.captureChatImageBoxes()
-  current = [nextImg]
-  run.restoreChatImageBoxes(boxes)
-  assert.equal(nextImg.style.values.width, '300px')
-  assert.equal(nextImg.style.values.height, '200px')
-  nextImg.complete = true
-  nextImg.naturalWidth = 320
-  nextImg.onload()
-  assert.equal(nextImg.style.values.width, undefined)
-  assert.equal(nextImg.style.values.height, undefined)
+    getBoundingClientRect: () => ({ top: 0 }),
+  }
+  const state = { mode: 'chat', history: [], live: '', latest: null, boundSessionId: 's1', queued: [] }
+  // 文档坐标 → 视口坐标：和真 DOM 一样，容器一滚，矩形就跟着走。
+  const node = (docTop) => ({ getBoundingClientRect: () => ({ top: docTop - mainEl.scrollTop }) })
+  // 浏览器会替我们做的两件事：内容变高变矮之后更新 scrollHeight；变矮时把位置夹回来。
+  const sync = () => {
+    mainEl.scrollHeight = world.height
+    const max = Math.max(0, mainEl.scrollHeight - clientHeight)
+    if (mainEl._top > max) mainEl._top = max
+  }
+  const replyEl = {
+    _html: '',
+    get innerHTML() { return this._html },
+    set innerHTML(value) { this._html = value; sync() },
+    querySelector(sel) {
+      if (sel !== '.live') return null
+      return this._html.includes('class="live"') ? node(world.liveTop) : null
+    },
+    querySelectorAll(sel) {
+      if (sel !== '.said') return []
+      const n = (this._html.match(/class="said"/g) || []).length
+      return Array.from({ length: n }, () => node(world.liveTop))
+    },
+  }
+  // eslint-disable-next-line no-new-func
+  const build = new Function('state', 'replyEl', 'mainEl', 'timeLabel', 'requestAnimationFrame',
+    renderChatCode().replace('return renderChat;', '')
+    + '\nfunction render() { renderChat(); }'
+    + `\nreturn { renderChat, onMainScroll, contentChanged: chatAfterContentChange,
+         sticky: function () { return chatSticky; }, left: function () { return chatLeft; } };`)
+  // 重画期间会把「自己写出来的滚动事件」挡掉（chatScrollGuard），下一帧才放开。
+  // 这里把那一帧做成同步的：测试要在重画之后紧接着模拟一次用户手势。
+  const api = build(state, replyEl, mainEl, () => '12:00', (fn) => fn())
+  return {
+    state, mainEl, replyEl, writes, world,
+    top: () => mainEl.scrollTop,
+    sticky: () => api.sticky(),
+    left: () => api.left(),
+    render: () => api.renderChat(),
+    /** 内容尺寸变了（重画之外的那条路：流式长高、图片晚到、键盘改高度）。 */
+    grow: (patch) => { if (patch) Object.assign(world, patch); sync(); api.contentChanged() },
+    /** 用户手动滚到某个位置：位置先动（这是手势，不算程序写入），再跑那根 scroll 线。 */
+    userScrollTo(top) {
+      mainEl._top = Math.max(0, Math.min(top, mainEl.scrollHeight - clientHeight))
+      api.onMainScroll()
+    },
+  }
+}
+
+/**
+ * 一场「已经停在回答第一行」的现场：内容总高 3800、一屏 700、回答第一行在文档 3000。
+ * 停住的位置 = 3000 - 12 = 2988。
+ */
+function frozenRunner() {
+  const p = scrollRunner({ height: 3000, liveTop: 3000 })
+  p.state.history = [{ role: 'user', text: '问一句', timestamp: 1 }]
+  p.state.live = '一条很长的回答'
+  p.render()                  // 贴底 2300
+  p.grow({ height: 3400 })    // 跟着长到 2700
+  p.grow({ height: 3688 })    // 第一行正好顶到视口顶部：写到 2988
+  p.grow({ height: 3800 })    // 再长一点：确认这一轮已经停住（这一下不写）
+  return p
+}
+
+test('流式回答在长的时候，页面跟着底部走', () => {
+  const p = scrollRunner()
+  p.state.history = [{ role: 'user', text: '问一句', timestamp: 1 }]
+  p.state.live = '第一行'
+  p.render()
+  assert.equal(p.top(), 2300, '先贴底：内容 3000、一屏 700')
+
+  p.grow({ height: 3400 })
+  assert.equal(p.top(), 2700, '回答长高 400，页面跟着走 400')
+  p.grow({ height: 3600 })
+  assert.equal(p.top(), 2900, '继续跟着长')
+  assert.equal(p.sticky(), true, '还在跟随')
+  assert.deepEqual(p.writes, [[0, 2300], [2300, 2700], [2700, 2900]],
+    '每一次都是「贴底」，而且都写在同一个入口里')
 })
 
-test('轨迹合并重画走模式总分发，不绕过完整模式的穿插', () => {
-  const start = renderSrc.indexOf('function renderSoon')
-  const end = renderSrc.indexOf('function renderChat', start)
-  let dispatched = 0
-  let directChat = 0
-  const renderSoon = new Function('render', 'renderChat', 'requestAnimationFrame',
-    `var renderSoonPending = false; ${renderSrc.slice(start, end)} return renderSoon;`)(
-      () => { dispatched += 1 }, () => { directChat += 1 }, (fn) => fn())
-  renderSoon()
-  assert.equal(dispatched, 1)
-  assert.equal(directChat, 0, '不能把完整模式的帧直接写死成聊天重画')
+test('回答正文第一行顶到视口顶部：精确停在它上面 12px', () => {
+  const p = frozenRunner()
+  assert.equal(p.top(), 2988, '停在第一行上面 12px（3000 - 12），不是贴底、也不冲过一屏')
+  assert.equal(p.sticky(), false, '这一轮到此为止：跟随的状态关掉')
 })
 
-test('视口变化只在跟随底部时补偿，不再无条件滚到底', () => {
+test('第一行到顶之后内容继续长：一次都不写，页面一格不动', () => {
+  const p = frozenRunner()
+  const before = p.writes.length
+  p.grow({ height: 5000 })
+  p.grow({ height: 9000 })
+  p.render()
+  assert.equal(p.writes.length, before, '内容长了几千像素，没有任何一次写入')
+  assert.equal(p.top(), 2988, '位置原样不动')
+})
+
+test('回答落定（写完）不发生任何跳动：零写入，就停在原处', () => {
+  const p = frozenRunner()
+  const before = p.writes.length
+  // 落定那一刻：流式块换成落定的回答块，历史里多出这一条，内容总高也变了。
+  p.state.live = ''
+  p.state.history = p.state.history.concat([{ role: 'assistant', text: '一条很长的回答', timestamp: 2 }])
+  p.grow({ height: 3900 })
+  p.render()
+  p.render()
+  assert.equal(p.writes.length, before, '落定前后一次都没写')
+  assert.equal(p.top(), 2988, '停在第一行，不跳回开头、也不跳回页尾')
+})
+
+test('用户手动上翻之后：内容增长、重画、图片晚到都不抢位置', () => {
+  const p = scrollRunner()
+  p.state.history = [{ role: 'user', text: '问一句', timestamp: 1 }]
+  p.state.live = '一条回答'
+  p.render()
+  p.userScrollTo(1000)             // 他往上翻到 1000 去读
+  assert.equal(p.sticky(), false, '上翻就把跟随关掉')
+  assert.equal(p.left(), true, '而且记住「是他自己走的」')
+
+  const before = p.writes.length
+  p.grow({ height: 8000 })         // 回答猛长
+  p.render()                       // 快照来了、整块重画
+  p.grow({ height: 8600 })         // 图片晚到，又撑高 600
+  p.render()
+  assert.equal(p.writes.length, before, '一次都没写：重画、长高、图片都不许抢位置')
+  assert.equal(p.top(), 1000, '他读到哪就是哪')
+})
+
+test('他自己滑回底部，才恢复跟随', () => {
+  const p = scrollRunner()
+  p.state.history = [{ role: 'user', text: '问一句', timestamp: 1 }]
+  p.state.live = '一条回答'
+  p.render()
+  p.userScrollTo(1000)
+  p.grow({ height: 3400 })
+  assert.equal(p.top(), 1000, '翻上去的时候不跟')
+
+  p.userScrollTo(p.mainEl.scrollHeight)   // 自己滑回最底下
+  assert.equal(p.sticky(), true, '回到低部就恢复跟随')
+  p.grow({ height: 3600 })
+  assert.equal(p.top(), 2900, '之后内容再长，页面继续跟着（3600 - 700）')
+  // 再长就轮到「第一行到顶」那一条了：停止跟随、停在第一行上方 12px。
+  p.grow({ height: 4000 })
+  assert.equal(p.top(), 2988, '第一行顶到视口顶部之后又停住（3000 - 12）')
+})
+
+test('新的一轮（历史里多了一条用户指令）重新开始跟随', () => {
+  const p = frozenRunner()
+  assert.equal(p.sticky(), false, '上一轮停在第一行')
+  // 下一轮：本地回显（或快照）把新指令塞进历史，新的回答在更下面的地方长出来。
+  p.state.history = p.state.history.concat([{ role: 'user', text: '接着说', timestamp: 9 }])
+  p.state.live = '新一轮的第一行'
+  p.grow({ height: 4700, liveTop: 4400 })
+  p.render()
+  assert.equal(p.sticky(), true, '新的一轮要重新跟')
+  assert.equal(p.top(), 4000, '先贴底（4700 - 700），别停在上一轮的第一行上')
+})
+
+test('一轮里工具调用把 live 清空再长出来：不算新一轮，不重新跟随', () => {
+  const p = frozenRunner()
+  const before = p.writes.length
+  p.state.live = ''
+  p.render()
+  p.state.live = '工具跑完了，接着写'
+  p.grow({ height: 4000 })
+  p.render()
+  assert.equal(p.writes.length, before, '同一轮的工具调用不许把页面从停住的位置拽走')
+  assert.equal(p.sticky(), false)
+})
+
+test('「停住」只发生在正在写的那一段上：打开会话仍是贴底', () => {
+  const p = scrollRunner({ height: 5000, liveTop: 100 })
+  p.state.history = [{ role: 'assistant', text: '一条很长的旧回答', timestamp: 1 }]
+  p.render()
+  assert.equal(p.top(), 4300, '落定的旧回答再长，打开会话也是贴底（5000 - 700）')
+})
+
+test('发送：立刻回到底部并把跟随重新打开', () => {
+  const t = buildSend()
+  t.mainEl.scrollTop = 100
+  t.input.value = '一条指令'
+  t.send()
+  assert.equal(t.resumed[0], true, '按发送这一个动作是 force：用户先前翻到哪儿都作废')
+  assert.equal(t.mainEl.scrollTop, 1000, '发送本该无条件回到底部（发送前翻在 100）')
+})
+
+// ---------------------------------------------------------------------------
+// 结构：七个写入点收敛成一个、旧状态全部退役
+// ---------------------------------------------------------------------------
+
+const SCROLL_FILES = ['page-render.js', 'page-trajectory.js', 'page-core.js', 'page-app.js', 'page-ui.js']
+
+function scrollSources() {
+  return SCROLL_FILES.map((f) => [f, readFileSync(new URL(`../lib/${f}`, import.meta.url), 'utf8')])
+}
+
+test('滚动只有一个写入点：全页只有 chatSetTop 会写 mainEl.scrollTop', () => {
+  const hits = []
+  for (const [f, src] of scrollSources()) {
+    src.split('\n').forEach((line, i) => {
+      if (/\bmain(El)?\s*\.scrollTop\s*=/.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`)
+    })
+  }
+  assert.equal(hits.length, 1,
+    `除了 chatSetTop 那一处，还有人直接写 mainEl.scrollTop：\n${hits.join('\n')}`)
+  assert.match(hits[0], /^page-render\.js:\d+: mainEl\.scrollTop = target;$/, '唯一那一处是 chatSetTop')
+})
+
+test('旧的那套滚动状态全部退役（不留死代码，也不再有人读它）', () => {
+  const retired = [
+    'chatFollowBottom', 'chatFrozen', 'chatRememberedTop',
+    'pinnedAnswerSpot', 'pinnedAnswerKey', 'livePinned', 'seenSettledKey', 'settledAnswerKey',
+    'scrollSentMessage', 'scrollSentSession', 'setChatTop', 'pinToTop', 'scrollChat',
+    'scrollBottomWithLayout', 'captureChatBottom', 'rememberChatPosition',
+    'beginSentMessageFollow', 'followLive', 'scheduleChatBottom',
+  ]
+  const bad = []
+  for (const [f, src] of scrollSources()) {
+    for (const name of retired) if (src.includes(name)) bad.push(`${f}：${name}`)
+  }
+  assert.deepEqual(bad, [], `这些旧状态应该已经删干净：\n${bad.join('\n')}`)
+})
+
+test('键盘/视口变化只喊滚动权威，不在 page-app 里自己判断跟不跟随', () => {
   const app = readFileSync(new URL('../lib/page-app.js', import.meta.url), 'utf8')
   const start = app.indexOf('// 可见视口高度写进')
   const end = app.indexOf('// 键盘弹起时收窄输入条', start)
+  assert.ok(start > 0 && end > start, '找不到可见视口那一段')
   const section = app.slice(start, end)
-  assert.match(section, /chatFollowBottom/)
-  assert.match(section, /scrollBottomWithLayout\(\)/)
-  assert.doesNotMatch(section, /if \(main\) main\.scrollTop = main\.scrollHeight/)
+  assert.match(section, /chatScrollToBottom\(\)/, '要喊滚动权威那一个入口')
+  assert.doesNotMatch(section, /\.scrollTop\s*=/, '自己不许再写位置')
+  assert.doesNotMatch(section, /chatSticky|atBottom|chatLeft/, '也不许自己算「跟不跟随」')
 })
 
-test('程序移到回答开头后，统一写入口同步取消底部跟随', () => {
-  const start = renderSrc.indexOf('function setChatTop')
-  const end = renderSrc.indexOf('/** 贴底必须', start)
-  const mainEl = { scrollTop: 0 }
-  const run = new Function('mainEl', 'atBottom',
-    `var chatFollowBottom = true; var chatRememberedTop = 0;
-     ${renderSrc.slice(start, end)}
-     return { setChatTop, follow: () => chatFollowBottom, remembered: () => chatRememberedTop };`)(mainEl, () => false)
-  run.setChatTop(500)
-  assert.equal(mainEl.scrollTop, 500)
-  assert.equal(run.follow(), false)
-  assert.equal(run.remembered(), 500)
+test('完整模式与聊天模式共用同一套滚动判定（完整模式不许另写一套）', () => {
+  const a = renderSrc.indexOf('function renderFull')
+  const b = renderSrc.indexOf('function bindTraj', a)
+  assert.ok(a > 0 && b > a, '找不到 renderFull')
+  const body = renderSrc.slice(a, b)
+  assert.match(body, /chatNoticeNewContent\(\)/, '新的一轮判定')
+  assert.match(body, /var keepTop = chatSticky \? null : mainEl\.scrollTop/, '不跟随就记位置')
+  assert.match(body, /restoreScrollTop\(keepTop\)/, '画完原样还回去')
+  assert.match(body, /chatAfterContentChange\(\)/, '跟随/停住只走那一处判定')
+  assert.doesNotMatch(body, /\.scrollTop\s*=/, '完整模式不许自己写位置')
 })
 
-test('底部恰好等于上次对齐位置时，也不能误判成离开底部', () => {
-  const start = renderSrc.indexOf('function captureChatBottom')
-  const end = renderSrc.indexOf('function rememberChatPosition', start)
-  const mainEl = { scrollTop: 1200 }
-  const capture = new Function('mainEl', 'state', 'atBottom', 'pinnedAnswerSpot',
-    `var chatFollowBottom = true; var chatRememberedTop = 1200;
-     ${renderSrc.slice(start, end)} return captureChatBottom;`)(
-      mainEl, { live: '' }, () => true, 1200)
-  assert.equal(capture(), true, 'actual=true 时早退分支不许把人判成不跟随')
+test('图片加载只触发那一次判定，不再自己判断贴不贴底', () => {
+  const a = renderSrc.indexOf('function followChatImages')
+  const b = renderSrc.indexOf('/** 内容完全相同时不重写 DOM', a)
+  assert.ok(a > 0 && b > a, '找不到 followChatImages')
+  const body = renderSrc.slice(a, b)
+  assert.match(body, /chatAfterContentChange\(\)/, '撑高之后走同一处判定')
+  assert.doesNotMatch(body, /\.scrollTop\s*=/, '不许自己写位置')
+  assert.doesNotMatch(body, /chatSticky|chatLeft/, '也不许自己读跟随状态')
 })
 
-test('相同 HTML 不重复写 innerHTML，避免无谓图片重建', () => {
-  const start = renderSrc.indexOf('function writeChatHtml')
-  const end = renderSrc.indexOf('function renderChat', start)
-  let writes = 0
-  const replyEl = { set innerHTML(value) { writes += 1 }, get innerHTML() { return '' } }
-  const write = new Function('replyEl', `var chatHtmlBefore = null;${renderSrc.slice(start, end)}return writeChatHtml;`)(replyEl)
-  assert.equal(write('same'), true)
-  assert.equal(write('same'), false)
-  assert.equal(write('new'), true)
-  assert.equal(writes, 2)
-})
-
-test('发送后流式暂时清空：不把上一轮回答当成新回答跳回开头', () => {
-  const previous = { role: 'assistant', text: '上一轮回答', timestamp: 1 }
-  const latest = { role: 'assistant', text: '这一轮回答', timestamp: 2 }
-  const r = chatSequenceRunner((state) => {
-    const started = state.history.some((m) => m.text === '下一轮')
-    const saids = state.history.filter((m) => m.role === 'assistant').length
-    return {
-      height: saids > 1 ? 3600 : started ? 3200 : 1900,
-      saidTops: saids > 1 ? [200, 2400] : [200],
-      liveTop: 2000,
-    }
-  })
-  r.state.history = [{ role: 'user', text: '上一轮', timestamp: 0 }, previous]
-  r.state.latest = previous
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 188, '上一轮先停在正文开头')
-
-  // 与 send() 相同：用户发送后先回到底部，再本地回显指令、开始新一轮流式。
-  r.mainEl.scrollTop = r.mainEl.scrollHeight
-  r.state.history = r.state.history.concat([{ role: 'user', text: '下一轮', timestamp: 1 }])
-  r.state.live = '这一轮正在生成'
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 1988, '新一轮流式停在它的正文开头')
-
-  // 工具条目录定或空的增量帧都可能先清 live；此时 latest 仍是上一轮，不能当成新回答。
-  r.state.live = ''
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 1988, '没有新回答到来，就不能跳回上一轮开头')
-
-  r.state.latest = latest
-  r.state.history = r.state.history.concat([latest])
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 1988, '2026-12-13 用户口径：生成期间已冻结在第一行，落定不再跳那一下')
-
-  r.state.latest = { ...r.state.latest, timestamp: r.state.latest.timestamp + 3 }
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 1988, '同一回答的毫秒时间戳抖动不能再次触发对齐')
-})
-
-test('上一轮较长时，新一轮从流式到落定仍跟着最新回答', () => {
-  for (const { finalHeight, expected, kind } of [
-    { finalHeight: 3400, expected: 2000 - 12, kind: '长回答对齐正文第一行' },
-    { finalHeight: 2200, expected: 2200 - 600, kind: '短回答顶不上去就贴底' },
-  ]) {
-    const previous = { role: 'assistant', text: '上一轮长回答', timestamp: 1 }
-    const latest = { role: 'assistant', text: '新一轮回答', timestamp: 2 }
-    const r = chatSequenceRunner((state) => {
-      const saids = state.history.filter((m) => m.role === 'assistant').length
-      return {
-        height: state.live ? 3200 : saids === 1 ? 1900 : finalHeight,
-        saidTops: saids === 1 ? [200] : [200, 2000],
-        liveTop: 2000,
-      }
-    })
-    r.state.history = [{ role: 'user', text: '上一轮', timestamp: 0 }, previous]
-    r.state.latest = previous
-    r.render()
-    assert.equal(r.mainEl.scrollTop, 200 - 12, '上一轮先由程序对齐到开头')
-
-    r.state.history = r.state.history.concat([{ role: 'user', text: '下一轮', timestamp: 1 }])
-    r.state.live = '新一轮正在生成'
-    r.render()
-    r.state.live = ''
-    r.state.latest = latest
-    r.state.history = r.state.history.concat([latest])
-    r.render()
-    assert.equal(r.mainEl.scrollTop, expected, `${kind}，不能留在上一轮开头`)
+test('停住的位置按正文第一行算，不按容器：流式和落定量的是同一行', () => {
+  // 2026-10-22 真机：落定瞬间第一行会往上跳 14px（当时流式块有 14px 上内边距）。
+  // 现在虚线移到不占高度的 ::before 上；这条钉住「量的是正文第一行」，不是容器顶。
+  const start = renderSrc.indexOf('/* ================= 聊天页滚动：唯一权威')
+  const end = renderSrc.indexOf('/**\n   * 聊天记录**一次铺多少条**')
+  assert.ok(start > 0 && end > start, '找不到滚动权威那一段')
+  // eslint-disable-next-line no-new-func
+  const build = new Function('state', 'replyEl', 'mainEl',
+    `${renderSrc.slice(start, end)}
+     return { chatPinTop: chatPinTop };`)
+  const line = (top) => ({ getBoundingClientRect: () => ({ top }) })
+  const live = {
+    classList: { contains: () => false },
+    firstElementChild: { classList: { contains: () => false } },
+    querySelector: (sel) => (sel === '.md' ? { firstElementChild: line(830) } : null),
+    getBoundingClientRect: () => ({ top: 820 }),
   }
-})
-
-test('上一轮较长，但用户已经翻走：新一轮流式和落定都不拽人', () => {
-  const previous = { role: 'assistant', text: '上一轮长回答', timestamp: 1 }
-  const r = chatSequenceRunner((state) => {
-    const saids = state.history.filter((m) => m.role === 'assistant').length
-    return {
-      height: state.live || saids > 1 ? 3400 : 1900,
-      saidTops: saids === 1 ? [200] : [200, 2000],
-      liveTop: 2000,
-    }
-  })
-  r.state.history = [{ role: 'user', text: '上一轮', timestamp: 0 }, previous]
-  r.state.latest = previous
-  r.render()
-  r.mainEl.scrollTop = 0
-
-  r.state.history = r.state.history.concat([{ role: 'user', text: '下一轮', timestamp: 1 }])
-  r.state.live = '新一轮正在生成'
-  r.render()
-  r.state.live = ''
-  r.state.latest = { role: 'assistant', text: '新一轮回答', timestamp: 2 }
-  r.state.history = r.state.history.concat([r.state.latest])
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 0, '翻旧历史的位置不能因新一轮到来而改变')
-})
-
-test('短回答落定、人停在上一轮回答附近：直接贴底', () => {
-  // 2026-10-22 用户报的特定情况：生成完了没跳到这次回答开头，而是停在上一轮开头。
-  // 原因是回答太短，顶不到上方；用户口径是这种时候直接贴底。
-  const r = chatRunner({
-    latest: { text: '短答案。', timestamp: 9 },
-    history: [
-      { role: 'user', text: '问一句', timestamp: 8 },
-      { role: 'assistant', text: '短答案。', timestamp: 9 },
-    ],
-    scrollTop: 600, scrollHeight: 2000, clientHeight: 722, saidTop: 900,
-  })
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 2000, '短回答顶不上去，就直接贴底，别停在上一轮')
-})
-
-test('顶得上去时仍对齐回答第一行，不贴底', () => {
-  // 同样是「落定时人不在底部、但离底部不到一屏」，这次回答第一行够得着：
-  // 该对齐回答开头，不能一股脑贴底。690 - 12 = 678 是目标位置；max 是 1278。
-  const r = chatRunner({
-    latest: { text: '一段回答。', timestamp: 9 },
-    history: [
-      { role: 'user', text: '问一句', timestamp: 8 },
-      { role: 'assistant', text: '一段回答。', timestamp: 9 },
-    ],
-    scrollTop: 600, scrollHeight: 2000, clientHeight: 722, saidTop: 690,
-  })
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 1278, '够得着就停在回答第一行（被最大滚动距离卡住也在位）')
-})
-
-test('离底部还远、在翻旧记录时：短回答落定也不拽人', () => {
-  const r = chatRunner({
-    latest: { text: '短答案。', timestamp: 9 },
-    history: [
-      { role: 'user', text: '问一句', timestamp: 8 },
-      { role: 'assistant', text: '短答案。', timestamp: 9 },
-    ],
-    scrollTop: 100, scrollHeight: 2000, clientHeight: 722, saidTop: 900,
-  })
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 100, '翻旧记录时仍旧不打扰（2026-09-22 那条）')
-})
-
-test('聊天模式：没有新回答时照旧黏底（重排、切会话不该乱动）', () => {
-  // 没有 latest、没有 live —— 也就是「什么都没新来」，这时候维持原样：
-  // 本来在底部就跟着底部。这条是原来那条测试的本意，保留下来。
-  const r = chatRunner({
-    history: [{ role: 'assistant', text: '一段很长的结论。', timestamp: 100 }],
-    scrollTop: 1990, scrollHeight: 2000,
-  })
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 2000, '没有新回答就照旧黏底')
-})
-
-test('聊天模式：新回答落定时对齐它的开头，不是末尾', () => {
-  // 本来在底部（1990/2000，差 10px 在 48px 容差内），所以该动他。
-  // 回答开头在 600，容器顶在 0 —— 滚过去 600 再留 12px 空隙：1990 + 600 - 12。
-  const r = chatRunner({
-    latest: { text: '答案', timestamp: 7 },
-    history: [{ role: 'assistant', text: '答案', timestamp: 7 }],
-    scrollTop: 1990, scrollHeight: 2000, saidTop: 600,
-  })
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 2578, '回答开头(600)该对齐到视野顶部，留 12px 空隙')
-})
-
-test('聊天模式：回答正在流的时候停在开头，不被反复拽回末尾', () => {
-  const r = chatRunner({ live: '第一句', scrollTop: 1990, scrollHeight: 2000, liveTop: 800 })
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 2778, '流式一开始就把开头(800)对齐到顶部：1990 + 800 - 12')
-
-  // 关键的一条。流式每秒重画好几次，用户这时候多半正读到一半——
-  // 这里故意把 scrollHeight 设成让 atBottom() 为**真**（340-300=40 < 48 的容差），
-  // 也就是「看起来就在底部」。要是流式期间还走黏底那条路，他刚滚到开头就被拽走。
-  r.mainEl.scrollTop = 300
-  r.state.live = '第一句，又长了一点'
-  r.mainEl.scrollHeight = 340
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 300, '流式期间就算贴着底部，也不该被拽走')
-
-  // 也不能「每次重画都再对齐一次」——那同样会把人从读到一半的地方弹回开头。
-  r.mainEl.scrollTop = 120
-  r.state.live = '第一句，又长了一点，再长一点'
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 120, '同一条回答只对齐一次，别反复弹回开头')
-})
-
-test('聊天模式：他自己翻上去看历史时，回答来了也不动他', () => {
-  // 用户 2026-09-22 实机提的：「有动画的时候手机端页面运动到上面都会自动调回底部，
-  // 这种机制没必要吧。」把他拽到回答开头，和当初拽回底部是同一类冒犯。
-  // 所以「对齐开头」只在**他本来就在底部跟着看**的时候才做。
-  const r = chatRunner({ live: '正在写', scrollTop: 100, scrollHeight: 2000, liveTop: 800 })
-  r.render()
-  assert.equal(r.mainEl.scrollTop, 100, '翻上去看历史时，流式来了也不该动他的位置')
-
-  // 落定的回答同理。
-  const s = chatRunner({
-    latest: { text: '答案', timestamp: 7 },
-    history: [{ role: 'assistant', text: '答案', timestamp: 7 }],
-    scrollTop: 100, scrollHeight: 2000, saidTop: 600,
-  })
-  s.render()
-  assert.equal(s.mainEl.scrollTop, 100, '翻上去看历史时，回答落定也不该动他')
-})
-
-/**
- * 「完整」模式落定时对齐到哪：**最后那条回答的正文第一行**。
- *
- * 2026-10-08 原来定的是「这一轮助手侧的第一块（轨迹起点）」，2026-10-22 用户改口：
- * 落定要停在正文第一行，过程组留在上方。这里跑的是 scrollChat 那一段（完整模式怎么
- * 渲染由 trajHarness 那批测试管），所以 replyEl 的树是手搭的、形状照完整模式渲染出来
- * 的样子摆：一轮 = 用户气泡 / 轨迹说明 / 过程组 / 回答，轮与轮之间由用户气泡划开。
- */
-function fullPinRunner({ classes, tops, mode = 'full', scrollTop = 1990, scrollHeight = 2000 }) {
-  const nodes = classes.map((cls, i) => ({
-    cls,
-    classList: { contains: (c) => cls.split(' ').indexOf(c) >= 0 },
-    getBoundingClientRect: () => ({ top: tops[i] }),
-    previousElementSibling: null,
-  }))
-  nodes.forEach((n, i) => { n.previousElementSibling = i > 0 ? nodes[i - 1] : null })
-  const saids = nodes.filter((n) => n.cls === 'said')
-  const replyEl = {
-    innerHTML: '',
-    querySelector: () => null,
-    querySelectorAll: (sel) => (sel === '.said' ? saids : []),
-  }
+  const replyEl = { querySelector: (sel) => (sel === '.live' ? live : null) }
   const mainEl = {
-    classList: { remove() {} },
-    scrollTop, scrollHeight, clientHeight: 0,
+    scrollTop: 1000, scrollHeight: 6000, clientHeight: 700,
     getBoundingClientRect: () => ({ top: 0 }),
   }
-  const state = {
-    mode, history: [{ role: 'assistant', text: '一段回答', timestamp: 9 }],
-    live: '', latest: { text: '一段回答', timestamp: 9 }, queued: [], boundSessionId: 's1',
-  }
-  const lb = html.indexOf('function liveBlock')
-  assert.ok(lb > 0, '在 page.html 里找不到 liveBlock')
+  const run = build({ live: '正在写' }, replyEl, mainEl)
+  assert.equal(run.chatPinTop(), 1000 + 830 - 12,
+    '按正文第一行（830）算，不是容器顶（820）——差的那 10px 就是真机上那一下跳')
+})
+
+test('切会话：回到他上次读到的位置，并按落点决定要不要继续跟', () => {
+  const start = trajSrc.indexOf('function applyScrollRestore')
+  assert.ok(start > 0, '找不到 applyScrollRestore')
+  const body = trajSrc.slice(start, trajSrc.indexOf('\n  }', start) + 4)
   // eslint-disable-next-line no-new-func
-  const build = new Function(
-    'state', 'replyEl', 'mainEl', 'timeLabel',
-    renderChatCode(),
-  )
-  return { render: build(state, replyEl, mainEl, () => '12:00'), state, mainEl, replyEl }
-}
+  const build = new Function('state', 'mainEl', 'chatSetTop', 'chatNearBottom',
+    'chatResumeFollow', 'chatScrollToBottom',
+    `var chatSticky = true; var chatLeft = false;
+     ${body}
+     return { run: applyScrollRestore, sticky: () => chatSticky, left: () => chatLeft };`)
+  const state = { boundSessionId: 's2', scrollRestore: { session: 's2', top: 1200 } }
+  const mainEl = { scrollTop: 0 }
+  const moved = []
+  const run = build(state, mainEl, (top) => { mainEl.scrollTop = top; moved.push(top) },
+    () => false, () => { state.resumed = true }, () => { state.bottom = true })
 
-test('完整模式：回答落定时也停在最后那条回答的开头（不再退回轨迹起点）', () => {
-  // 这一轮的形状：上一轮的回答 → 用户气泡 → 轨迹说明 → 过程组 → 这一轮的回答。
-  const classes = ['bubble user', 'said', 'bubble user', 'traj-note', 'traj-group', 'said']
-  const tops = [100, 300, 500, 700, 900, 1200]
+  run.run()
+  assert.deepEqual(moved, [1200], '回到他上次读到的地方')
+  assert.equal(run.sticky(), false, '停在中途就不跟随')
+  assert.equal(run.left(), true, '而且记成「他自己走的」：异步回显不许把他拽下来')
 
-  const full = fullPinRunner({ classes, tops, mode: 'full' })
-  full.render()
-  assert.equal(full.mainEl.scrollTop, 1990 + 1200 - 12,
-    '完整模式也停在最后那条回答的开头：过程组留在上方')
-
-  // 同一份记录换聊天模式：同样停在最后那条回答的开头 —— 两套口径一致。
-  const chat = fullPinRunner({ classes, tops, mode: 'chat' })
-  chat.render()
-  assert.equal(chat.mainEl.scrollTop, 1990 + 1200 - 12, '聊天模式一个字都不许动')
+  // 没记过位置（第一次打开这个会话）：贴底并重新跟随。
+  state.boundSessionId = 's3'
+  state.scrollRestore = { session: 's3', top: null }
+  run.run()
+  assert.equal(state.resumed, true, '第一次打开：重新跟随')
+  assert.equal(state.bottom, true, '并且贴底')
 })
 
-test('完整模式：这一轮没有过程时和聊天一样，不往上一轮跑', () => {
-  const classes = ['bubble user', 'said', 'bubble user', 'said']
-  const tops = [100, 300, 500, 900]
-  const full = fullPinRunner({ classes, tops, mode: 'full' })
-  full.render()
-  assert.equal(full.mainEl.scrollTop, 1990 + 900 - 12,
-    '最后一轮的回答在 900：停在它的开头（和聊天一模一样）')
-})
-
-test('完整模式：翻上去看历史时不动他；同一条回答只对齐一次', () => {
-  const classes = ['bubble user', 'traj-group', 'said']
-  const tops = [100, 700, 1200]
-  const away = fullPinRunner({ classes, tops, mode: 'full', scrollTop: 100 })
-  away.render()
-  assert.equal(away.mainEl.scrollTop, 100, '他自己翻上去看历史时，落定也不该把他拽到轨迹开头')
-
-  const at = fullPinRunner({ classes, tops, mode: 'full' })
-  at.render()
-  assert.equal(at.mainEl.scrollTop, 1990 + 1200 - 12, '在底部跟着看：落定那一下对齐到正文第一行')
-  at.mainEl.scrollTop = 120
-  at.render()
-  assert.equal(at.mainEl.scrollTop, 120, '同一条回答只对齐一次，别反复弹回开头')
+test('回到底部浮标：点了是瞬时到底，而且重新打开跟随', () => {
+  const i = html.indexOf("$('toBottom').addEventListener('click'")
+  assert.ok(i > 0, '浮标的点击没接上')
+  const body = html.slice(i, html.indexOf('});', i))
+  assert.match(body, /chatResumeFollow\(true\)/,
+    '点它是用户自己的动作：跟随要重新打开（不然停住之后点它也只到底一次）')
+  assert.match(body, /chatScrollToBottom\(\)/, '到底走同一个入口')
+  assert.ok(!/smooth|scrollTo\(/.test(body), '用户原话是「瞬间」，不许做成长动画')
 })
 
 /**
@@ -3611,66 +3391,6 @@ test('滑到最下面读内容时，那句「往上滑看更早的」不许露�
   assert.ok(p.noteHidden(), '离顶远了就不该再挂着')
 })
 
-test('对齐开头按键正文第一行算，不按容器：流式和落定的落点一致', () => {
-  // 2026-10-22 真机：落定瞬间第一行会往上跳 14px（当时流式块有 14px 上内边距）。
-  // 现在虚线移到不占高度的 ::before 上；这条钉住「量的是第一行」，不是容器顶。
-  const a = html.indexOf('function firstContentLine')
-  const b = html.indexOf('function pinToTop')
-  const c = html.indexOf('\n  }', b)
-  assert.ok(a > 0 && b > a && c > b, '找不到 firstContentLine / pinToTop')
-  // eslint-disable-next-line no-new-func
-  const build = new Function('mainEl', 'setChatTop',
-    `${html.slice(a, c + 4)}\nreturn { firstContentLine, pinToTop };`)
-  const mainEl = {
-    scrollTop: 1000,
-    getBoundingClientRect: () => ({ top: 0 }),
-  }
-  const { firstContentLine, pinToTop } = build(mainEl, (top) => { mainEl.scrollTop = top })
-
-  const line = (top) => ({ getBoundingClientRect: () => ({ top }) })
-  // .live：虚线不占高度，容器顶和第一行都在 800
-  const live = {
-    firstElementChild: { classList: { contains: () => false } },
-    classList: { contains: () => false },
-    querySelector: (sel) => (sel === '.md' ? { firstElementChild: line(800) } : null),
-    getBoundingClientRect: () => ({ top: 800 }),
-  }
-  pinToTop(live)
-  assert.equal(mainEl.scrollTop, 1000 + 800 - 12, '流式也要对齐正文第一行（800）')
-
-  // .said：容器和第一行都在 600（没有内边距）
-  mainEl.scrollTop = 1000
-  const said = {
-    firstElementChild: { classList: { contains: () => false } },
-    classList: { contains: () => false },
-    querySelector: (sel) => (sel === '.md' ? { firstElementChild: line(600) } : null),
-    getBoundingClientRect: () => ({ top: 600 }),
-  }
-  pinToTop(said)
-  assert.equal(mainEl.scrollTop, 1000 + 600 - 12, '落定要对齐正文第一行')
-
-  // 用户气泡没有 .md：量气泡自己，别把 meta 那行当第一行
-  mainEl.scrollTop = 1000
-  const bubble = {
-    firstElementChild: { classList: { contains: () => false } },
-    classList: { contains: (c) => c === 'bubble' },
-    querySelector: () => ({ firstElementChild: line(900) }),
-    getBoundingClientRect: () => ({ top: 600 }),
-  }
-  pinToTop(bubble)
-  assert.equal(mainEl.scrollTop, 1000 + 600 - 12, '用户气泡按气泡本身对齐')
-
-  // 被按停的回答：先露「已停止」那条
-  mainEl.scrollTop = 1000
-  const stopped = {
-    firstElementChild: { classList: { contains: (c) => c === 'reply-bar' }, getBoundingClientRect: () => ({ top: 600 }) },
-    classList: { contains: () => false },
-    querySelector: (sel) => (sel === '.md' ? { firstElementChild: line(640) } : null),
-    getBoundingClientRect: () => ({ top: 600 }),
-  }
-  assert.equal(firstContentLine(stopped), stopped.firstElementChild, '已停止那条要优先露出来')
-})
-
 test('内容只比一屏高一点点时，在底部同样不许露——「在底部」是独立的一条判据', () => {
   // 单看「离顶近不近」是不够的：记录短的时候（比如最近这 40 条大多是短的指令行），
   // 滚到底也还落在触发线以内，那句提示照样会挂在顶上——和真机报的是同一个毛病。
@@ -3680,18 +3400,6 @@ test('内容只比一屏高一点点时，在底部同样不许露——「在�
   // 真机上「滚到底」的位置：内容 440、一屏 400 → 40。
   p.scrollTo(40).scrolled()
   assert.ok(p.noteHidden(), '这个位置离顶确实很近，但它同时就是底部——在底部就不许露')
-})
-
-test('回答落定对齐开头时：那句提示收着，而且不为它多留一段空白', () => {
-  // 两颗牙齿合在一起才成立：pinToTop 只留 12px 空隙，**不给**那颗 sticky 条让高度
-  //（让了会凭空多出一段空白，所以 page.html 里特意没让）。那就必须保证——
-  // 「对齐开头」发生的那一刻（人本来就在底部），提示是收着的（见 chatNoteVisible）。
-  const p = chatPager({ history: longHistory(200), saidTop: 600 })
-  p.state.latest = { text: '答案', timestamp: 9 }
-  p.open()
-  assert.ok(p.noteHidden(), '在底部对齐回答开头时，提示必须是收着的')
-  assert.equal(p.mainEl.scrollTop, 600 - 12,
-    '回答开头(600)对齐到视野顶部、只留 12px 空隙；多留一段就是那颗收着的提示占的')
 })
 
 test('往上滑的接线在：main 上挂了 scroll，而不是只有一段没人喊的逻辑', () => {
@@ -4920,9 +4628,14 @@ function trajHarness(chat) {
   // eslint-disable-next-line no-new-func
   const build = new Function(
     'state', 'replyEl', 'escapeHtml', 'mdInline', 'mdToHtml', 'renderChat', 'renderMinimal', 'modeHint', '$',
-    'buildChat', 'mainEl', 'atBottom', 'scrollChat', 'restoreScrollTop',
-    'captureChatBottom', 'chatScrollGuard', 'followChatImages', 'releaseChatScrollGuard', 'rememberChatPosition',
-    'captureChatImageBoxes', 'restoreChatImageBoxes', 'setChatTop', 'writeChatHtml',
+    'buildChat', 'mainEl', 'atBottom', 'restoreScrollTop',
+    'chatScrollGuard', 'followChatImages', 'releaseChatScrollGuard',
+    'captureChatImageBoxes', 'restoreChatImageBoxes', 'writeChatHtml',
+    // 2026-12-13 滚动收敛之后，完整模式的重画只跟滚动权威打这两下交道
+    // （新的一轮判定 + 内容变了一次判定）。这里给的是替身：那一批测试管的是
+    // 轨迹穿插的形状，不是滚动；滚动本身由下面聊天模式那批用例真跑。
+    'chatSticky', 'chatLeft', 'chatNoticeNewContent', 'chatAfterContentChange',
+    'chatResumeFollow', 'chatSetTop', 'chatNearBottom', 'chatBindLayout',
     `${diffSrc}\n${html.slice(a, b)}
      return { render, renderFull, toggleTrajGroup, toggleTrajEntry, state, replyEl, getEl: $ };`,
   )
@@ -4936,16 +4649,20 @@ function trajHarness(chat) {
     { classList: { remove() {} } },
     () => false,
     () => {},
-    () => {},
-    () => false,
     false,
-    () => {},
     () => {},
     () => {},
     () => ({}),
     () => {},
-    () => {},
     (html) => { replyEl.innerHTML = html; return true },
+    true,          // chatSticky：跟随（完整模式这批用例不关心位置，只求不抛）
+    false,         // chatLeft
+    () => false,   // chatNoticeNewContent
+    () => {},      // chatAfterContentChange
+    () => {},      // chatResumeFollow
+    (top) => {},   // chatSetTop
+    () => true,    // chatNearBottom
+    () => {},      // chatBindLayout
   )
 }
 
@@ -6800,16 +6517,6 @@ test('回到底部浮标：挂在滚动线上，而且是单独一条', () => {
   assert.match(html, /mainEl\.addEventListener\('scroll', onMainScroll\)/, '原来那条照旧要在')
 })
 
-test('回到底部浮标：点了是瞬时到底，不做平滑滚动', () => {
-  const i = html.indexOf("$('toBottom').addEventListener('click'")
-  assert.ok(i > 0, '浮标的点击没接上')
-  const body = html.slice(i, html.indexOf('});', i))
-  assert.match(body, /setChatTop\(mainEl\.scrollHeight\)/,
-    '直接赋值（瞬时）——和「按发送回底部」是同一套动作，'
-    + '同一件事用两种脾气（有时滑、有时跳）比哪一种都糟')
-  assert.ok(!/smooth|scrollTo\(/.test(body), '用户原话是「瞬间」，不许做成长动画')
-})
-
 test('回到底部浮标：箭头是矢量图形，不是字形、不是 emoji', () => {
   const i = html.indexOf('id="toBottom"')
   const block = html.slice(i, html.indexOf('</button>', i))
@@ -7894,4 +7601,39 @@ test('手机端语音识别输入：WAV 编码、非安全 HTTP 提示、浏览�
   const recJava = readFileSync(new URL('../android/app/src/main/java/com/dsh/miniremote/VoiceRecorder.java', import.meta.url), 'utf8')
   assert.match(recJava, /SAMPLE_RATE = 16000/)
   assert.match(recJava, /wrapWav/)
+})
+
+/**
+ * 输入条的「一行 / 两行」由两个触发条件驱动，但它们**不是同一件事**（2026-12-13 真机）：
+ *   · body.mini-typing —— 键盘把可见视口顶矮了。App 和网页端都认这条。
+ *   · #miniComposer.has-text —— 输入框里有字。它只是网页端的替身（桌面没有软键盘，
+ *     拿「有字」当「在打字」），**App 不认**。
+ * 用户报的「键盘已经收起，输入条还是两行、取消不掉」，就是这两条被当成同一件事写的：
+ * App 里输入框还留着字，has-text 就把两行一直钉在那里。样式可以共用同一组规则，
+ * 但触发条件必须各归其位：内容那条一律带 html.in-browser，键盘那条两边都算。
+ */
+test('两行/一行各归其位：App 只看键盘，网页端才看内容', () => {
+  const at = html.indexOf('/* ---------- 顶栏两行与输入条胶囊')
+  const end = html.indexOf('</style>', at)
+  assert.ok(at > 0 && end > at, '找不到输入条那段样式（锚点可能又被改了）')
+  // 注释里有选择器原文，先去注释再切规则，免得把说明当成选择器。
+  const section = html.slice(at, end).replace(/\/\*[\s\S]*?\*\//g, '')
+  const branches = [...section.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .flatMap((m) => m[1].split(',').map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean))
+
+  // ① 「有字就两行」这一套只能落在网页端：漏了 in-browser，App 就取消不掉两行。
+  const byText = branches.filter((s) => s.includes('#miniComposer.has-text'))
+  assert.ok(byText.length >= 5, '按内容展开的两行规则少了几条（改结构要同步改这里）')
+  for (const sel of byText) {
+    assert.match(sel, /html\.in-browser/, `has-text 是网页端的替身，不能落到 App 里：${sel}`)
+  }
+
+  // ② 一行态必须有一条「只看键盘、不看内容」的 App 分支，否则收键盘后回不到一行。
+  for (const el of ['#input', '#btnAttach', '#btnSend', '#btnVoice']) {
+    const appBranch = branches.filter((s) => s.includes(el)
+      && /html:not\(\.in-browser\)/.test(s)
+      && /body:not\(\.mini-typing\)/.test(s)
+      && !s.includes('has-text'))
+    assert.ok(appBranch.length > 0, `App 收起键盘要回到一行，这条一行态少了「不看内容」的 App 分支：${el}`)
+  }
 })
