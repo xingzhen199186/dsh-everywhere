@@ -6721,6 +6721,13 @@ window.__ModuleLoader__.load({
       var patchState = groups.patchSubagentRoutingState;
       var save = groups.saveSubagentRouting;
       var fieldErrors = sr.fieldErrors || {};
+      // 分区之间用一条细分隔线收边（2026-12-14 用户反馈：区域边界看着不明显）。
+      // 只借本页卡片边框那一个颜色变量，不另造样式；第一块不加线。
+      var sectionStyle = {
+        marginTop: 18,
+        paddingTop: 14,
+        borderTop: '1px solid var(--dsw-alias-border-l2,#e5e7eb)',
+      };
       var routes = (form && form.routes) || {};
       var categories = (form && form.categories) || {};
       var logging = (form && form.logging) || {};
@@ -7093,7 +7100,7 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.warn }, L('改完要重载插件才生效（这一组不是热生效的）。')),
         ),
 
-        h('div', { key: 'routing-roles', style: styles.block },
+        h('div', { key: 'routing-roles', style: Object.assign({}, styles.block, sectionStyle) },
           h('div', { style: styles.entryTitleSub }, L('角色与路由')),
           h('div', { style: styles.muted }, L('每个角色有自己的模型、一句话职责和前置提示词。')),
           Object.keys(routes).map(function (role) {
@@ -7149,7 +7156,7 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.muted }, L('删角色前先把指向它的类别改走。')),
         ),
 
-        h('div', { key: 'routing-categories', style: styles.block },
+        h('div', { key: 'routing-categories', style: Object.assign({}, styles.block, sectionStyle) },
           h('div', { style: styles.entryTitleSub }, L('任务类别')),
           h('div', { style: styles.muted }, L('类别说明帮助判定任务；指向的角色决定实际使用哪个模型。')),
           Object.keys(categories).map(function (name) {
@@ -7214,7 +7221,7 @@ window.__ModuleLoader__.load({
           ),
         ),
 
-        h('div', { key: 'routing-logging', style: styles.block },
+        h('div', { key: 'routing-logging', style: Object.assign({}, styles.block, sectionStyle) },
           h('div', { style: styles.entryTitleSub }, L('日志')),
           h('div', { style: styles.muted }, L('日志目录留空就关闭日志；默认不记录对话原文。')),
           h('label', { style: styles.toggleRow },
@@ -7229,7 +7236,7 @@ window.__ModuleLoader__.load({
             L('留空 = 关闭日志；填写后，每次判定写入一条 NDJSON 记录。')),
         ),
 
-        h('div', { key: 'routing-advanced', style: styles.block },
+        h('div', { key: 'routing-advanced', style: Object.assign({}, styles.block, sectionStyle) },
           h('div', { style: styles.entryTitleSub }, L('高级')),
           h('div', { style: styles.muted }, L('分类器的连接与调用限制，一次配好后不用动。')),
           fieldShell(L('判定服务'), 'classifier.provider',

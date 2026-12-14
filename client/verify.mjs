@@ -4103,6 +4103,17 @@ console.log('\n[4l] 桌面端中英双语切换');
     assert.equal(byType(routingGroup(), 'button').filter((button) => textOf(button) === '保存').length, 1, '五个分区之后只能有一个总保存按钮');
   });
 
+  await check('五个分区之间有分隔线，第一块前面不加线', async () => {
+    const keys = ['routing-decision', 'routing-roles', 'routing-categories', 'routing-logging', 'routing-advanced'];
+    const sections = keys.map((key) => routingSection(key));
+    assert.ok(sections.every(Boolean), '五个分区都应存在');
+    assert.equal(sections[0].props.style.borderTop, undefined, '第一块前面不该有分隔线');
+    for (const one of sections.slice(1)) {
+      assert.equal(one.props.style.borderTop, '1px solid var(--dsw-alias-border-l2,#e5e7eb)', '每个分区都要有一条细分隔线');
+      assert.ok(one.props.style.paddingTop >= 12, '分隔线与标题之间要留出空隙');
+    }
+  });
+
   await check('角色的模型是从白名单里挑的下拉，不是自由输入', async () => {
     const field = routingField('routes.junior.model');
     const select = byType(field, 'select')[0];
