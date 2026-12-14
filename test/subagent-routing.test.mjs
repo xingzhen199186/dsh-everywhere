@@ -599,3 +599,22 @@ test('从原插件导入：mode 为 off 时开关也是关的；没写的键不�
   assert.equal(imported.routes, undefined)
   assert.equal(imported.classifier, undefined)
 })
+
+test('出厂自带角色前置提示词：新装用户五个角色都不是空白', () => {
+  const view = readSettings({})
+  const roles = ['junior', 'implementer', 'researcher', 'reviewer', 'writer']
+  for (const role of roles) {
+    assert.ok(view.routes[role], role + ' 应当在出厂角色里')
+    assert.ok(String(view.routes[role].prompt || '').trim().length > 0, role + ' 应当自带前置提示词')
+  }
+  // 出厂提示词也要出现在“出厂值”里，否则「已覆盖 / 还原」会把它当成用户改过的。
+  const defaultsView = readSettings({})
+  assert.equal(defaultsView.routes.writer.prompt, view.routes.writer.prompt)
+})
+
+test('用户把提示词清空后，仍然能还原回出厂值', () => {
+  const cleared = readSettings({ routes: { junior: { prompt: '' } } })
+  const shipped = readSettings({})
+  assert.ok(String(cleared.routes.junior.prompt).length > 0, '存的是空串时应当回落到出厂提示词')
+  assert.equal(cleared.routes.junior.prompt, shipped.routes.junior.prompt)
+})
