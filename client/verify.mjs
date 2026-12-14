@@ -3995,6 +3995,47 @@ console.log('\n[4l] 桌面端中英双语切换');
     assert.match(text, /角色模型使用出厂预设/)
     assert.match(text, /填错不会让插件崩/)
   });
+
+  await check('九个字段按判定 / 服务 / 模型 / 高级归组，密钥仍不回显', async () => {
+    const group = walk(tree).find((n) => n && n.props && n.props.key === 'group-subagentRouting');
+    assert.ok(group, '找不到展开后的子代理模型路由分组');
+    const section = (key) => walk(group).find((n) => n && n.props && n.props.key === key);
+    const decision = section('routing-decision');
+    const service = section('routing-service');
+    const model = section('routing-model');
+    const advanced = section('routing-advanced');
+    assert.ok(decision && service && model && advanced, '四个小分区必须都在');
+
+    const assertField = (parent, key) => {
+      const field = walk(parent).find((n) => n && n.props && n.props.key === key);
+      assert.ok(field, key + ' 放错了分区或被删掉了');
+      assert.equal(field.props.style.display, 'block', key + ' 的字段外壳应是块级');
+      assert.equal(field.props.style.marginTop, 10, key + ' 的字段间距不对');
+      const control = byType(field, 'input')[0] || byType(field, 'select')[0];
+      assert.ok(control, key + ' 缺少输入控件');
+      assert.equal(control.props.style.marginTop, 4, key + ' 的控件上间距不对');
+      return field;
+    };
+    assert.ok(byType(decision, 'input').some((input) => input.props.type === 'checkbox'), 'enabled 应在判定区');
+    assertField(decision, 'mode');
+    assertField(service, 'provider');
+    assertField(service, 'endpoint');
+    assertField(service, 'apiPath');
+    const secretField = assertField(service, 'apiKeyEnv');
+    assertField(model, 'model');
+    assertField(model, 'timeoutMs');
+    assertField(advanced, 'stateChars');
+
+    assert.equal(byType(group, 'input').length, 7, '复选框、文本、密钥与数字输入合起来应是七格');
+    assert.equal(byType(group, 'select').length, 2, '模式与服务商两个下拉仍需保留');
+    const secret = byType(secretField, 'input').find((input) => input.props.type === 'password');
+    assert.ok(secret, '密钥仍应是密码框');
+    assert.equal(secret.props.value, '', '已经保存的密钥不能回显');
+    assert.ok(walk(secretField).some((n) => n && n.props && n.props.style && n.props.style.overflowWrap === 'anywhere'),
+      '环境变量名再长也要能折行');
+    assert.equal(byType(advanced, 'button').length, 0, '保存不是只保存高级项，不应嵌在高级区里');
+    assert.ok(byType(group, 'button').some((button) => textOf(button) === '保存'), '四个分区之后仍要有全局保存按钮');
+  });
 }
 
 console.log(`\n通过 ${passed} 项，失败 ${failures.length} 项。`);

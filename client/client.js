@@ -3341,7 +3341,7 @@ window.__ModuleLoader__.load({
         // 子代理模型路由：并进这一页当分组，不另开标签页（2026-12-13 用户口径）。
         settingsGroup('subagentRouting', ct('groupSubagentRouting', L('子代理模型路由')), groups.subagentRoutingOpen, groups.toggleSubagentRouting,
           [subagentRoutingBlock(groups)],
-          ct('groupSubagentRoutingSub', L('让每个子代理按任务性质跑在不同模型上：先判型，再把子代理自己的请求改写过去。'))),
+          ct('groupSubagentRoutingSub', L('让每个子代理按任务性质跑在不同模型上；这里配置判定方式、服务和模型。'))),
         settingsGroup('soul', L('移魂大法'), groups.soulOpen, groups.toggleSoul,
           [soulBlock(groups.soul, groups.setSoul)],
           ct('groupSoulSub', L('把一台电脑上的 DSH 打包搬到另一台：插件组合、配置、会话与附件。'))),
@@ -6656,112 +6656,129 @@ window.__ModuleLoader__.load({
 
       if (form === null) {
         return h('div', { style: styles.block },
-          error ? h('div', { style: styles.error }, error) : h('div', { style: styles.loading }, L('读取中…')),
+          error
+            ? h('div', { style: Object.assign({}, styles.warn, { overflowWrap: 'anywhere' }) }, error)
+            : h('div', { style: styles.muted }, L('读取中…')),
         );
       }
 
+      // 与普通输入行相同：字段之间留 10，标签与输入框之间留 4。
+      // 说明放在字段下方，不再夹在标签和输入框之间。
+      var fieldShell = function (label, key, control, hint, hintStyle) {
+        return h('label', { key: key, style: { display: 'block', marginTop: 10 } },
+          h('div', { style: styles.muted }, label),
+          control,
+          hint ? h('div', { style: hintStyle || styles.muted }, hint) : null,
+        );
+      };
+      var inputStyle = Object.assign({}, styles.input, { marginTop: 4 });
+
       var textField = function (label, key, hint) {
-        return h('label', { key: key, style: styles.block },
-          h('div', { style: styles.entryTitleSub }, label),
-          hint ? h('div', { style: styles.muted }, hint) : null,
+        return fieldShell(label, key,
           h('input', {
             type: 'text',
-            style: styles.input,
+            style: inputStyle,
             value: String(form[key] ?? ''),
             onChange: function (event) { patchForm({ [key]: event.target.value }); },
           }),
+          hint,
         );
       };
 
       var numberField = function (label, key, hint) {
-        return h('label', { key: key, style: styles.block },
-          h('div', { style: styles.entryTitleSub }, label),
-          hint ? h('div', { style: styles.muted }, hint) : null,
+        return fieldShell(label, key,
           h('input', {
             type: 'number',
-            style: styles.input,
+            style: inputStyle,
             value: String(form[key] ?? ''),
             onChange: function (event) { patchForm({ [key]: Number(event.target.value) }); },
           }),
+          hint,
         );
       };
 
-      return h('div', { style: styles.block },
-        h('label', { style: styles.toggleRow },
-          h('input', {
-            type: 'checkbox',
-            checked: form.enabled === true,
-            onChange: function (event) { patchForm({ enabled: event.target.checked }); },
-          }),
-          L('开启子代理模型路由'),
-        ),
-        h('div', { style: styles.warn }, L('改完要重载插件才生效（这一组不是热生效的）。')),
-
-        h('label', { style: styles.block },
-          h('div', { style: styles.entryTitleSub }, L('判型时机')),
-          h('div', { style: styles.muted }, L('off 完全不判；once 只在指令里带 /route 或 /jev 时判；auto 每轮都判。')),
-          h('select', {
-            style: styles.input,
-            value: String(form.mode ?? 'auto'),
-            onChange: function (event) { patchForm({ mode: event.target.value }); },
-          },
-            h('option', { value: 'off' }, L('off — 不判')),
-            h('option', { value: 'auto' }, L('auto — 每轮判')),
-            h('option', { value: 'once' }, L('once — 只认 /route 与 /jev')),
+      return h('div', null,
+        h('div', { key: 'routing-decision', style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('判定开关与模式')),
+          h('div', { style: styles.muted }, L('先开关功能，再选择什么时候判断任务类型。')),
+          h('label', { style: styles.toggleRow },
+            h('input', {
+              type: 'checkbox',
+              checked: form.enabled === true,
+              onChange: function (event) { patchForm({ enabled: event.target.checked }); },
+            }),
+            L('开启子代理模型路由'),
           ),
-        ),
-
-        h('label', { style: styles.block },
-          h('div', { style: styles.entryTitleSub }, L('判定服务')),
-          h('div', { style: styles.muted }, L('bai、openrouter、typesafe 三选一；它决定下面端点与密钥的出厂值。')),
-          h('select', {
-            style: styles.input,
-            value: String(form.provider ?? 'openrouter'),
-            onChange: function (event) { patchForm({ provider: event.target.value }); },
-          },
-            h('option', { value: 'openrouter' }, 'openrouter'),
-            h('option', { value: 'typesafe' }, 'typesafe'),
-            h('option', { value: 'bai' }, 'bai'),
+          fieldShell(L('判型时机'), 'mode',
+            h('select', {
+              style: inputStyle,
+              value: String(form.mode ?? 'auto'),
+              onChange: function (event) { patchForm({ mode: event.target.value }); },
+            },
+              h('option', { value: 'off' }, L('off — 不判')),
+              h('option', { value: 'auto' }, L('auto — 每轮判')),
+              h('option', { value: 'once' }, L('once — 只认 /route 与 /jev')),
+            ),
+            L('off 完全不判；once 只在指令里带 /route 或 /jev 时判；auto 每轮都判。'),
           ),
+          h('div', { style: styles.warn }, L('改完要重载插件才生效（这一组不是热生效的）。')),
         ),
 
-        textField(L('端点'), 'endpoint', L('必须是 http(s) 地址。')),
-        textField(L('接口路径'), 'apiPath', L('以 / 开头。')),
-        textField(L('模型'), 'model', L('TypeSafe 的模型 id 或别名。')),
-        h('label', { style: styles.block },
-          h('div', { style: styles.entryTitleSub }, L('密钥（或存密钥的环境变量名）')),
-          h('div', { style: styles.muted },
+        h('div', { key: 'routing-service', style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('服务与凭据')),
+          fieldShell(L('判定服务'), 'provider',
+            h('select', {
+              style: inputStyle,
+              value: String(form.provider ?? 'openrouter'),
+              onChange: function (event) { patchForm({ provider: event.target.value }); },
+            },
+              h('option', { value: 'openrouter' }, 'openrouter'),
+              h('option', { value: 'typesafe' }, 'typesafe'),
+              h('option', { value: 'bai' }, 'bai'),
+            ),
+            L('bai、openrouter、typesafe 三选一；它决定下面端点与密钥的出厂值。'),
+          ),
+          textField(L('端点'), 'endpoint', L('必须是 http(s) 地址。')),
+          textField(L('接口路径'), 'apiPath', L('以 / 开头。')),
+          fieldShell(L('密钥（或存密钥的环境变量名）'), 'apiKeyEnv',
+            h('input', {
+              type: 'password',
+              style: inputStyle,
+              placeholder: form.keyConfigured ? L('留空 = 沿用已保存的那一枚') : '',
+              value: String(form.apiKeyEnv ?? ''),
+              onChange: function (event) { patchForm({ apiKeyEnv: event.target.value }); },
+            }),
             form.keyConfigured
               ? (form.apiKeyEnvName
                 ? L('已经配好（读环境变量 ' + form.apiKeyEnvName + '）。要换就在这里重填；留空则沿用。')
                 : L('已经配好（直接存在插件设置里）。要换就在这里重填；留空则沿用。'))
               : L('还没有配。填环境变量名或直接填密钥都行。'),
+            Object.assign({}, styles.muted, { overflowWrap: 'anywhere' }),
           ),
-          h('input', {
-            type: 'password',
-            style: styles.input,
-            placeholder: form.keyConfigured ? L('留空 = 沿用已保存的那一枚') : '',
-            value: String(form.apiKeyEnv ?? ''),
-            onChange: function (event) { patchForm({ apiKeyEnv: event.target.value }); },
-          }),
-        ),
-        numberField(L('超时（毫秒）'), 'timeoutMs', L('不得小于 50。判超时这一轮就不路由，对话照常。')),
-        numberField(L('上送判定的文本上限（字符）'), 'stateChars', L('不得小于 100。')),
-
-        h('div', { style: styles.muted }, L('角色模型使用出厂预设，暂不支持在此修改。')),
-        h('div', { style: styles.muted },
-          L('填错不会让插件崩，但那一组设置也不会生效——保存时会先按运行时同一套规则校验。'),
         ),
 
-        error ? h('div', { style: styles.error }, error) : null,
+        h('div', { key: 'routing-model', style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('模型与超时')),
+          textField(L('模型'), 'model', L('TypeSafe 的模型 id 或别名。')),
+          numberField(L('超时（毫秒）'), 'timeoutMs', L('不得小于 50。判超时这一轮就不路由，对话照常。')),
+        ),
+
+        h('div', { key: 'routing-advanced', style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('高级')),
+          numberField(L('上送判定的文本上限（字符）'), 'stateChars', L('不得小于 100。')),
+          h('div', { style: styles.muted }, L('角色模型使用出厂预设，暂不支持在此修改。')),
+          h('div', { style: styles.muted },
+            L('填错不会让插件崩，但那一组设置也不会生效——保存时会先按运行时同一套规则校验。'),
+          ),
+        ),
+        error ? h('div', { style: Object.assign({}, styles.warn, { overflowWrap: 'anywhere' }) }, error) : null,
         note ? h('div', { style: styles.muted }, note) : null,
-
         h('div', { style: styles.block },
           h('button', {
             type: 'button',
             disabled: busy,
             onClick: save,
-            style: styles.btnPrimary || styles.btn,
+            style: styles.btn,
           }, busy ? L('保存中…') : L('保存')),
         ),
       );
