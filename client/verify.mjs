@@ -3959,7 +3959,12 @@ console.log('\n[4l] 桌面端中英双语切换');
     categories: {
       mechanical: { label: '机械性改动', labelEn: 'Rename, reformat, or make mechanical edits.', role: 'junior' },
     },
-    logging: { includeConversationText: false, dir: '' },
+  logging: { includeConversationText: false, dir: '' },
+  availableModels: [
+    { provider: 'openrouter', model: 'qwen3.8-flash', label: 'openrouter/qwen3.8-flash' },
+    { provider: 'opencode-go', model: 'deepseek-v4.1-flash', label: 'opencode-go/deepseek-v4.1-flash' },
+  ],
+  availableModelsSource: 'ok',
     classifier: {
       provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone',
       model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200,
@@ -3998,6 +4003,12 @@ console.log('\n[4l] 桌面端中英双语切换');
   const routingControl = (key) => {
     const field = routingField(key);
     return byType(field, 'input')[0] || byType(field, 'select')[0] || byType(field, 'textarea')[0];
+  };
+  // 改完夹具后重新读一遍：effect 会再发一次 GET，界面拿到新的 form。
+  const reloadRouting = async () => {
+    hz.runEffects();
+    await tick();
+    tree = hz.draw(SettingsComp);
   };
 
   await check('「遥控设置」里多了一个分组：子代理模型路由（默认收起，不是独立槽位）', async () => {
@@ -4051,7 +4062,6 @@ console.log('\n[4l] 桌面端中英双语切换');
     assertField(decision, 'level');
     assertField(decision, 'triggers');
     assertField(roles, 'routes.junior');
-    assertField(roles, 'routes.junior.provider');
     assertField(roles, 'routes.junior.model');
     assertField(roles, 'routes.junior.description');
     const promptField = assertField(roles, 'routes.junior.prompt');
@@ -4076,6 +4086,37 @@ console.log('\n[4l] 桌面端中英双语切换');
       '环境变量名再长也要能折行');
     assert.equal(byType(advanced, 'button').length, 0, '保存不是只保存高级项，不应嵌在高级区里');
     assert.equal(byType(routingGroup(), 'button').filter((button) => textOf(button) === '保存').length, 1, '五个分区之后只能有一个总保存按钮');
+  });
+
+  await check('角色的模型是从白名单里挑的下拉，不是自由输入', async () => {
+    const field = routingField('routes.junior.model');
+    const select = byType(field, 'select')[0];
+    assert.ok(select, '有白名单时必须用下拉，不能用文本框');
+    assert.equal(byType(field, 'input').length, 0, '下拉旁边不该再有自由输入的模型框');
+    const values = walk(select)
+      .filter((n) => n && n.type === 'option')
+      .map((n) => n.props.value);
+    assert.ok(values.includes('openrouter/qwen3.8-flash'), '白名单里的模型要出现在选项里');
+    assert.ok(values.includes('opencode-go/deepseek-v4.1-flash'), '白名单里的模型要出现在选项里');
+    assert.equal(select.props.value, 'openrouter/qwen3.8-flash', '当前值应当被选中');
+    assert.match(textOf(field), /只能从子代理白名单里选/);
+  });
+
+  await check('白名单里没有的存量模型仍保留，并把当前值列进选项', async () => {
+    const before = fullRouting.routes.junior;
+    fullRouting.routes.junior = { ...before, provider: 'legacy', model: 'old-model' };
+    await reloadRouting();
+    const field = routingField('routes.junior.model');
+    const select = byType(field, 'select')[0];
+    assert.ok(select, '仍然应当有下拉');
+    assert.equal(select.props.value, 'legacy/old-model');
+    const values = walk(select)
+      .filter((n) => n && n.type === 'option')
+      .map((n) => n.props.value);
+    assert.ok(values.includes('legacy/old-model'), '存量模型不能被悄悄换掉');
+    assert.match(textOf(field), /不在当前白名单里/);
+    fullRouting.routes.junior = before;
+    await reloadRouting();
   });
 
   await check('输入新密钥后只提示保存后写入，不沿用旧环境变量名', async () => {

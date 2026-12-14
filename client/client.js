@@ -6787,6 +6787,65 @@ window.__ModuleLoader__.load({
         );
       };
 
+      /**
+       * 角色的模型怎么选（2026-12-14 用户指出：原插件是下拉，我们做成了自由输入）。
+       *
+       * 选项来自 DSH 的**子代理模型白名单**（宿主侧经 `availableModels` 给到），
+       * 只能从里面选——否则会写出一个"判定有去处、实际无处可派"的组合，
+       * 而那种错在保存时看不出来，要到真正派活时才暴露。
+       *
+       * 三种来源状态分开处理（宿主侧已经把它们区分开）：
+       *   ok          白名单有内容 → 下拉
+       *   empty       白名单是空的 → 仍然给下拉（只有当前值），并在下面说明去开白名单
+       *   unavailable 拿不到白名单 → 退回两个文本框，别假装有下拉
+       */
+      var routeModelField = function (role, route) {
+        var key = 'routes.' + role + '.model';
+        var provider = String(route.provider ?? '');
+        var model = String(route.model ?? '');
+        var current = provider !== '' && model !== '' ? provider + '/' + model : '';
+        var source = String((form && form.availableModelsSource) || 'unavailable');
+        if (source === 'unavailable') {
+          return [
+            textField(L('模型提供商'), 'routes.' + role + '.provider', provider,
+              function (value) { patchRoute(role, { provider: value }); },
+              L('这台 DSH 拿不到子代理白名单，只能手填。')),
+            textField(L('模型'), key, model,
+              function (value) { patchRoute(role, { model: value }); },
+              L('例如 deepseek-v4.1-flash。')),
+          ];
+        }
+        var list = Array.isArray(form && form.availableModels) ? form.availableModels : [];
+        var options = [];
+        list.forEach(function (one) {
+          if (one && one.label && options.indexOf(one.label) < 0) options.push(one.label);
+        });
+        // 存量配置里可能是一个已经不在白名单上的模型：保留它，别让界面"看起来换了"。
+        var stale = current !== '' && options.indexOf(current) < 0;
+        if (stale) options.unshift(current);
+        return fieldShell(L('模型'), key,
+          h('select', {
+            style: controlStyle(key), value: current,
+            onChange: function (event) {
+              var picked = String(event.target.value || '');
+              if (picked === '') return;
+              var cut = picked.indexOf('/');
+              patchRoute(role, cut < 0
+                ? { provider: picked, model: '' }
+                : { provider: picked.slice(0, cut), model: picked.slice(cut + 1) });
+            },
+          },
+            current === '' ? h('option', { value: '' }, L('请选择模型')) : null,
+            options.map(function (label) { return h('option', { key: label, value: label }, label); }),
+          ),
+          stale
+            ? L('这个模型不在当前白名单里了；仍保留原值，要换请从上面选。')
+            : source === 'empty'
+              ? L('子代理白名单是空的——先去「子代理模型」那一组允许几个模型，这里才有可选项。')
+              : L('只能从子代理白名单里选，避免写出无处可派的组合。'),
+        );
+      };
+
       var blurTextField = function (label, key, value, onBlur, hint) {
         return fieldShell(label, key,
           h('input', {
@@ -6979,12 +7038,7 @@ window.__ModuleLoader__.load({
                 blurTextField(L('角色名'), 'routes.' + role, role,
                   function (event) { renameRole(role, event); },
                   L('小写字母、数字和下划线，且以字母开头；改名会同步更新类别指向。')),
-                textField(L('模型提供商'), 'routes.' + role + '.provider', route.provider,
-                  function (value) { patchRoute(role, { provider: value }); },
-                  L('例如 openrouter、typesafe 或 bai。')),
-                textField(L('模型'), 'routes.' + role + '.model', route.model,
-                  function (value) { patchRoute(role, { model: value }); },
-                  L('可填任意模型名，不受下拉列表限制。')),
+                routeModelField(role, route),
                 textField(L('一句话职责'), 'routes.' + role + '.description', route.description,
                   function (value) { patchRoute(role, { description: value }); }),
                 textareaField(L('前置提示词'), 'routes.' + role + '.prompt', route.prompt,

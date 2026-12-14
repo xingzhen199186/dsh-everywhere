@@ -17,7 +17,7 @@ import {
   SUBAGENT_ROUTING_DEFAULTS,
 } from '../lib/subagent-routing/index.js'
 import { roleTextFor, verdictTextFor, registerPromptSections, ROLE_DUTY } from '../lib/subagent-routing/prompt-sections.js'
-import { readSettings, applyPatch, toEngineConfig } from '../lib/subagent-routing/settings-view.js'
+import { readSettings, applyPatch, toEngineConfig, collectAvailableModels } from '../lib/subagent-routing/settings-view.js'
 
 /** 收集日志，用来验证「改之前 → 改之后」确实被写出来。 */
 function makeLog() {
@@ -525,4 +525,35 @@ test('口径一致：数据层摊出来的配置，判型模块自己那一关�
   assert.deepEqual(Object.keys(cfg.routes).sort(), ['implementer', 'junior', 'researcher', 'reviewer', 'writer'])
   assert.equal(cfg.routeFor.mechanical, 'junior')
   assert.ok(Array.isArray(cfg.triggers) && cfg.triggers.includes('/route'))
+})
+
+// ---------------- 子代理模型白名单（角色下拉的选项来源） ----------------
+
+test('白名单：转成下拉选项，label 是 provider/model', () => {
+  const out = collectAvailableModels([
+    { provider: 'openrouter', model: 'qwen3.8-flash' },
+    { provider: 'opencode-go', model: 'deepseek-v4.1-flash' },
+  ])
+  assert.equal(out.availableModelsSource, 'ok')
+  assert.deepEqual(out.availableModels, [
+    { provider: 'openrouter', model: 'qwen3.8-flash', label: 'openrouter/qwen3.8-flash' },
+    { provider: 'opencode-go', model: 'deepseek-v4.1-flash', label: 'opencode-go/deepseek-v4.1-flash' },
+  ])
+})
+
+test('白名单：空数组 / 拿不到 / 脏数据 三种情况分开报，界面才知道该显示什么', () => {
+  assert.equal(collectAvailableModels([]).availableModelsSource, 'empty')
+  assert.equal(collectAvailableModels(undefined).availableModelsSource, 'unavailable')
+  assert.equal(collectAvailableModels('nope').availableModelsSource, 'unavailable')
+
+  // 缺字段的条目丢掉，剩下的照用；重复的合并
+  const dirty = collectAvailableModels([
+    { provider: 'openrouter', model: '' },
+    { provider: '', model: 'x' },
+    null,
+    { provider: 'openrouter', model: 'qwen3.8-flash' },
+    { provider: 'openrouter', model: 'qwen3.8-flash' },
+  ])
+  assert.equal(dirty.availableModelsSource, 'ok')
+  assert.equal(dirty.availableModels.length, 1)
 })
