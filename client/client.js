@@ -7312,6 +7312,7 @@ window.__ModuleLoader__.load({
       var [view, setView] = useState(null);
       var [models, setModels] = useState([]);
       var [routes, setRoutes] = useState({});
+      var [sessionModel, setSessionModel] = useState(null);
       var [open, setOpen] = useState(false);
       var [busy, setBusy] = useState(false);
       var boxRef = useRef(null);
@@ -7337,7 +7338,7 @@ window.__ModuleLoader__.load({
         if (sessionId === '') return undefined;
         var alive = true;
         var load = function () {
-          fetch(SUBAGENT_ROUTING_PATH)
+          fetch(SUBAGENT_ROUTING_PATH + '?session=' + encodeURIComponent(sessionId))
             .then(function (res) { return res.json(); })
             .then(function (body) {
               if (!alive || !body || body.ok === false || !body.subagentRouting) return;
@@ -7350,6 +7351,7 @@ window.__ModuleLoader__.load({
               // 主会话里「这一轮判出来的路由」要能显示：判型是每轮在后台发生的，
               // 所以这里轻量轮询，不然按钮会一直停在「自动（按任务）」。
               setRoutes(body.subagentRouting.sessionRoutes || {});
+              setSessionModel(body.subagentRouting.sessionModel || null);
             })
             .catch(function () { /* 读不到就按默认显示，不编一个模型名 */ });
         };
@@ -7382,12 +7384,16 @@ window.__ModuleLoader__.load({
       var label = view === null
         ? L('读取中…')
         : view.mode === 'inherit'
-          ? L('继承主模型')
+          ? (sessionModel && sessionModel.provider && sessionModel.model
+              ? L('继承') + ' · ' + sessionModel.provider + ' · ' + sessionModel.model
+              : L('继承主模型'))
           : view.mode === 'manual' && view.provider !== ''
             ? view.provider + ' · ' + view.model
             : (routes[sessionId] && routes[sessionId].provider && routes[sessionId].model
                 ? routes[sessionId].provider + ' · ' + routes[sessionId].model
-                : L('自动（按任务）'));
+                : (sessionModel && sessionModel.provider && sessionModel.model
+                    ? sessionModel.provider + ' · ' + sessionModel.model
+                    : L('自动（按任务）')));
 
       var rowStyle = {
         display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', borderRadius: 8,
@@ -7474,12 +7480,13 @@ window.__ModuleLoader__.load({
       var sessionId = props && props.sessionId ? String(props.sessionId) : '';
       var [routes, setRoutes] = useState({});
       var [view, setView] = useState(null);
+      var [sessionModel, setSessionModel] = useState(null);
 
       useEffect(function () {
         if (sessionId === '') return undefined;
         var alive = true;
         var load = function () {
-          fetch(SUBAGENT_ROUTING_PATH)
+          fetch(SUBAGENT_ROUTING_PATH + '?session=' + encodeURIComponent(sessionId))
             .then(function (res) { return res.json(); })
             .then(function (body) {
               if (!alive || !body || body.ok === false || !body.subagentRouting) return;
@@ -7488,6 +7495,7 @@ window.__ModuleLoader__.load({
               setView(mine
                 ? { mode: mine.mode, provider: mine.provider, model: mine.model }
                 : { mode: 'auto', provider: '', model: '' });
+              setSessionModel(body.subagentRouting.sessionModel || null);
             })
             .catch(function () { /* 读不到不编模型名 */ });
         };
@@ -7498,13 +7506,16 @@ window.__ModuleLoader__.load({
 
       var route = routes[sessionId];
       var mode = view ? view.mode : 'auto';
+      var actualModel = sessionModel && sessionModel.provider && sessionModel.model
+        ? sessionModel.provider + ' · ' + sessionModel.model
+        : '';
       var model = route && route.provider && route.model
         ? route.provider + ' · ' + route.model
         : mode === 'manual' && view && view.provider
           ? view.provider + ' · ' + view.model
           : mode === 'inherit'
-            ? L('继承主模型')
-            : L('自动 · 尚未分配');
+            ? (actualModel !== '' ? actualModel : L('继承主模型'))
+            : (actualModel !== '' ? actualModel : L('自动 · 尚未分配'));
       var lead = route && route.source === 'dispatch'
         ? L('子代理')
         : mode === 'inherit'
