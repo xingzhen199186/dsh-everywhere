@@ -772,3 +772,17 @@ test('先对目录：组合在目录里（或目录未知）才照常选模型',
   unknown.setDecision('s1', ROUTE)
   assert.equal(unknown.adoptCreatedAgent(makeAgent().agent).outcome, 'applied')
 })
+
+test('明文密钥：视图不回显，但引擎配置与校验仍拿得到（保存不再报 apiKeyEnv must name …）', async () => {
+  const { resolveConfig } = await import('../lib/subagent-routing/config.mjs')
+  const raw = { ...storedBase(), apiKeyEnv: 'sk-or-v1-abc1234567890' }
+  const view = readSettings(raw)
+  // 对外视图仍然不回显密钥
+  assert.equal('apiKeyEnv' in view.classifier, false, '视图里不能出现原始密钥字段')
+  assert.equal(view.classifier.apiKeyEnvName, '', '看起来像密钥的值不能被当成环境变量名')
+  // 摊成引擎配置时必须从原始存储里取回来
+  const cfg = toEngineConfig(view, raw)
+  assert.equal(cfg.apiKeyEnv, 'sk-or-v1-abc1234567890', '明文密钥要能进引擎配置')
+  const resolved = resolveConfig(cfg)
+  assert.equal(resolved.apiKeyEnv, 'sk-or-v1-abc1234567890')
+})
