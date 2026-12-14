@@ -3965,6 +3965,21 @@ console.log('\n[4l] 桌面端中英双语切换');
     { provider: 'opencode-go', model: 'deepseek-v4.1-flash', label: 'opencode-go/deepseek-v4.1-flash' },
   ],
   availableModelsSource: 'ok',
+  // 出厂值：界面的「已覆盖 / 还原」靠它比对。故意与当前值有几处不同。
+  defaults: {
+    enabled: false, mode: 'off', level: 'auto', triggers: ['/route', '/jev'],
+    routes: {
+      junior: { provider: 'typesafe', model: 'jev-1.13', description: '机械性改动', prompt: '' },
+    },
+    categories: {
+      mechanical: { label: '机械性改动', labelEn: 'Rename, reformat, or make mechanical edits.', role: 'junior' },
+    },
+    logging: { includeConversationText: false, dir: '' },
+    classifier: {
+      provider: 'typesafe', endpoint: 'https://api.typesafe.ai', apiPath: '/v1/systemone',
+      model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200,
+    },
+  },
     classifier: {
       provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone',
       model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200,
@@ -4084,7 +4099,7 @@ console.log('\n[4l] 桌面端中英双语切换');
     assert.equal(secret.props.value, '', '已经保存的密钥不能回显');
     assert.ok(walk(secretField).some((n) => n && n.props && n.props.style && n.props.style.overflowWrap === 'anywhere'),
       '环境变量名再长也要能折行');
-    assert.equal(byType(advanced, 'button').length, 0, '保存不是只保存高级项，不应嵌在高级区里');
+    assert.equal(byType(advanced, 'button').filter((button) => textOf(button) === '保存').length, 0, '保存不是只保存高级项，不应嵌在高级区里');
     assert.equal(byType(routingGroup(), 'button').filter((button) => textOf(button) === '保存').length, 1, '五个分区之后只能有一个总保存按钮');
   });
 
@@ -4117,6 +4132,27 @@ console.log('\n[4l] 桌面端中英双语切换');
     assert.match(textOf(field), /不在当前白名单里/);
     fullRouting.routes.junior = before;
     await reloadRouting();
+  });
+
+  await check('改过的字段旁显示「已覆盖」，点还原就回到出厂值', async () => {
+    const modeField = routingField('mode');
+    assert.match(textOf(modeField), /已覆盖/, '模式不是出厂值，应当标已覆盖');
+    const reset = byType(modeField, 'button').find((button) => textOf(button) === '还原');
+    assert.ok(reset, '已覆盖的字段旁边要有还原按钮');
+    reset.props.onClick();
+    await tick();
+    assert.equal(routingControl('mode').props.value, 'off', '还原应把模式设回出厂值');
+    assert.doesNotMatch(textOf(routingField('mode')), /已覆盖/, '回到出厂值后不该再标已覆盖');
+  });
+
+  await check('角色行整条被改过时也有还原，且还原只影响这一条', async () => {
+    const roleRow = routingField('routes.junior');
+    const reset = byType(roleRow, 'button').filter((button) => textOf(button) === '还原');
+    assert.ok(reset.length >= 1, '角色条目被改过时应有还原');
+    const beforeOthers = JSON.stringify(fullRouting.categories);
+    reset[0].props.onClick();
+    await tick();
+    assert.equal(JSON.stringify(fullRouting.categories), beforeOthers, '还原角色不该动到类别表');
   });
 
   await check('输入新密钥后只提示保存后写入，不沿用旧环境变量名', async () => {
