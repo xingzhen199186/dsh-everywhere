@@ -4268,6 +4268,24 @@ console.log('\n[4l] 桌面端中英双语切换');
     await reloadRouting();
   });
 
+  await check('白名单为空或拿不到时退回手填（对齐原插件，而不是空下拉）', async () => {
+    const savedSource = fullRouting.availableModelsSource;
+    const savedModels = fullRouting.availableModels;
+    fullRouting.availableModelsSource = 'empty';
+    fullRouting.availableModels = [];
+    await reloadRouting();
+    const field = routingField('routes.junior.model');
+    const inputs = byType(field, 'input');
+    assert.ok(inputs.length >= 1, '白名单为空时应给出可手填的输入框');
+    assert.equal(byType(field, 'select').length, 0, '白名单为空时不该给一个只有当前值的空下拉');
+    const providerField = routingField('routes.junior.provider');
+    assert.ok(byType(providerField, 'input').length >= 1, '提供商也应当能手填');
+    assert.match(textOf(field), /白名单是空的/);
+    fullRouting.availableModelsSource = savedSource;
+    fullRouting.availableModels = savedModels;
+    await reloadRouting();
+  });
+
   await check('改过的字段旁显示「已覆盖」，点还原就回到出厂值', async () => {
     const modeField = routingField('mode');
     assert.match(textOf(modeField), /已覆盖/, '模式不是出厂值，应当标已覆盖');
