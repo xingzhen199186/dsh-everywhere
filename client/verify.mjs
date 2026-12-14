@@ -3999,6 +3999,47 @@ console.log('\n[4l] 桌面端中英双语切换');
     assert.match(text, /opencode-go\/deepseek-v4\.1-flash/);
   });
 
+  await check('展开时箭头朝上，收起时朝下', async () => {
+    // 刚在上一检查里点开过：箭头应当已经翻过来。
+    const opened = byType(tree, 'button')[0];
+    assert.match(textOf(opened), /▲/, '菜单展开时箭头应朝上');
+    opened.props.onClick();
+    await tick();
+    tree = draw();
+    const closed = byType(tree, 'button')[0];
+    assert.match(textOf(closed), /▼/, '菜单收起时箭头应朝下');
+    // 再点开，继续后面的检查。
+    closed.props.onClick();
+    await tick();
+    tree = draw();
+  });
+
+  await check('点菜单以外的地方会收起菜单', async () => {
+    // 自检环境没有 DOM：给一个最小的 document，只验证“监听挂上了、被点到就收起”。
+    // 真实浏览器里 boxRef 有节点，`contains` 会挡住“点在菜单内部”的情况。
+    const listeners = [];
+    setGlobal('document', {
+      addEventListener: (type, fn) => { if (type === 'pointerdown') listeners.push(fn); },
+      removeEventListener: (type, fn) => {
+        const at = listeners.indexOf(fn);
+        if (at >= 0) listeners.splice(at, 1);
+      },
+    });
+    hc.runEffects();
+    assert.equal(listeners.length, 1, '菜单展开时应当挂上一个 pointerdown 监听');
+    listeners[0]({ target: { nodeName: 'BODY' } });
+    await tick();
+    tree = draw();
+    assert.doesNotMatch(textOf(tree), /继承主模型/, '点到菜单外面后应当收起');
+    // 后面的检查还要看菜单内容，这里重新点开。
+    const chip = byType(tree, 'button')[0];
+    chip.props.onClick();
+    await tick();
+    tree = draw();
+    assert.match(textOf(tree), /继承主模型/, '重新点开后菜单应当再次出现');
+    setGlobal('document', undefined);
+  });
+
   await check('切到「自动」：写出去的 mode 是 auto，徽章跟着变', async () => {
     const autoButton = byType(tree, 'button').find((one) => /自动（按任务类别路由）/.test(textOf(one)));
     assert.ok(autoButton, '菜单里没有「自动」那一行');
