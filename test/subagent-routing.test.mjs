@@ -786,3 +786,33 @@ test('明文密钥：视图不回显，但引擎配置与校验仍拿得到（�
   const resolved = resolveConfig(cfg)
   assert.equal(resolved.apiKeyEnv, 'sk-or-v1-abc1234567890')
 })
+
+test('判型：明文密钥会真的作为 Bearer 送出去（回调不带参数取密钥）', async () => {
+  const origFetch = globalThis.fetch
+  let auth = ''
+  globalThis.fetch = async (url, init) => {
+    auth = (init && init.headers && init.headers.authorization) || ''
+    return { ok: true, json: async () => ({ answers: {} }) }
+  }
+  try {
+    const engine = createSubagentRouting({
+      routing: {
+        ...SUBAGENT_ROUTING_DEFAULTS,
+        enabled: true,
+        mode: 'auto',
+        classifier: {
+          provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone',
+          model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200, apiKeyEnv: 'sk-or-v1-test-1234567890',
+        },
+      },
+      log: makeLog(),
+    })
+    await engine.classifyTurn({
+      agent: { session: { id: 's1', header: {} } },
+      messages: [{ role: 'user', content: '帮我把函数名 foo 改成 bar，只做重命名' }],
+    })
+    assert.equal(auth, 'Bearer sk-or-v1-test-1234567890', '明文密钥必须进 Authorization 头')
+  } finally {
+    globalThis.fetch = origFetch
+  }
+})
