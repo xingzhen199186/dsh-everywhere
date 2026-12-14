@@ -559,6 +559,125 @@ test('白名单：空数组 / 拿不到 / 脏数据 三种情况分开报，界�
   assert.equal(dirty.availableModels.length, 1)
 })
 
+// ---------------- 会话内的子代理模型选择（inherit / auto / manual） ----------------
+
+/** 造一个引擎，并在它的设置里预置某个会话的选择。 */
+function engineWithSelection(sessionId, entry) {
+  const routing = {
+    ...SUBAGENT_ROUTING_DEFAULTS,
+    enabled: true,
+    selection: entry === null ? {} : { [sessionId]: entry },
+  }
+  const engine = createSubagentRouting({ routing, log: makeLog() })
+  return engine
+}
+
+test('会话选择：inherit → 一个模型都不改（子代理沿用父会话）', () => {
+  const engine = engineWithSelection('s1', { mode: 'inherit', provider: '', model: '', reasoningEffort: '' })
+  engine.setDecision('s1', ROUTE)
+  const { agent, selects } = makeAgent()
+
+  assert.equal(engine.adoptCreatedAgent(agent).outcome, 'inherit')
+  assert.equal(selects.length, 0, 'inherit 不许动子代理的模型')
+  assert.equal(engine.routeForChild('child-1'), undefined, '没生效就不许在面板上显示模型')
+})
+
+test('会话选择：manual → 用用户选的那个模型，盖过任务类别的路由', () => {
+  const engine = engineWithSelection('s1', {
+    mode: 'manual', provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: '',
+  })
+  engine.setDecision('s1', ROUTE) // 类别路由指向别的模型
+  const { agent, selects } = makeAgent()
+
+  assert.equal(engine.adoptCreatedAgent(agent).outcome, 'applied')
+  assert.deepEqual(selects, [{ provider: 'opencode-go', model: 'deepseek-v4.1-flash' }])
+  assert.equal(engine.routeForChild('child-1').provider, 'opencode-go')
+})
+
+test('会话选择：manual 且带思考强度 → 一起写下去', () => {
+  const engine = engineWithSelection('s1', {
+    mode: 'manual', provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high',
+  })
+  const { agent, selects } = makeAgent()
+  engine.adoptCreatedAgent(agent)
+  assert.deepEqual(selects, [{ provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' }])
+})
+
+test('会话选择：auto（或从没选过）→ 走任务类别路由，和并入前完全一致', () => {
+  const auto = engineWithSelection('s1', { mode: 'auto', provider: '', model: '', reasoningEffort: '' })
+  auto.setDecision('s1', ROUTE)
+  const first = makeAgent()
+  assert.equal(auto.adoptCreatedAgent(first.agent).outcome, 'applied')
+  assert.deepEqual(first.selects, [{ provider: ROUTE.provider, model: ROUTE.model, reasoningEffort: ROUTE.reasoningEffort }])
+
+  // 完全没有 selection 字段（老配置 / 没选过）
+  const legacy = createSubagentRouting({ routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true }, log: makeLog() })
+  legacy.setDecision('s1', ROUTE)
+  const second = makeAgent()
+  assert.equal(legacy.adoptCreatedAgent(second.agent).outcome, 'applied')
+  assert.deepEqual(second.selects, [{ provider: ROUTE.provider, model: ROUTE.model, reasoningEffort: ROUTE.reasoningEffort }])
+})
+
+test('会话隔离：s1 选了 manual，s2 的子代理不受影响', () => {
+  const engine = engineWithSelection('s1', {
+    mode: 'manual', provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: '',
+  })
+  engine.setDecision('s1', ROUTE)
+  engine.setDecision('s2', { ...ROUTE, provider: 'openrouter', model: 'qwen3.8-flash' })
+
+  const one = makeAgent({ parentSession: 's1', childId: 'child-1' })
+  const two = makeAgent({ parentSession: 's2', childId: 'child-2' })
+  engine.adoptCreatedAgent(one.agent)
+  engine.adoptCreatedAgent(two.agent)
+
+  assert.equal(one.selects[0].provider, 'opencode-go', 's1 用自己的手动选择')
+  assert.equal(two.selects[0].provider, 'openrouter', 's2 仍按它自己的类别路由')
+})
+
+test('写：selection 只动传进来的那个会话，别的会话一个字都不碰', () => {
+  const seeded = applyPatch(storedBase(), {
+    selection: { sessionId: 's1', mode: 'manual', provider: 'openrouter', model: 'qwen3.8-flash' },
+  })
+  assert.equal(seeded.ok, true)
+  const both = applyPatch(seeded.next, {
+    selection: { sessionId: 's2', mode: 'inherit' },
+  })
+  assert.equal(both.ok, true)
+  assert.deepEqual(both.next.selection.s1, {
+    mode: 'manual', provider: 'openrouter', model: 'qwen3.8-flash', reasoningEffort: '',
+  })
+  assert.equal(both.next.selection.s2.mode, 'inherit')
+
+  // clear 只删这一条
+  const cleared = applyPatch(both.next, { selection: { sessionId: 's1', mode: 'clear' } })
+  assert.equal(cleared.ok, true)
+  assert.equal('s1' in cleared.next.selection, false)
+  assert.equal(cleared.next.selection.s2.mode, 'inherit')
+})
+
+test('写：selection 的非法值给字段级错误', () => {
+  const bad = applyPatch(storedBase(), { selection: { sessionId: 's1', mode: 'sometimes' } })
+  assert.equal(bad.ok, false)
+  assert.equal(bad.errors[0].field, 'selection.mode')
+
+  const noModel = applyPatch(storedBase(), { selection: { sessionId: 's1', mode: 'manual' } })
+  assert.equal(noModel.ok, false)
+  assert.equal(noModel.errors[0].field, 'selection.model')
+
+  const noSession = applyPatch(storedBase(), { selection: { mode: 'auto' } })
+  assert.equal(noSession.ok, false)
+  assert.equal(noSession.errors[0].field, 'selection.sessionId')
+})
+
+test('读：selection 原样读回，脏数据按 auto 处理', () => {
+  const view = readSettings({
+    ...storedBase(),
+    selection: { s1: { mode: 'manual', provider: 'a', model: 'b' }, s2: { mode: 'nonsense' } },
+  })
+  assert.equal(view.selection.s1.mode, 'manual')
+  assert.equal(view.selection.s2.mode, 'auto')
+})
+
 test('从原插件导入：角色前置提示词、模型、类别指向、日志与分类器都搬过来', () => {
   const legacy = {
     mode: 'auto',

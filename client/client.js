@@ -7292,6 +7292,144 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /**
+     * 会话内的子代理模型选择器（2026-12-14 自 dsh-subagent-custom 并入）。
+     *
+     * 三种答案，只有三种，因为宿主那边对子代理的请求只能做这三件事：
+     *   inherit —— 什么都不改，子代理沿用调用方解析出来的模型；
+     *   auto    —— 按任务类别走 Jev 判定的路由（没有选择记录时的默认，与并入前一致）；
+     *   manual  —— 用这里挑的模型。
+     *
+     * 触发按钮显示的是**当前生效的模型**，不是模式名：auto 下答案每轮可能不同，
+     * 所以显示"自动（按任务）"，而不是编一个模型名给它。
+     *
+     * 选择按会话存：`props.sessionId` 来自插槽（`conversation.input.left` 是 session 作用域）。
+     */
+    function SubagentModelPickerChip(props) {
+      var sessionId = props && props.sessionId ? String(props.sessionId) : '';
+      var [view, setView] = useState(null);
+      var [models, setModels] = useState([]);
+      var [open, setOpen] = useState(false);
+      var [busy, setBusy] = useState(false);
+
+      useEffect(function () {
+        if (sessionId === '') return undefined;
+        var alive = true;
+        fetch(SUBAGENT_ROUTING_PATH)
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            if (!alive || !body || body.ok === false || !body.subagentRouting) return;
+            var all = body.subagentRouting.selection || {};
+            var mine = all[sessionId];
+            setView(mine
+              ? { mode: mine.mode, provider: mine.provider, model: mine.model }
+              : { mode: 'auto', provider: '', model: '' });
+            setModels(Array.isArray(body.subagentRouting.availableModels) ? body.subagentRouting.availableModels : []);
+          })
+          .catch(function () { /* 读不到就按默认显示，不编一个模型名 */ });
+        return function () { alive = false; };
+      }, [sessionId]);
+
+      var pick = function (next) {
+        setOpen(false);
+        setBusy(true);
+        setView(next);
+        fetch(SUBAGENT_ROUTING_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            selection: { sessionId: sessionId, mode: next.mode, provider: next.provider || '', model: next.model || '' },
+          }),
+        })
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            setBusy(false);
+            if (!body || body.ok === false || !body.subagentRouting) return;
+            var mine = (body.subagentRouting.selection || {})[sessionId];
+            if (mine) setView({ mode: mine.mode, provider: mine.provider, model: mine.model });
+          })
+          .catch(function () { setBusy(false); });
+      };
+
+      var label = view === null
+        ? L('读取中…')
+        : view.mode === 'inherit'
+          ? L('继承主模型')
+          : view.mode === 'manual' && view.provider !== ''
+            ? view.provider + ' · ' + view.model
+            : L('自动（按任务）');
+
+      var rowStyle = {
+        display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', borderRadius: 8,
+        border: 'none', background: 'transparent', color: 'var(--dsw-alias-label-primary, inherit)',
+        fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap',
+      };
+      var activeStyle = Object.assign({}, rowStyle, { background: 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.12))' });
+      var rows = [
+        h('button', {
+          key: 'inherit', type: 'button',
+          style: view && view.mode === 'inherit' ? activeStyle : rowStyle,
+          onClick: function () { pick({ mode: 'inherit', provider: '', model: '' }); },
+        }, L('继承主模型（不改子代理模型）')),
+        h('button', {
+          key: 'auto', type: 'button',
+          style: view && view.mode === 'auto' ? activeStyle : rowStyle,
+          onClick: function () { pick({ mode: 'auto', provider: '', model: '' }); },
+        }, L('自动（按任务类别路由）')),
+        h('div', {
+          key: 'sep',
+          style: { height: 1, margin: '4px 2px', background: 'var(--dsw-alias-border-l2, rgba(127,127,127,.25))' },
+        }),
+      ];
+      if (models.length === 0) {
+        rows.push(h('div', {
+          key: 'none',
+          style: { padding: '6px 8px', fontSize: 12, color: 'var(--dsw-alias-label-tertiary, #888)', whiteSpace: 'normal' },
+        }, L('这台部署没有可选的模型白名单，先在上面两种里选')));
+      } else {
+        for (var i = 0; i < models.length; i += 1) {
+          (function (one) {
+            rows.push(h('button', {
+              key: 'model-' + one.label,
+              type: 'button',
+              style: view && view.mode === 'manual' && view.provider === one.provider && view.model === one.model
+                ? activeStyle
+                : rowStyle,
+              onClick: function () { pick({ mode: 'manual', provider: one.provider, model: one.model }); },
+            }, one.label));
+          })(models[i]);
+        }
+      }
+
+      return h('div', { style: { position: 'relative', display: 'inline-flex' } },
+        h('button', {
+          type: 'button',
+          title: L('这个会话的子代理用哪个模型') + (sessionId ? '\n' + sessionId : ''),
+          style: {
+            display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 8px', border: 'none',
+            borderRadius: 8, background: 'transparent', color: 'var(--dsw-alias-label-secondary, inherit)',
+            fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', flex: 'none',
+          },
+          onClick: function () { setOpen(!open); },
+        },
+          h('span', { style: { whiteSpace: 'nowrap' } }, L('子代理')),
+          h('span', { style: { color: 'var(--dsw-alias-label-primary, inherit)', fontWeight: 500, whiteSpace: 'nowrap' } },
+            busy ? L('保存中…') : label),
+          h('span', { style: { fontSize: 10, opacity: 0.7 } }, '▼'),
+        ),
+        open
+          ? h('div', {
+            style: {
+              position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, minWidth: 260, maxHeight: 320,
+              overflow: 'auto', padding: 4, borderRadius: 10,
+              border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.25))',
+              background: 'var(--dsw-alias-bg-layer-2, #1e1e1e)', boxShadow: '0 8px 24px rgba(0,0,0,.4)', zIndex: 60,
+            },
+          }, rows)
+          : null,
+      );
+    }
+
     function MiniRemotePanel() {
       // —— 名单那一层要的三样东西。**hook 全排在函数开头**：这一屏有两层，下面按
       //    「在看某一台 / 在看名单」分两头返回；hook 排在分支之后的话，切换那一瞬间
@@ -8190,6 +8328,16 @@ window.__ModuleLoader__.load({
             label: () => ct('settingsTitle', L('遥控设置')),
           },
           MiniRemoteSettingsTab,
+        );
+      });
+
+      // 输入框工具行左侧：这个会话的子代理用哪个模型（2026-12-14 自原插件并入）。
+      // 放左侧而不是右侧：右侧紧邻提交按钮，是"这一下要发出去"的动作区；
+      // 选模型是发送前的设定，和官方那个 Agent 预设小标签同类，放左边才不抢眼。
+      ctx.slots.inject('conversation.input.left', function () {
+        return ctx.slots.register(
+          { name: 'conversation.input.left', id: 'subagent-model', order: 20 },
+          SubagentModelPickerChip,
         );
       });
 
