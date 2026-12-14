@@ -3966,6 +3966,8 @@ console.log('\n[4l] 桌面端中英双语切换');
   const posted = [];
   let stored = { mode: 'manual', provider: 'openrouter', model: 'qwen3.8-flash' };
   setGlobal('fetch', async (url, init) => {
+    const matched = String(url || '').match(/[?&]session=([^&]+)/);
+    const asked = matched ? decodeURIComponent(matched[1]) : '';
     if (init && init.method === 'POST') {
       const body = JSON.parse(init.body);
       posted.push(body.selection);
@@ -3977,6 +3979,9 @@ console.log('\n[4l] 桌面端中英双语切换');
         selection: { 'sess-1': stored },
         availableModels: MODELS,
         sessionRoutes: { 'sess-1': { provider: 'opencode-go', model: 'deepseek-v4.1-flash', role: 'researcher', source: 'decision' } },
+        ...(asked === 'sess-2'
+          ? { sessionModel: { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' } }
+          : {}),
       },
     });
   });
@@ -4075,6 +4080,18 @@ console.log('\n[4l] 桌面端中英双语切换');
     // 保存之后徽章显示的是宿主回给我们的那条记录，而不是本地猜的
     assert.match(textOf(tree), /opencode-go · deepseek-v4\.1-flash/);
   });
+
+  await check('没有路由时显示会话自己的实际模型（轮询请求带 session 参数）', async () => {
+    const h2 = useHarness();
+    let tree2 = null;
+    h2.onUpdate(() => { tree2 = h2.draw(Chip, { sessionId: 'sess-2' }); });
+    tree2 = h2.draw(Chip, { sessionId: 'sess-2' });
+    h2.runEffects();
+    await tick();
+    tree2 = h2.draw(Chip, { sessionId: 'sess-2' });
+    assert.match(textOf(tree2), /deepseek-account · deepseek-flash/);
+    assert.doesNotMatch(textOf(tree2), /自动（按任务）/);
+  });
 }
 
 // ---------------------------------------------------------------- 4y2. 会话头徽章（子代理模型）
@@ -4126,6 +4143,23 @@ console.log('\n[4l] 桌面端中英双语切换');
     await tick();
     btree = hb.draw(Badge, { sessionId: 'other-1' });
     assert.match(textOf(btree), /自动 · 尚未分配/);
+  });
+
+  await check('没有路由时徽章显示会话自己的实际模型', async () => {
+    setGlobal('fetch', async () => jsonResponse(200, {
+      ok: true,
+      subagentRouting: {
+        selection: {}, availableModels: [], sessionRoutes: {},
+        sessionModel: { provider: 'deepseek-account', model: 'deepseek-flash', reasoningEffort: 'high' },
+      },
+    }));
+    currentBadgeSession = 'child-2';
+    btree = hb.draw(Badge, { sessionId: 'child-2' });
+    hb.runEffects();
+    await tick();
+    btree = hb.draw(Badge, { sessionId: 'child-2' });
+    assert.match(textOf(btree), /deepseek-account · deepseek-flash/);
+    assert.doesNotMatch(textOf(btree), /尚未分配/);
   });
 }
 
