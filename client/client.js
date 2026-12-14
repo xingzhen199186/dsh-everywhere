@@ -876,7 +876,9 @@ window.__ModuleLoader__.load({
       var subagentRoutingGroupOpen = subagentRoutingGroupState[0];
       var setSubagentRoutingGroupOpen = subagentRoutingGroupState[1];
       // 这一组自己的数据：读 / 改 / 存。块函数 subagentRoutingBlock 只画不存。
-      var subagentRoutingDataState = useState({ form: null, error: null, note: null, busy: false });
+      var subagentRoutingDataState = useState({
+        form: null, error: null, note: null, busy: false, fieldErrors: {}, confirmDelete: null, revision: 0,
+      });
       var subagentRouting = subagentRoutingDataState[0];
       var setSubagentRouting = subagentRoutingDataState[1];
 
@@ -905,29 +907,92 @@ window.__ModuleLoader__.load({
         return function () { alive = false; };
       }, []);
 
-      var patchSubagentRouting = function (patch) {
+      var patchSubagentRoutingState = function (patch) {
+        setSubagentRouting(function (prev) { return Object.assign({}, prev, patch); });
+      };
+
+      var patchSubagentRouting = function (patch, clearPaths, exactOnly) {
         setSubagentRouting(function (prev) {
-          return Object.assign({}, prev, { form: Object.assign({}, prev.form, patch), note: null });
+          var fieldErrors = Object.assign({}, prev.fieldErrors || {});
+          var paths = clearPaths === undefined ? Object.keys(patch) : (Array.isArray(clearPaths) ? clearPaths : [clearPaths]);
+          paths.forEach(function (root) {
+            Object.keys(fieldErrors).forEach(function (path) {
+              if (path === root || (!exactOnly && path.startsWith(root + '.'))) delete fieldErrors[path];
+            });
+          });
+          return Object.assign({}, prev, {
+            form: Object.assign({}, prev.form, patch), error: null, note: null,
+            fieldErrors: fieldErrors, revision: (prev.revision || 0) + 1,
+          });
         });
       };
 
       var saveSubagentRouting = function () {
         var draft = subagentRouting.form;
+        if (!draft) return Promise.resolve();
+        var requestRevision = subagentRouting.revision || 0;
+        var classifier = draft.classifier || {};
+        var logging = draft.logging || {};
+        // 新代码只写 classifier.*；顶层那组同名过渡别名不再回传。
+        var payload = {
+          enabled: draft.enabled,
+          mode: draft.mode,
+          level: draft.level,
+          triggers: Array.isArray(draft.triggers) ? draft.triggers : [],
+          routes: draft.routes || {},
+          categories: draft.categories || {},
+          logging: {
+            includeConversationText: logging.includeConversationText === true,
+            dir: String(logging.dir ?? ''),
+          },
+          classifier: {
+            provider: String(classifier.provider ?? ''),
+            endpoint: String(classifier.endpoint ?? ''),
+            apiPath: String(classifier.apiPath ?? ''),
+            model: String(classifier.model ?? ''),
+            timeoutMs: classifier.timeoutMs,
+            stateChars: classifier.stateChars,
+            apiKeyEnv: String(classifier.apiKeyEnv ?? ''),
+          },
+        };
         setSubagentRouting(function (prev) {
-          return Object.assign({}, prev, { busy: true, error: null, note: null });
+          return Object.assign({}, prev, { busy: true, error: null, note: null, fieldErrors: {}, confirmDelete: null });
         });
-        fetch(SUBAGENT_ROUTING_PATH, {
+        return fetch(SUBAGENT_ROUTING_PATH, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(draft),
+          body: JSON.stringify(payload),
         })
           .then(function (res) { return res.json(); })
           .then(function (body) {
             setSubagentRouting(function (prev) {
               var next = Object.assign({}, prev, { busy: false });
+              // 用户保存后还在改：这次回执只认请求那一份，不把旧错误贴到新草稿上。
+              if ((prev.revision || 0) !== requestRevision) {
+                next.fieldErrors = {};
+                if (body && body.ok === true) {
+                  next.error = null;
+                  next.note = L('已保存点击保存时的内容；之后的修改还未保存，请再保存一次。');
+                } else {
+                  next.note = null;
+                  next.error = L('刚才那份内容没有保存成功；之后的修改还在，请核对后再保存。');
+                }
+                return next;
+              }
+              if (!body || body.ok === false) {
+                // 失败时保留正在编辑的草稿；否则刚删的角色会被旧快照放回来，错误也无处落。
+                next.error = (body && body.error) || L('保存失败');
+                next.fieldErrors = {};
+                if (body && Array.isArray(body.errors)) {
+                  body.errors.forEach(function (one) {
+                    if (one && one.field) next.fieldErrors[one.field] = String(one.message || '');
+                  });
+                }
+                return next;
+              }
               if (body && body.subagentRouting) next.form = body.subagentRouting;
-              if (!body || body.ok === false) next.error = (body && body.error) || L('保存失败');
-              else next.note = L('已保存。要让这组设置生效，需要重载插件。');
+              next.fieldErrors = {};
+              next.note = L('已保存。要让这组设置生效，需要重载插件。');
               return next;
             });
           })
@@ -3107,6 +3172,7 @@ window.__ModuleLoader__.load({
           toggleSubagentRouting: function () { setSubagentRoutingGroupOpen(function (v) { return !v; }); },
           subagentRouting: subagentRouting,
           patchSubagentRouting: patchSubagentRouting,
+          patchSubagentRoutingState: patchSubagentRoutingState,
           saveSubagentRouting: saveSubagentRouting,
           computersOpen: computersGroupOpen,
           toggleComputers: function () { setComputersGroupOpen(function (v) { return !v; }); },
@@ -6641,7 +6707,7 @@ window.__ModuleLoader__.load({
      * 三句说明都写在组里，而且都不是客套话：
      *   · 改了要重载插件——老许拨了开关没反应，会以为功能坏了；
      *   · 填错不会崩，但也不会生效——不说明白，他会以为填了就一定生效；
-     *   · 角色模型用出厂预设——这里有 provider/model 字段，不写这句他会以为能改角色映射。
+      *   · 删角色先改走类别——现在角色可改，不能再把它说成出厂只读。
      */
     function subagentRoutingBlock(groups) {
       // 状态在外层（见 subagentRoutingGroupState 那几行），这里只负责画——
@@ -6652,7 +6718,14 @@ window.__ModuleLoader__.load({
       var note = sr.note;
       var busy = sr.busy;
       var patchForm = groups.patchSubagentRouting;
+      var patchState = groups.patchSubagentRoutingState;
       var save = groups.saveSubagentRouting;
+      var fieldErrors = sr.fieldErrors || {};
+      var routes = (form && form.routes) || {};
+      var categories = (form && form.categories) || {};
+      var logging = (form && form.logging) || {};
+      var classifier = (form && form.classifier) || {};
+      var confirmDelete = sr.confirmDelete || null;
 
       if (form === null) {
         return h('div', { style: styles.block },
@@ -6662,123 +6735,402 @@ window.__ModuleLoader__.load({
         );
       }
 
+      var errorFor = function (path) {
+        if (fieldErrors[path]) return fieldErrors[path];
+        if (path === 'triggers') {
+          var indexed = Object.keys(fieldErrors).find(function (one) {
+            return one === 'triggers' || one.startsWith('triggers.');
+          });
+          return indexed ? fieldErrors[indexed] : '';
+        }
+        return '';
+      };
+      var inputStyle = Object.assign({}, styles.input, { marginTop: 4 });
+      var controlStyle = function (path) {
+        // 红色边框直接沿用本页危险按钮的边框，不另造颜色。
+        return errorFor(path) ? Object.assign({}, inputStyle, { border: styles.btnDanger.border }) : inputStyle;
+      };
+
       // 与普通输入行相同：字段之间留 10，标签与输入框之间留 4。
-      // 说明放在字段下方，不再夹在标签和输入框之间。
+      // 字段错误就近落在输入框下面；触发词的 triggers.0 也归到同一个编辑器。
       var fieldShell = function (label, key, control, hint, hintStyle) {
+        var message = errorFor(key);
         return h('label', { key: key, style: { display: 'block', marginTop: 10 } },
           h('div', { style: styles.muted }, label),
           control,
+          message ? h('div', { style: Object.assign({}, styles.error, { overflowWrap: 'anywhere' }) }, message) : null,
           hint ? h('div', { style: hintStyle || styles.muted }, hint) : null,
         );
       };
-      var inputStyle = Object.assign({}, styles.input, { marginTop: 4 });
 
-      var textField = function (label, key, hint) {
+      var textField = function (label, key, value, onChange, hint, hintStyle) {
         return fieldShell(label, key,
           h('input', {
             type: 'text',
-            style: inputStyle,
-            value: String(form[key] ?? ''),
-            onChange: function (event) { patchForm({ [key]: event.target.value }); },
+            style: controlStyle(key),
+            value: String(value ?? ''),
+            onChange: function (event) { onChange(event.target.value); },
+          }),
+          hint, hintStyle,
+        );
+      };
+
+      var numberField = function (label, key, value, onChange, hint) {
+        return fieldShell(label, key,
+          h('input', {
+            type: 'number',
+            style: controlStyle(key),
+            value: String(value ?? ''),
+            onChange: function (event) { onChange(Number(event.target.value)); },
           }),
           hint,
         );
       };
 
-      var numberField = function (label, key, hint) {
+      var blurTextField = function (label, key, value, onBlur, hint) {
         return fieldShell(label, key,
           h('input', {
-            type: 'number',
-            style: inputStyle,
-            value: String(form[key] ?? ''),
-            onChange: function (event) { patchForm({ [key]: Number(event.target.value) }); },
+            type: 'text', key: key + '-' + value, defaultValue: String(value ?? ''),
+            style: controlStyle(key), onBlur: onBlur,
           }),
           hint,
         );
+      };
+
+      var textareaField = function (label, key, value, onChange, hint) {
+        return fieldShell(label, key,
+          h('textarea', {
+            rows: 4, value: String(value ?? ''),
+            onChange: function (event) { onChange(event.target.value); },
+            style: Object.assign({}, controlStyle(key), {
+              minHeight: 72, resize: 'vertical', fontFamily: 'inherit',
+            }),
+          }),
+          hint,
+        );
+      };
+
+      var patchRoute = function (role, patch) {
+        var next = Object.assign({}, routes);
+        next[role] = Object.assign({}, routes[role], patch);
+        patchForm({ routes: next }, Object.keys(patch).map(function (key) { return 'routes.' + role + '.' + key; }));
+      };
+      var patchCategory = function (name, patch) {
+        var next = Object.assign({}, categories);
+        var previous = categories[name] || {};
+        next[name] = Object.assign({}, categories[name], patch);
+        var paths = Object.keys(patch).map(function (key) { return 'categories.' + name + '.' + key; });
+        if (patch.role !== undefined) {
+          // 只清这次改派牵涉的角色引用错误；其它角色的独立错误保留。
+          if (previous.role) paths.push('routes.' + previous.role);
+          if (patch.role && patch.role !== previous.role) paths.push('routes.' + patch.role);
+          patchForm({ categories: next }, paths, true);
+          return;
+        }
+        patchForm({ categories: next }, paths);
+      };
+      var patchClassifier = function (key, value) {
+        patchForm({ classifier: Object.assign({}, classifier, { [key]: value }) }, 'classifier.' + key, true);
+      };
+      var patchLogging = function (patch) {
+        patchForm({ logging: Object.assign({}, logging, patch) },
+          Object.keys(patch).map(function (key) { return 'logging.' + key; }), true);
+      };
+
+      var freshId = function (table, prefix) {
+        var index = 1;
+        while (table[prefix + index]) index += 1;
+        return prefix + index;
+      };
+
+      // 改名在失焦时一次完成，避免每敲一个字就换 key、打断输入。
+      var renameRole = function (from, event) {
+        var to = String(event.target.value || '').trim();
+        if (!to) { event.target.value = from; return; }
+        if (to === from) return;
+        if (routes[to]) {
+          event.target.value = from;
+          patchState({ error: L('已经有同名角色，不能把两条合并。') });
+          return;
+        }
+        var nextRoutes = {};
+        Object.keys(routes).forEach(function (key) { nextRoutes[key === from ? to : key] = routes[key]; });
+        var nextCategories = {};
+        var clearPaths = ['routes.' + from, 'routes.' + to];
+        Object.keys(categories).forEach(function (key) {
+          var one = categories[key];
+          if (one.role === from) {
+            nextCategories[key] = Object.assign({}, one, { role: to });
+            clearPaths.push('categories.' + key + '.role');
+          } else nextCategories[key] = one;
+        });
+        patchForm({ routes: nextRoutes, categories: nextCategories }, clearPaths);
+      };
+
+      var renameCategory = function (from, event) {
+        var to = String(event.target.value || '').trim();
+        if (!to) { event.target.value = from; return; }
+        if (to === from) return;
+        if (categories[to]) {
+          event.target.value = from;
+          patchState({ error: L('已经有同名类别，不能把两条合并。') });
+          return;
+        }
+        var next = {};
+        Object.keys(categories).forEach(function (key) { next[key === from ? to : key] = categories[key]; });
+        patchForm({ categories: next }, ['categories.' + from, 'categories.' + to]);
+      };
+
+      var deleteConfirmation = function (kind, key) {
+        if (!confirmDelete || confirmDelete.kind !== kind || confirmDelete.key !== key) return null;
+        var pointing = kind === 'role'
+          ? Object.keys(categories).filter(function (name) { return categories[name].role === key; })
+          : [];
+        var text = kind === 'role'
+          ? L('删除角色「' + key + '」？') + (pointing.length
+            ? L('还有 ' + pointing.length + ' 个类别指着它（' + pointing.join('、') + '），保存时会报错；请先把它们改到别的角色。')
+            : L('保存后生效。'))
+          : L('删除类别「' + key + '」？保存后生效。');
+        return h('div', { style: styles.deviceConfirm },
+          h('div', { style: Object.assign({}, styles.warn, { overflowWrap: 'anywhere' }) }, text),
+          h('button', {
+            key: 'confirm-delete-' + kind + '-' + key, type: 'button', style: styles.btnDanger,
+            onClick: function () {
+              var table = Object.assign({}, kind === 'role' ? routes : categories);
+              delete table[key];
+              patchForm(kind === 'role' ? { routes: table } : { categories: table }, kind + 's.' + key);
+              patchState({ confirmDelete: null });
+            },
+          }, L('确认删除')),
+          h('button', {
+            key: 'cancel-delete-' + kind + '-' + key, type: 'button', style: styles.btn,
+            onClick: function () { patchState({ confirmDelete: null }); },
+          }, L('取消')),
+        );
+      };
+
+      // 删除角色后那一格已经不在，服务端返回的 routes.<role> 错误仍要落在角色区。
+      var tableLevelErrors = function (root, table) {
+        return Object.keys(fieldErrors).filter(function (path) {
+          var parts = path.split('.');
+          return path === root || (parts.length === 2 && parts[0] === root && !table[parts[1]]);
+        }).map(function (path) {
+          return h('div', {
+            key: 'error-' + path, style: Object.assign({}, styles.error, { overflowWrap: 'anywhere' }),
+          }, fieldErrors[path]);
+        });
       };
 
       return h('div', null,
         h('div', { key: 'routing-decision', style: styles.block },
-          h('div', { style: styles.entryTitleSub }, L('判定开关与模式')),
+          h('div', { style: styles.entryTitleSub }, L('判定方式')),
           h('div', { style: styles.muted }, L('先开关功能，再选择什么时候判断任务类型。')),
           h('label', { style: styles.toggleRow },
             h('input', {
-              type: 'checkbox',
-              checked: form.enabled === true,
+              type: 'checkbox', checked: form.enabled === true,
               onChange: function (event) { patchForm({ enabled: event.target.checked }); },
             }),
             L('开启子代理模型路由'),
           ),
-          fieldShell(L('判型时机'), 'mode',
+          fieldShell(L('模式'), 'mode',
             h('select', {
-              style: inputStyle,
-              value: String(form.mode ?? 'auto'),
+              style: controlStyle('mode'), value: String(form.mode ?? 'auto'),
               onChange: function (event) { patchForm({ mode: event.target.value }); },
             },
-              h('option', { value: 'off' }, L('off — 不判')),
-              h('option', { value: 'auto' }, L('auto — 每轮判')),
-              h('option', { value: 'once' }, L('once — 只认 /route 与 /jev')),
+              h('option', { value: 'off' }, L('关闭')),
+              h('option', { value: 'once' }, L('按请求')),
+              h('option', { value: 'auto' }, L('每轮')),
             ),
-            L('off 完全不判；once 只在指令里带 /route 或 /jev 时判；auto 每轮都判。'),
+            L('按请求时只认下面的触发词；每轮则每次都判断。'),
+          ),
+          fieldShell(L('决策档位'), 'level',
+            h('select', {
+              style: controlStyle('level'), value: String(form.level ?? 'auto'),
+              onChange: function (event) { patchForm({ level: event.target.value }); },
+            },
+              h('option', { value: 'auto' }, L('宽松（多数任务都派）')),
+              h('option', { value: 'careful' }, L('严格（只派机械活）')),
+            ),
+            L('宽松会派出更多任务；严格只把明确的机械性改动交出去。'),
+          ),
+          fieldShell(L('请求触发词'), 'triggers',
+            h('input', {
+              type: 'text', defaultValue: (Array.isArray(form.triggers) ? form.triggers : []).join(', '),
+              style: controlStyle('triggers'),
+              onBlur: function (event) {
+                patchForm({
+                  triggers: String(event.target.value || '').split(/[,，]/)
+                    .map(function (one) { return one.trim(); }).filter(function (one) { return one !== ''; }),
+                }, 'triggers');
+              },
+            }),
+            L('用逗号分隔，例如 /route、/jev；只在“按请求”模式下使用。'),
           ),
           h('div', { style: styles.warn }, L('改完要重载插件才生效（这一组不是热生效的）。')),
         ),
 
-        h('div', { key: 'routing-service', style: styles.block },
-          h('div', { style: styles.entryTitleSub }, L('服务与凭据')),
-          fieldShell(L('判定服务'), 'provider',
+        h('div', { key: 'routing-roles', style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('角色与路由')),
+          h('div', { style: styles.muted }, L('每个角色有自己的模型、一句话职责和前置提示词。')),
+          Object.keys(routes).map(function (role) {
+            var route = routes[role] || {};
+            return h('div', { key: 'route-' + role, style: styles.deviceRow },
+              h('div', { style: styles.deviceMain },
+                blurTextField(L('角色名'), 'routes.' + role, role,
+                  function (event) { renameRole(role, event); },
+                  L('小写字母、数字和下划线，且以字母开头；改名会同步更新类别指向。')),
+                textField(L('模型提供商'), 'routes.' + role + '.provider', route.provider,
+                  function (value) { patchRoute(role, { provider: value }); },
+                  L('例如 openrouter、typesafe 或 bai。')),
+                textField(L('模型'), 'routes.' + role + '.model', route.model,
+                  function (value) { patchRoute(role, { model: value }); },
+                  L('可填任意模型名，不受下拉列表限制。')),
+                textField(L('一句话职责'), 'routes.' + role + '.description', route.description,
+                  function (value) { patchRoute(role, { description: value }); }),
+                textareaField(L('前置提示词'), 'routes.' + role + '.prompt', route.prompt,
+                  function (value) { patchRoute(role, { prompt: value }); },
+                  L('任务开始前先发给这个角色；留空就是不加。')),
+              ),
+              h('div', { style: styles.deviceActs },
+                h('button', {
+                  key: 'delete-role-' + role, type: 'button', style: styles.btn,
+                  onClick: function () { patchState({ confirmDelete: { kind: 'role', key: role } }); },
+                }, L('删除')),
+              ),
+              deleteConfirmation('role', role),
+            );
+          }),
+          tableLevelErrors('routes', routes),
+          h('div', { style: styles.toggleRow },
+            h('button', {
+              key: 'add-role', type: 'button', style: styles.btn,
+              onClick: function () {
+                var next = Object.assign({}, routes);
+                var role = freshId(routes, 'role');
+                next[role] = { provider: String(classifier.provider || 'openrouter'), model: '', description: '', prompt: '' };
+                patchForm({ routes: next }, []);
+              },
+            }, L('＋ 添加角色')),
+          ),
+          h('div', { style: styles.muted }, L('删角色前先把指向它的类别改走。')),
+        ),
+
+        h('div', { key: 'routing-categories', style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('任务类别')),
+          h('div', { style: styles.muted }, L('类别说明帮助判定任务；指向的角色决定实际使用哪个模型。')),
+          Object.keys(categories).map(function (name) {
+            var category = categories[name] || {};
+            var roleOptions = Object.keys(routes);
+            if (category.role && roleOptions.indexOf(category.role) < 0) roleOptions.push(category.role);
+            return h('div', { key: 'category-' + name, style: styles.deviceRow },
+              h('div', { style: styles.deviceMain },
+                blurTextField(L('类别标识'), 'categories.' + name, name,
+                  function (event) { renameCategory(name, event); },
+                  L('小写字母、数字和下划线，且以字母开头。')),
+                textField(L('名称'), 'categories.' + name + '.label', category.label,
+                  function (value) { patchCategory(name, { label: value }); }),
+                textField(L('判定说明'), 'categories.' + name + '.labelEn', category.labelEn,
+                  function (value) { patchCategory(name, { labelEn: value }); },
+                  L('说明哪些任务属于这一类，判定服务会读这段文字。')),
+                fieldShell(L('指向角色'), 'categories.' + name + '.role',
+                  h('select', {
+                    style: controlStyle('categories.' + name + '.role'), value: String(category.role ?? ''),
+                    onChange: function (event) { patchCategory(name, { role: event.target.value }); },
+                  },
+                    h('option', { value: '' }, L('不派发（留给主模型）')),
+                    roleOptions.map(function (role) { return h('option', { key: role, value: role }, role); }),
+                  ),
+                ),
+              ),
+              h('div', { style: styles.deviceActs },
+                h('button', {
+                  key: 'delete-category-' + name, type: 'button', style: styles.btn,
+                  onClick: function () { patchState({ confirmDelete: { kind: 'category', key: name } }); },
+                }, L('删除')),
+              ),
+              deleteConfirmation('category', name),
+            );
+          }),
+          tableLevelErrors('categories', categories),
+          h('div', { style: styles.toggleRow },
+            h('button', {
+              key: 'add-category', type: 'button', style: styles.btn,
+              onClick: function () {
+                var next = Object.assign({}, categories);
+                var name = freshId(categories, 'class');
+                next[name] = { label: '', labelEn: '', role: Object.keys(routes)[0] || '' };
+                patchForm({ categories: next }, []);
+              },
+            }, L('＋ 添加类别')),
+          ),
+        ),
+
+        h('div', { key: 'routing-logging', style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('日志')),
+          h('div', { style: styles.muted }, L('日志目录留空就关闭日志；默认不记录对话原文。')),
+          h('label', { style: styles.toggleRow },
+            h('input', {
+              type: 'checkbox', checked: logging.includeConversationText === true,
+              onChange: function (event) { patchLogging({ includeConversationText: event.target.checked }); },
+            }),
+            L('记录对话文本'),
+          ),
+          textField(L('日志目录'), 'logging.dir', logging.dir,
+            function (value) { patchLogging({ dir: value }); },
+            L('留空 = 关闭日志；填写后，每次判定写入一条 NDJSON 记录。')),
+        ),
+
+        h('div', { key: 'routing-advanced', style: styles.block },
+          h('div', { style: styles.entryTitleSub }, L('高级')),
+          h('div', { style: styles.muted }, L('分类器的连接与调用限制，一次配好后不用动。')),
+          fieldShell(L('判定服务'), 'classifier.provider',
             h('select', {
-              style: inputStyle,
-              value: String(form.provider ?? 'openrouter'),
-              onChange: function (event) { patchForm({ provider: event.target.value }); },
+              style: controlStyle('classifier.provider'), value: String(classifier.provider ?? 'openrouter'),
+              onChange: function (event) { patchClassifier('provider', event.target.value); },
             },
               h('option', { value: 'openrouter' }, 'openrouter'),
               h('option', { value: 'typesafe' }, 'typesafe'),
               h('option', { value: 'bai' }, 'bai'),
             ),
-            L('bai、openrouter、typesafe 三选一；它决定下面端点与密钥的出厂值。'),
+            L('服务商决定端点与密钥的默认搭配。'),
           ),
-          textField(L('端点'), 'endpoint', L('必须是 http(s) 地址。')),
-          textField(L('接口路径'), 'apiPath', L('以 / 开头。')),
-          fieldShell(L('密钥（或存密钥的环境变量名）'), 'apiKeyEnv',
+          textField(L('端点'), 'classifier.endpoint', classifier.endpoint,
+            function (value) { patchClassifier('endpoint', value); }, L('必须是 http(s) 地址。')),
+          textField(L('接口路径'), 'classifier.apiPath', classifier.apiPath,
+            function (value) { patchClassifier('apiPath', value); }, L('以 / 开头。')),
+          textField(L('分类器模型'), 'classifier.model', classifier.model,
+            function (value) { patchClassifier('model', value); }, L('TypeSafe 的模型 id 或别名。')),
+          numberField(L('超时（毫秒）'), 'classifier.timeoutMs', classifier.timeoutMs,
+            function (value) { patchClassifier('timeoutMs', value); }, L('不得小于 50。判超时这一轮就不路由，对话照常。')),
+          numberField(L('上送判定的文本上限（字符）'), 'classifier.stateChars', classifier.stateChars,
+            function (value) { patchClassifier('stateChars', value); }, L('不得小于 100。')),
+          fieldShell(L('密钥（或存密钥的环境变量名）'), 'classifier.apiKeyEnv',
             h('input', {
-              type: 'password',
-              style: inputStyle,
-              placeholder: form.keyConfigured ? L('留空 = 沿用已保存的那一枚') : '',
-              value: String(form.apiKeyEnv ?? ''),
-              onChange: function (event) { patchForm({ apiKeyEnv: event.target.value }); },
+              type: 'password', style: controlStyle('classifier.apiKeyEnv'),
+              placeholder: classifier.keyConfigured ? L('留空 = 沿用已保存的那一枚') : '',
+              value: String(classifier.apiKeyEnv ?? ''),
+              onChange: function (event) { patchClassifier('apiKeyEnv', event.target.value); },
             }),
-            form.keyConfigured
-              ? (form.apiKeyEnvName
-                ? L('已经配好（读环境变量 ' + form.apiKeyEnvName + '）。要换就在这里重填；留空则沿用。')
+            String(classifier.apiKeyEnv ?? '') !== ''
+              ? L('新密钥将在保存后写入；内容不会回显。')
+              : classifier.keyConfigured
+              ? (classifier.apiKeyEnvName
+                ? L('已经配好（读环境变量 ' + classifier.apiKeyEnvName + '）。要换就在这里重填；留空则沿用。')
                 : L('已经配好（直接存在插件设置里）。要换就在这里重填；留空则沿用。'))
               : L('还没有配。填环境变量名或直接填密钥都行。'),
             Object.assign({}, styles.muted, { overflowWrap: 'anywhere' }),
           ),
-        ),
-
-        h('div', { key: 'routing-model', style: styles.block },
-          h('div', { style: styles.entryTitleSub }, L('模型与超时')),
-          textField(L('模型'), 'model', L('TypeSafe 的模型 id 或别名。')),
-          numberField(L('超时（毫秒）'), 'timeoutMs', L('不得小于 50。判超时这一轮就不路由，对话照常。')),
-        ),
-
-        h('div', { key: 'routing-advanced', style: styles.block },
-          h('div', { style: styles.entryTitleSub }, L('高级')),
-          numberField(L('上送判定的文本上限（字符）'), 'stateChars', L('不得小于 100。')),
-          h('div', { style: styles.muted }, L('角色模型使用出厂预设，暂不支持在此修改。')),
           h('div', { style: styles.muted },
             L('填错不会让插件崩，但那一组设置也不会生效——保存时会先按运行时同一套规则校验。'),
           ),
         ),
-        error ? h('div', { style: Object.assign({}, styles.warn, { overflowWrap: 'anywhere' }) }, error) : null,
+
+        error && Object.keys(fieldErrors).length === 0
+          ? h('div', { style: Object.assign({}, styles.warn, { overflowWrap: 'anywhere' }) }, error) : null,
         note ? h('div', { style: styles.muted }, note) : null,
         h('div', { style: styles.block },
           h('button', {
-            type: 'button',
-            disabled: busy,
-            onClick: save,
-            style: styles.btn,
+            key: 'routing-save', type: 'button', disabled: busy, onClick: save, style: styles.btn,
           }, busy ? L('保存中…') : L('保存')),
         ),
       );

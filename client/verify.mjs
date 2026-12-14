@@ -3951,17 +3951,38 @@ console.log('\n[4l] 桌面端中英双语切换');
 //  保存那条路走宿主侧的 /mini-remote/subagent-routing，校验规则和运行时同一套。）
 {
   // 遥控设置页要读很多端点；给一个"全都 ok"的兜底，只有我们这一条回真数据。
-  setGlobal('fetch', async (url) => {
+  const fullRouting = {
+    enabled: true, mode: 'auto', level: 'auto', triggers: ['/route', '/jev'],
+    routes: {
+      junior: { provider: 'openrouter', model: 'qwen3.8-flash', description: '机械性改动', prompt: '先读要求，再动手。' },
+    },
+    categories: {
+      mechanical: { label: '机械性改动', labelEn: 'Rename, reformat, or make mechanical edits.', role: 'junior' },
+    },
+    logging: { includeConversationText: false, dir: '' },
+    classifier: {
+      provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone',
+      model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200,
+      apiKeyEnvName: 'OPENROUTER_API_KEY', keyConfigured: true,
+    },
+    // 过渡别名故意给不同的值：新界面必须只认 classifier.*。
+    provider: 'bai', endpoint: 'https://old.invalid', model: 'old-flat-model', timeoutMs: 50, stateChars: 100,
+  };
+  let routingFailure = null;
+  let routingGate = null;
+  const routingPosts = [];
+  setGlobal('fetch', async (url, options) => {
     if (String(url).includes('/mini-remote/subagent-routing')) {
-      return jsonResponse(200, {
-        ok: true,
-        subagentRouting: {
-          enabled: false, mode: 'auto', provider: 'openrouter',
-          endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone',
-          model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200,
-          apiKeyEnvName: 'OPENROUTER_API_KEY', keyConfigured: true,
-        },
-      });
+      if (options && options.method === 'POST') {
+        routingPosts.push(JSON.parse(options.body));
+        if (routingGate) {
+          return new Promise((resolve) => {
+            routingGate.resolve = () => resolve(jsonResponse(400, { ...routingGate.body, subagentRouting: fullRouting }));
+          });
+        }
+        if (routingFailure) return jsonResponse(400, { ...routingFailure, subagentRouting: fullRouting });
+      }
+      return jsonResponse(200, { ok: true, subagentRouting: fullRouting });
     }
     return jsonResponse(200, { ok: true });
   });
@@ -3970,6 +3991,14 @@ console.log('\n[4l] 桌面端中英双语切换');
   const hz = useHarness();
   let tree = null;
   hz.onUpdate(() => { tree = hz.draw(SettingsComp); });
+  const nodeByKey = (key) => walk(tree).find((n) => n && n.props && n.props.key === key);
+  const routingGroup = () => nodeByKey('group-subagentRouting');
+  const routingSection = (key) => walk(routingGroup()).find((n) => n && n.props && n.props.key === key);
+  const routingField = (key) => walk(routingGroup()).find((n) => n && n.props && n.props.key === key);
+  const routingControl = (key) => {
+    const field = routingField(key);
+    return byType(field, 'input')[0] || byType(field, 'select')[0] || byType(field, 'textarea')[0];
+  };
 
   await check('「遥控设置」里多了一个分组：子代理模型路由（默认收起，不是独立槽位）', async () => {
     tree = hz.draw(SettingsComp);
@@ -3987,54 +4016,194 @@ console.log('\n[4l] 桌面端中英双语切换');
       '这一页的大类都默认收起，它也应该是收起态');
   });
 
-  await check('展开后三句说明都在：重载 / 填错不生效 / 角色用出厂预设', async () => {
+  await check('展开后三句说明都在：重载 / 填错不生效 / 删角色先改走类别', async () => {
     await expandSettingsGroup(tree, 'subagentRouting');
     tree = hz.draw(SettingsComp);
     const text = textOf(tree);
     assert.match(text, /改完要重载插件才生效/)
-    assert.match(text, /角色模型使用出厂预设/)
+    assert.match(text, /删角色前先把指向它的类别改走/)
     assert.match(text, /填错不会让插件崩/)
   });
 
-  await check('九个字段按判定 / 服务 / 模型 / 高级归组，密钥仍不回显', async () => {
-    const group = walk(tree).find((n) => n && n.props && n.props.key === 'group-subagentRouting');
-    assert.ok(group, '找不到展开后的子代理模型路由分组');
-    const section = (key) => walk(group).find((n) => n && n.props && n.props.key === key);
-    const decision = section('routing-decision');
-    const service = section('routing-service');
-    const model = section('routing-model');
-    const advanced = section('routing-advanced');
-    assert.ok(decision && service && model && advanced, '四个小分区必须都在');
-
+  await check('五个分区按本页逻辑排好，角色提示词是多行，高级只读 classifier', async () => {
+    const decision = routingSection('routing-decision');
+    const roles = routingSection('routing-roles');
+    const categories = routingSection('routing-categories');
+    const logging = routingSection('routing-logging');
+    const advanced = routingSection('routing-advanced');
+    assert.ok(decision && roles && categories && logging && advanced, '五个小分区必须都在');
+    const domKeys = walk(routingGroup()).map((n) => n && n.props && n.props.key);
+    const order = ['routing-decision', 'routing-roles', 'routing-categories', 'routing-logging', 'routing-advanced']
+      .map((key) => domKeys.indexOf(key));
+    assert.deepEqual(order, order.slice().sort((a, b) => a - b), '五区实际顺序不对');
+    assert.ok(domKeys.indexOf('routing-save') > order[order.length - 1], '总保存按钮必须在五区之后');
     const assertField = (parent, key) => {
       const field = walk(parent).find((n) => n && n.props && n.props.key === key);
       assert.ok(field, key + ' 放错了分区或被删掉了');
       assert.equal(field.props.style.display, 'block', key + ' 的字段外壳应是块级');
       assert.equal(field.props.style.marginTop, 10, key + ' 的字段间距不对');
-      const control = byType(field, 'input')[0] || byType(field, 'select')[0];
+      const control = byType(field, 'input')[0] || byType(field, 'select')[0] || byType(field, 'textarea')[0];
       assert.ok(control, key + ' 缺少输入控件');
       assert.equal(control.props.style.marginTop, 4, key + ' 的控件上间距不对');
       return field;
     };
-    assert.ok(byType(decision, 'input').some((input) => input.props.type === 'checkbox'), 'enabled 应在判定区');
     assertField(decision, 'mode');
-    assertField(service, 'provider');
-    assertField(service, 'endpoint');
-    assertField(service, 'apiPath');
-    const secretField = assertField(service, 'apiKeyEnv');
-    assertField(model, 'model');
-    assertField(model, 'timeoutMs');
-    assertField(advanced, 'stateChars');
+    assertField(decision, 'level');
+    assertField(decision, 'triggers');
+    assertField(roles, 'routes.junior');
+    assertField(roles, 'routes.junior.provider');
+    assertField(roles, 'routes.junior.model');
+    assertField(roles, 'routes.junior.description');
+    const promptField = assertField(roles, 'routes.junior.prompt');
+    const prompt = byType(promptField, 'textarea')[0];
+    assert.ok(prompt, '前置提示词必须是多行 textarea');
+    assert.equal(prompt.props.rows, 4);
+    assertField(categories, 'categories.mechanical');
+    assertField(categories, 'categories.mechanical.label');
+    assertField(categories, 'categories.mechanical.labelEn');
+    assertField(categories, 'categories.mechanical.role');
+    assertField(logging, 'logging.dir');
+    ['provider', 'endpoint', 'apiPath', 'model', 'timeoutMs', 'stateChars', 'apiKeyEnv']
+      .forEach((key) => assertField(advanced, 'classifier.' + key));
 
-    assert.equal(byType(group, 'input').length, 7, '复选框、文本、密钥与数字输入合起来应是七格');
-    assert.equal(byType(group, 'select').length, 2, '模式与服务商两个下拉仍需保留');
-    const secret = byType(secretField, 'input').find((input) => input.props.type === 'password');
+    assert.equal(routingControl('classifier.model').props.value, 'jev-1.13', '不能用顶层过渡别名覆盖 classifier.model');
+    const secretField = routingField('classifier.apiKeyEnv');
+    const secret = byType(secretField, 'input')[0];
     assert.ok(secret, '密钥仍应是密码框');
+    assert.equal(secret.props.type, 'password');
     assert.equal(secret.props.value, '', '已经保存的密钥不能回显');
     assert.ok(walk(secretField).some((n) => n && n.props && n.props.style && n.props.style.overflowWrap === 'anywhere'),
       '环境变量名再长也要能折行');
     assert.equal(byType(advanced, 'button').length, 0, '保存不是只保存高级项，不应嵌在高级区里');
-    assert.ok(byType(group, 'button').some((button) => textOf(button) === '保存'), '四个分区之后仍要有全局保存按钮');
+    assert.equal(byType(routingGroup(), 'button').filter((button) => textOf(button) === '保存').length, 1, '五个分区之后只能有一个总保存按钮');
+  });
+
+  await check('输入新密钥后只提示保存后写入，不沿用旧环境变量名', async () => {
+    routingControl('classifier.apiKeyEnv').props.onChange({ target: { value: 'new-secret' } });
+    await tick();
+    const text = textOf(routingField('classifier.apiKeyEnv'));
+    assert.match(text, /新密钥将在保存后写入/);
+    assert.doesNotMatch(text, /OPENROUTER_API_KEY/);
+    routingControl('classifier.apiKeyEnv').props.onChange({ target: { value: '' } });
+    await tick();
+    assert.match(textOf(routingField('classifier.apiKeyEnv')), /OPENROUTER_API_KEY/);
+  });
+
+  await check('角色与类别都能增删，删除要确认，角色被引用时先说清数量', async () => {
+    nodeByKey('add-role').props.onClick();
+    await tick();
+    assert.ok(nodeByKey('route-role1'), '添加角色后应立即出现新行');
+    nodeByKey('delete-role-role1').props.onClick();
+    await tick();
+    assert.ok(nodeByKey('route-role1'), '只点删除还不能真的删');
+    nodeByKey('confirm-delete-role-role1').props.onClick();
+    await tick();
+    assert.ok(!nodeByKey('route-role1'), '确认删除后角色行才消失');
+
+    nodeByKey('add-category').props.onClick();
+    await tick();
+    assert.ok(nodeByKey('category-class1'), '添加类别后应立即出现新行');
+    nodeByKey('delete-category-class1').props.onClick();
+    await tick();
+    assert.ok(nodeByKey('category-class1'), '只点删除还不能真的删类别');
+    nodeByKey('confirm-delete-category-class1').props.onClick();
+    await tick();
+    assert.ok(!nodeByKey('category-class1'), '确认删除后类别行才消失');
+
+    nodeByKey('delete-role-junior').props.onClick();
+    await tick();
+    assert.match(textOf(routingSection('routing-roles')), /还有 1 个类别指着它/);
+    assert.match(textOf(routingSection('routing-roles')), /mechanical/);
+    nodeByKey('cancel-delete-role-junior').props.onClick();
+    await tick();
+    assert.ok(nodeByKey('route-junior'), '取消删除后原角色仍在');
+  });
+
+  await check('保存途中又改名或改触发词，旧回执不把错误贴到新草稿', async () => {
+    routingGate = {
+      body: {
+        ok: false, error: '旧请求失败',
+        errors: [
+          { field: 'routes.junior', message: '旧角色名错误' },
+          { field: 'triggers.0', message: '旧触发词错误' },
+        ],
+      },
+    };
+    const saving = nodeByKey('routing-save').props.onClick();
+    routingControl('routes.junior').props.onBlur({ target: { value: 'helper' } });
+    routingControl('triggers').props.onBlur({ target: { value: '/new' } });
+    routingGate.resolve();
+    routingGate = null;
+    await saving;
+    await settlePanel();
+    assert.ok(nodeByKey('route-helper'), '保存后的角色改名不能丢');
+    assert.ok(!nodeByKey('route-junior'));
+    assert.equal(routingControl('triggers').props.defaultValue, '/new');
+    assert.doesNotMatch(textOf(routingGroup()), /旧角色名错误|旧触发词错误/);
+    assert.match(textOf(routingGroup()), /之后的修改还在/);
+    routingControl('routes.helper').props.onBlur({ target: { value: 'junior' } });
+    routingControl('triggers').props.onBlur({ target: { value: '/route, /jev' } });
+    await tick();
+  });
+
+  await check('保存失败能定位到字段，触发词序号会归到触发词框，草稿不被旧快照覆盖', async () => {
+    routingControl('classifier.timeoutMs').props.onChange({ target: { value: '10' } });
+    await tick();
+    routingFailure = {
+      ok: false, error: 'classifier.timeoutMs：调用超时不得小于 50 毫秒',
+      errors: [{ field: 'classifier.timeoutMs', message: '调用超时不得小于 50 毫秒' }],
+    };
+    const postIndex = routingPosts.length;
+    await nodeByKey('routing-save').props.onClick();
+    await settlePanel();
+    assert.equal(routingControl('classifier.timeoutMs').props.value, '10', '失败回执不能把用户草稿退回旧值');
+    assert.match(textOf(routingField('classifier.timeoutMs')), /不得小于 50/);
+    assert.match(routingControl('classifier.timeoutMs').props.style.border, /state-error/, '对应输入框要标红');
+    assert.equal(routingPosts.length, postIndex + 1);
+    assert.equal(routingPosts[postIndex].classifier.timeoutMs, 10);
+    assert.ok(!Object.prototype.hasOwnProperty.call(routingPosts[postIndex], 'provider'), '保存不能再传顶层过渡别名');
+    assert.ok(!Object.prototype.hasOwnProperty.call(routingPosts[postIndex], 'model'), '模型只能放在 classifier.model');
+
+    routingControl('triggers').props.onBlur({ target: { value: 'route' } });
+    await tick();
+    routingFailure = {
+      ok: false, error: 'triggers.0：触发词必须以 / 开头',
+      errors: [{ field: 'triggers.0', message: '触发词必须以 / 开头且不止一个斜杠' }],
+    };
+    await nodeByKey('routing-save').props.onClick();
+    await settlePanel();
+    assert.match(textOf(routingField('triggers')), /触发词必须以 \/ 开头/);
+    assert.match(routingControl('triggers').props.style.border, /state-error/);
+
+    routingFailure = {
+      ok: false, error: '两项都有错',
+      errors: [
+        { field: 'classifier.timeoutMs', message: '超时旧错误甲' },
+        { field: 'triggers.0', message: '触发词错误乙' },
+      ],
+    };
+    await nodeByKey('routing-save').props.onClick();
+    await settlePanel();
+    routingControl('classifier.timeoutMs').props.onChange({ target: { value: '4000' } });
+    await tick();
+    assert.doesNotMatch(textOf(routingField('classifier.timeoutMs')), /超时旧错误甲/, '修好的那项应撤掉错误');
+    assert.doesNotMatch(routingControl('classifier.timeoutMs').props.style.border, /state-error/);
+    assert.match(textOf(routingField('triggers')), /触发词错误乙/, '另一项没修，错误必须保留');
+    assert.match(routingControl('triggers').props.style.border, /state-error/);
+
+    nodeByKey('delete-role-junior').props.onClick();
+    await tick();
+    nodeByKey('confirm-delete-role-junior').props.onClick();
+    await tick();
+    routingFailure = {
+      ok: false, error: 'routes.junior：还有 1 个类别指着它',
+      errors: [{ field: 'routes.junior', message: '角色「junior」还有 1 个类别指着它（mechanical），先把它们改到别的角色再删' }],
+    };
+    await nodeByKey('routing-save').props.onClick();
+    await settlePanel();
+    assert.ok(!nodeByKey('route-junior'), '失败回执里的旧角色不能把已删除的草稿行放回来');
+    assert.match(textOf(routingSection('routing-roles')), /还有 1 个类别指着它/);
+    assert.match(textOf(routingSection('routing-roles')), /mechanical/);
   });
 }
 
