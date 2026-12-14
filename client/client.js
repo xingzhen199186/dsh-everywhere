@@ -7311,6 +7311,7 @@ window.__ModuleLoader__.load({
       var sessionId = props && props.sessionId ? String(props.sessionId) : '';
       var [view, setView] = useState(null);
       var [models, setModels] = useState([]);
+      var [routes, setRoutes] = useState({});
       var [open, setOpen] = useState(false);
       var [busy, setBusy] = useState(false);
       var boxRef = useRef(null);
@@ -7335,19 +7336,26 @@ window.__ModuleLoader__.load({
       useEffect(function () {
         if (sessionId === '') return undefined;
         var alive = true;
-        fetch(SUBAGENT_ROUTING_PATH)
-          .then(function (res) { return res.json(); })
-          .then(function (body) {
-            if (!alive || !body || body.ok === false || !body.subagentRouting) return;
-            var all = body.subagentRouting.selection || {};
-            var mine = all[sessionId];
-            setView(mine
-              ? { mode: mine.mode, provider: mine.provider, model: mine.model }
-              : { mode: 'auto', provider: '', model: '' });
-            setModels(Array.isArray(body.subagentRouting.availableModels) ? body.subagentRouting.availableModels : []);
-          })
-          .catch(function () { /* 读不到就按默认显示，不编一个模型名 */ });
-        return function () { alive = false; };
+        var load = function () {
+          fetch(SUBAGENT_ROUTING_PATH)
+            .then(function (res) { return res.json(); })
+            .then(function (body) {
+              if (!alive || !body || body.ok === false || !body.subagentRouting) return;
+              var all = body.subagentRouting.selection || {};
+              var mine = all[sessionId];
+              setView(mine
+                ? { mode: mine.mode, provider: mine.provider, model: mine.model }
+                : { mode: 'auto', provider: '', model: '' });
+              setModels(Array.isArray(body.subagentRouting.availableModels) ? body.subagentRouting.availableModels : []);
+              // 主会话里「这一轮判出来的路由」要能显示：判型是每轮在后台发生的，
+              // 所以这里轻量轮询，不然按钮会一直停在「自动（按任务）」。
+              setRoutes(body.subagentRouting.sessionRoutes || {});
+            })
+            .catch(function () { /* 读不到就按默认显示，不编一个模型名 */ });
+        };
+        load();
+        var timer = setInterval(load, 3000);
+        return function () { alive = false; clearInterval(timer); };
       }, [sessionId]);
 
       var pick = function (next) {
@@ -7377,7 +7385,9 @@ window.__ModuleLoader__.load({
           ? L('继承主模型')
           : view.mode === 'manual' && view.provider !== ''
             ? view.provider + ' · ' + view.model
-            : L('自动（按任务）');
+            : (routes[sessionId] && routes[sessionId].provider && routes[sessionId].model
+                ? routes[sessionId].provider + ' · ' + routes[sessionId].model
+                : L('自动（按任务）'));
 
       var rowStyle = {
         display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', borderRadius: 8,
@@ -7448,6 +7458,71 @@ window.__ModuleLoader__.load({
             },
           }, rows)
           : null,
+      );
+    }
+
+    /**
+     * 会话标题旁的小徽章：这个会话的子代理实际跑在哪个模型上（2026-12-14 自原插件
+     * 的 SubagentModelBadge 迁入）。
+     *
+     * 数据来源与选择器同一条接口的 `sessionRoutes`：
+     *   dispatch   这个会话是子代理，记账里是它实际用的模型
+     *   decision   这个会话是父会话，最近一轮判型选出的路由
+     * 两者都没有时才退回会话自己的选择（继承 / 手动 / 自动未分配）。
+     */
+    function SubagentSessionBadge(props) {
+      var sessionId = props && props.sessionId ? String(props.sessionId) : '';
+      var [routes, setRoutes] = useState({});
+      var [view, setView] = useState(null);
+
+      useEffect(function () {
+        if (sessionId === '') return undefined;
+        var alive = true;
+        var load = function () {
+          fetch(SUBAGENT_ROUTING_PATH)
+            .then(function (res) { return res.json(); })
+            .then(function (body) {
+              if (!alive || !body || body.ok === false || !body.subagentRouting) return;
+              setRoutes(body.subagentRouting.sessionRoutes || {});
+              var mine = (body.subagentRouting.selection || {})[sessionId];
+              setView(mine
+                ? { mode: mine.mode, provider: mine.provider, model: mine.model }
+                : { mode: 'auto', provider: '', model: '' });
+            })
+            .catch(function () { /* 读不到不编模型名 */ });
+        };
+        load();
+        var timer = setInterval(load, 3000);
+        return function () { alive = false; clearInterval(timer); };
+      }, [sessionId]);
+
+      var route = routes[sessionId];
+      var mode = view ? view.mode : 'auto';
+      var model = route && route.provider && route.model
+        ? route.provider + ' · ' + route.model
+        : mode === 'manual' && view && view.provider
+          ? view.provider + ' · ' + view.model
+          : mode === 'inherit'
+            ? L('继承主模型')
+            : L('自动 · 尚未分配');
+      var lead = route && route.source === 'dispatch'
+        ? L('子代理')
+        : mode === 'inherit'
+          ? L('子代理 · 继承')
+          : mode === 'manual'
+            ? L('子代理 · 手动')
+            : L('子代理 · 自动');
+
+      return h('span', {
+        title: L('这个会话的子代理用哪个模型'),
+        style: {
+          display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 6px', borderRadius: 6,
+          border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.25))',
+          color: 'var(--dsw-alias-label-secondary, #aaa)', fontSize: 11, lineHeight: '16px', whiteSpace: 'nowrap',
+        },
+      },
+        h('span', null, lead),
+        h('span', { style: { color: 'var(--dsw-alias-label-primary, #eee)' } }, model),
       );
     }
 
@@ -8359,6 +8434,15 @@ window.__ModuleLoader__.load({
         return ctx.slots.register(
           { name: 'conversation.input.left', id: 'subagent-model', order: 20 },
           SubagentModelPickerChip,
+        );
+      });
+
+      // 会话标题旁：这个会话的子代理用哪个模型（自原插件 SubagentModelBadge 迁入）。
+      // session 作用域，列表槽；和选择器读同一条接口，所以两处不会各说各话。
+      ctx.slots.inject('conversation.session.header.actions', function () {
+        return ctx.slots.register(
+          { name: 'conversation.session.header.actions', id: 'subagent-model-badge', order: 20 },
+          SubagentSessionBadge,
         );
       });
 

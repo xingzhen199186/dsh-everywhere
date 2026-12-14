@@ -233,6 +233,9 @@ setGlobal('window', {
   // 少了它，`HAS_HOVER` 会走 catch 变成 false，横条永远常驻——那等于把要验的东西跳过去了。
   matchMedia: (query) => ({ matches: /hover/.test(String(query)), media: String(query) }),
 });
+// 组件里的轮询闹钟在自检里不真的走：轮到 3 秒后 Node 进程会被它们挂住不退。
+setGlobal('setInterval', () => 0);
+setGlobal('clearInterval', () => {});
 (0, eval)(source); // 间接 eval：在全局作用域执行，模拟浏览器加载这个脚本
 
 console.log('\n[1] 模块外壳 window.__ModuleLoader__.load');
@@ -296,11 +299,11 @@ console.log('\n[3] apply(ctx) 的 slots 注册');
 await check('apply(fakeCtx) 不抛错', () => {
   assert.doesNotThrow(() => mod.apply(fakeCtx));
 });
-await check('四个槽位都走 inject（等声明出现再注册）：main / sidebar.panellist / settings.section / conversation.input.left', () => {
-  assert.deepEqual(injected, ['main', 'sidebar.panellist', 'settings.section', 'conversation.input.left']);
+await check('五个槽位都走 inject（等声明出现再注册）：main / sidebar.panellist / settings.section / conversation.input.left / conversation.session.header.actions', () => {
+  assert.deepEqual(injected, ['main', 'sidebar.panellist', 'settings.section', 'conversation.input.left', 'conversation.session.header.actions']);
 });
-await check('register 一共调用了四次（图标一枚 + 面板一屏 + 设置页一节 + 输入框选择器）', () => {
-  assert.equal(registered.length, 4);
+await check('register 一共调用了五次（图标一枚 + 面板一屏 + 设置页一节 + 输入框选择器 + 会话头徽章）', () => {
+  assert.equal(registered.length, 5);
 });
 
 // —— main：keyed 槽。注册的键写在 `key` 上，不是 id。
@@ -3970,7 +3973,11 @@ console.log('\n[4l] 桌面端中英双语切换');
     }
     return jsonResponse(200, {
       ok: true,
-      subagentRouting: { selection: { 'sess-1': stored }, availableModels: MODELS },
+      subagentRouting: {
+        selection: { 'sess-1': stored },
+        availableModels: MODELS,
+        sessionRoutes: { 'sess-1': { provider: 'opencode-go', model: 'deepseek-v4.1-flash', role: 'researcher', source: 'decision' } },
+      },
     });
   });
 
@@ -4047,7 +4054,8 @@ console.log('\n[4l] 桌面端中英双语切换');
     await tick();
     tree = draw();
     assert.equal(posted.at(-1).mode, 'auto');
-    assert.match(textOf(tree), /自动（按任务）/);
+    // 自动模式下，如果这一轮已经判出了路由，徽章显示被路由到的模型（而不是一句「自动」）。
+    assert.match(textOf(tree), /opencode-go · deepseek-v4\.1-flash/);
   });
 
   await check('选一个具体模型：写出去的是 manual + provider/model，保存后读回一致', async () => {
@@ -4066,6 +4074,58 @@ console.log('\n[4l] 桌面端中英双语切换');
     assert.equal(last.model, 'deepseek-v4.1-flash');
     // 保存之后徽章显示的是宿主回给我们的那条记录，而不是本地猜的
     assert.match(textOf(tree), /opencode-go · deepseek-v4\.1-flash/);
+  });
+}
+
+// ---------------------------------------------------------------- 4y2. 会话头徽章（子代理模型）
+{
+  const badgeEntry = registered.find(({ def }) => def.name === 'conversation.session.header.actions');
+  await check('会话头注册了子代理模型徽章', () => {
+    assert.ok(badgeEntry, '没注册 conversation.session.header.actions');
+    assert.equal(badgeEntry.def.id, 'subagent-model-badge');
+  });
+
+  const ROUTES = {
+    'parent-1': { provider: 'opencode-go', model: 'deepseek-v4.1-flash', role: 'researcher', source: 'decision' },
+    'child-1': { provider: 'opencode-go', model: 'kimi-k3.1-pro', role: 'writer', source: 'dispatch' },
+  };
+  setGlobal('fetch', async () => jsonResponse(200, {
+    ok: true,
+    subagentRouting: { selection: {}, availableModels: [], sessionRoutes: ROUTES },
+  }));
+
+  const Badge = badgeEntry && badgeEntry.Comp;
+  const hb = useHarness();
+  let btree = null;
+  let currentBadgeSession = 'child-1';
+  hb.onUpdate(() => { btree = hb.draw(Badge, { sessionId: currentBadgeSession }); });
+
+  await check('子代理会话页显示它实际跑的模型（dispatch 优先）', async () => {
+    currentBadgeSession = 'child-1';
+    btree = hb.draw(Badge, { sessionId: 'child-1' });
+    hb.runEffects();
+    await tick();
+    btree = hb.draw(Badge, { sessionId: 'child-1' });
+    assert.match(textOf(btree), /子代理/);
+    assert.match(textOf(btree), /opencode-go · kimi-k3\.1-pro/);
+  });
+
+  await check('父会话显示判型选出的路由模型', async () => {
+    currentBadgeSession = 'parent-1';
+    btree = hb.draw(Badge, { sessionId: 'parent-1' });
+    hb.runEffects();
+    await tick();
+    btree = hb.draw(Badge, { sessionId: 'parent-1' });
+    assert.match(textOf(btree), /opencode-go · deepseek-v4\.1-flash/);
+  });
+
+  await check('既没判型也没派发的会话显示「自动 · 尚未分配」，不编模型名', async () => {
+    currentBadgeSession = 'other-1';
+    btree = hb.draw(Badge, { sessionId: 'other-1' });
+    hb.runEffects();
+    await tick();
+    btree = hb.draw(Badge, { sessionId: 'other-1' });
+    assert.match(textOf(btree), /自动 · 尚未分配/);
   });
 }
 
