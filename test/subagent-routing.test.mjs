@@ -737,3 +737,38 @@ test('用户把提示词清空后，仍然能还原回出厂值', () => {
   assert.ok(String(cleared.routes.junior.prompt).length > 0, '存的是空串时应当回落到出厂提示词')
   assert.equal(cleared.routes.junior.prompt, shipped.routes.junior.prompt)
 })
+
+test('先对目录：组合不在当前模型目录里 → 记 failed，不调 model.select', () => {
+  const log = makeLog()
+  const engine = createSubagentRouting({
+    routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true },
+    log,
+    knownModel: () => false,
+  })
+  engine.setDecision('s1', ROUTE)
+  const { agent, selects } = makeAgent()
+
+  const result = engine.adoptCreatedAgent(agent)
+  assert.equal(result.outcome, 'failed')
+  assert.match(result.reason, /当前模型目录里没有这个组合/)
+  assert.equal(selects.length, 0, '目录里没有就别去选')
+  assert.equal(engine.ledger.at(-1).outcome, 'failed')
+})
+
+test('先对目录：组合在目录里（或目录未知）才照常选模型', () => {
+  const inCatalog = createSubagentRouting({
+    routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true },
+    log: makeLog(),
+    knownModel: () => true,
+  })
+  inCatalog.setDecision('s1', ROUTE)
+  assert.equal(inCatalog.adoptCreatedAgent(makeAgent().agent).outcome, 'applied')
+
+  const unknown = createSubagentRouting({
+    routing: { ...SUBAGENT_ROUTING_DEFAULTS, enabled: true },
+    log: makeLog(),
+    knownModel: () => null,
+  })
+  unknown.setDecision('s1', ROUTE)
+  assert.equal(unknown.adoptCreatedAgent(makeAgent().agent).outcome, 'applied')
+})
