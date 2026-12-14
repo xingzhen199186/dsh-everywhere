@@ -296,11 +296,11 @@ console.log('\n[3] apply(ctx) 的 slots 注册');
 await check('apply(fakeCtx) 不抛错', () => {
   assert.doesNotThrow(() => mod.apply(fakeCtx));
 });
-await check('三个槽位都走 inject（等声明出现再注册）：main / sidebar.panellist / settings.section', () => {
-  assert.deepEqual(injected, ['main', 'sidebar.panellist', 'settings.section']);
+await check('四个槽位都走 inject（等声明出现再注册）：main / sidebar.panellist / settings.section / conversation.input.left', () => {
+  assert.deepEqual(injected, ['main', 'sidebar.panellist', 'settings.section', 'conversation.input.left']);
 });
-await check('register 一共调用了三次（图标一枚 + 面板一屏 + 设置页一节）', () => {
-  assert.equal(registered.length, 3);
+await check('register 一共调用了四次（图标一枚 + 面板一屏 + 设置页一节 + 输入框选择器）', () => {
+  assert.equal(registered.length, 4);
 });
 
 // —— main：keyed 槽。注册的键写在 `key` 上，不是 id。
@@ -3945,6 +3945,88 @@ console.log('\n[4l] 桌面端中英双语切换');
 }
 
 // ---------------------------------------------------------------- 结果
+
+// ---------------------------------------------------------------- 4y. 会话内子代理模型选择器
+// （2026-12-14 自 dsh-subagent-custom 并入：插槽注册 / 三模切换 / 徽章显示当前模型 / 保存回读）
+{
+  const entry = registered.find(({ def }) => def.name === 'conversation.input.left');
+  await check('输入框工具行左侧注册了子代理模型选择器', () => {
+    assert.ok(entry, '没注册 conversation.input.left');
+    assert.equal(typeof entry.Comp, 'function');
+    assert.equal(entry.def.id, 'subagent-model');
+  });
+
+  const MODELS = [
+    { provider: 'openrouter', model: 'qwen3.8-flash', label: 'openrouter/qwen3.8-flash' },
+    { provider: 'opencode-go', model: 'deepseek-v4.1-flash', label: 'opencode-go/deepseek-v4.1-flash' },
+  ];
+  const posted = [];
+  let stored = { mode: 'manual', provider: 'openrouter', model: 'qwen3.8-flash' };
+  setGlobal('fetch', async (url, init) => {
+    if (init && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      posted.push(body.selection);
+      stored = { mode: body.selection.mode, provider: body.selection.provider, model: body.selection.model };
+    }
+    return jsonResponse(200, {
+      ok: true,
+      subagentRouting: { selection: { 'sess-1': stored }, availableModels: MODELS },
+    });
+  });
+
+  const Chip = entry && entry.Comp;
+  const hc = useHarness();
+  const draw = () => hc.draw(Chip, { sessionId: 'sess-1' });
+  let tree = null;
+  hc.onUpdate(() => { tree = draw(); });
+
+  await check('徽章显示这个会话当前的模型（manual 时是「provider · model」）', async () => {
+    tree = draw();
+    hc.runEffects();
+    await tick();
+    tree = draw();
+    assert.match(textOf(tree), /子代理/);
+    assert.match(textOf(tree), /openrouter · qwen3\.8-flash/);
+  });
+
+  await check('点开菜单：两条模式 + 白名单里的模型', async () => {
+    byType(tree, 'button')[0].props.onClick();
+    await tick();
+    tree = draw();
+    const text = textOf(tree);
+    assert.match(text, /继承主模型/);
+    assert.match(text, /自动（按任务类别路由）/);
+    assert.match(text, /opencode-go\/deepseek-v4\.1-flash/);
+  });
+
+  await check('切到「自动」：写出去的 mode 是 auto，徽章跟着变', async () => {
+    const autoButton = byType(tree, 'button').find((one) => /自动（按任务类别路由）/.test(textOf(one)));
+    assert.ok(autoButton, '菜单里没有「自动」那一行');
+    autoButton.props.onClick();
+    await tick();
+    tree = draw();
+    assert.equal(posted.at(-1).mode, 'auto');
+    assert.match(textOf(tree), /自动（按任务）/);
+  });
+
+  await check('选一个具体模型：写出去的是 manual + provider/model，保存后读回一致', async () => {
+    byType(tree, 'button')[0].props.onClick();
+    await tick();
+    tree = draw();
+    const modelButton = byType(tree, 'button').find((one) => /opencode-go\/deepseek-v4\.1-flash/.test(textOf(one)));
+    assert.ok(modelButton, '菜单里没有那个模型');
+    modelButton.props.onClick();
+    await tick();
+    tree = draw();
+
+    const last = posted.at(-1);
+    assert.equal(last.mode, 'manual');
+    assert.equal(last.provider, 'opencode-go');
+    assert.equal(last.model, 'deepseek-v4.1-flash');
+    // 保存之后徽章显示的是宿主回给我们的那条记录，而不是本地猜的
+    assert.match(textOf(tree), /opencode-go · deepseek-v4\.1-flash/);
+  });
+}
 
 // ---------------------------------------------------------------- 4z. 子代理模型路由分组
 // （2026-12-13 用户口径：不做独立标签页，并进「遥控设置」当一个分组。
