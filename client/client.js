@@ -6877,14 +6877,18 @@ window.__ModuleLoader__.load({
         var model = String(route.model ?? '');
         var current = provider !== '' && model !== '' ? provider + '/' + model : '';
         var source = String((form && form.availableModelsSource) || 'unavailable');
-        if (source === 'unavailable') {
+        // 白名单为空或拿不到 → 退回手填（2026-12-14 对齐原插件：白名单没有内容时
+        // 原插件就是让人手打 provider/model，而不是给一个只有当前值的空下拉）。
+        if (source !== 'ok') {
           return [
             textField(L('模型提供商'), 'routes.' + role + '.provider', provider,
               function (value) { patchRoute(role, { provider: value }); },
-              L('这台 DSH 拿不到子代理白名单，只能手填。')),
+              L('这台 DSH 没给出可选的白名单，只能手填。')),
             textField(L('模型'), key, model,
               function (value) { patchRoute(role, { model: value }); },
-              L('例如 deepseek-v4.1-flash。')),
+              source === 'empty'
+                ? L('子代理白名单是空的——可以在 DSH 的「子智能体」设置里允许模型，或先在这里手填。')
+                : L('例如 deepseek-v4.1-flash。')),
           ];
         }
         var list = Array.isArray(form && form.availableModels) ? form.availableModels : [];
@@ -6912,9 +6916,7 @@ window.__ModuleLoader__.load({
           ),
           stale
             ? L('这个模型不在当前白名单里了；仍保留原值，要换请从上面选。')
-            : source === 'empty'
-              ? L('子代理白名单是空的——先去「子代理模型」那一组允许几个模型，这里才有可选项。')
-              : L('只能从子代理白名单里选，避免写出无处可派的组合。'),
+            : L('只能从子代理白名单里选，避免写出无处可派的组合。'),
         );
       };
 
