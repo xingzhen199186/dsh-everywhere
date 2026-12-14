@@ -7311,6 +7311,24 @@ window.__ModuleLoader__.load({
       var [models, setModels] = useState([]);
       var [open, setOpen] = useState(false);
       var [busy, setBusy] = useState(false);
+      var boxRef = useRef(null);
+
+      // 点别处也要收起菜单（2026-12-14 用户反馈：原来只有再点一次按钮才能关）。
+      // 用 pointerdown 而不是 click：手机上先按下的那一下就该生效，不必等手指抬起；
+      // 点在菜单或按钮上不关，交给它们自己的 onClick 处理。
+      useEffect(function () {
+        if (!open) return undefined;
+        // 自检环境里没有 document；线上一定有。缺了就退回“只能再点一次按钮关”，不报错。
+        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
+        var onDown = function (event) {
+          var box = boxRef.current;
+          var target = event && event.target;
+          if (box && target && typeof box.contains === 'function' && box.contains(target)) return;
+          setOpen(false);
+        };
+        document.addEventListener('pointerdown', onDown, true);
+        return function () { document.removeEventListener('pointerdown', onDown, true); };
+      }, [open]);
 
       useEffect(function () {
         if (sessionId === '') return undefined;
@@ -7401,7 +7419,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('div', { style: { position: 'relative', display: 'inline-flex' } },
+      return h('div', { ref: boxRef, style: { position: 'relative', display: 'inline-flex' } },
         h('button', {
           type: 'button',
           title: L('这个会话的子代理用哪个模型') + (sessionId ? '\n' + sessionId : ''),
@@ -7415,7 +7433,8 @@ window.__ModuleLoader__.load({
           h('span', { style: { whiteSpace: 'nowrap' } }, L('子代理')),
           h('span', { style: { color: 'var(--dsw-alias-label-primary, inherit)', fontWeight: 500, whiteSpace: 'nowrap' } },
             busy ? L('保存中…') : label),
-          h('span', { style: { fontSize: 10, opacity: 0.7 } }, '▼'),
+          // 展开时箭头朝上：不然读者看不出这一下已经点开了（2026-12-14 用户要求）。
+          h('span', { style: { fontSize: 10, opacity: 0.7 } }, open ? '▲' : '▼'),
         ),
         open
           ? h('div', {
