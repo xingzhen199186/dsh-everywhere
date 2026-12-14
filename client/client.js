@@ -6751,15 +6751,80 @@ window.__ModuleLoader__.load({
         return errorFor(path) ? Object.assign({}, inputStyle, { border: styles.btnDanger.border }) : inputStyle;
       };
 
+      // —— 「已覆盖 / 还原」（2026-12-14 补：原插件每个字段旁都有这一对）——
+      //
+      // 判据是**值**，不是"有没有写过"：某一项被改回出厂值时，它自然不再算覆盖，
+      // 所以不需要在数据层记"谁改过"，也不需要额外的重置接口。
+      var valueAt = function (root, path) {
+        var parts = String(path).split('.');
+        var cur = root;
+        for (var i = 0; i < parts.length; i += 1) {
+          if (cur === null || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, parts[i])) {
+            return undefined;
+          }
+          cur = cur[parts[i]];
+        }
+        return cur;
+      };
+      var sameValue = function (a, b) {
+        return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+      };
+      var cloneJson = function (value) { return JSON.parse(JSON.stringify(value === undefined ? null : value)); };
+      var setAtPath = function (root, path, value) {
+        var parts = String(path).split('.');
+        var copy = cloneJson(root || {});
+        var cur = copy;
+        for (var i = 0; i < parts.length - 1; i += 1) {
+          if (cur[parts[i]] === null || typeof cur[parts[i]] !== 'object') cur[parts[i]] = {};
+          cur = cur[parts[i]];
+        }
+        cur[parts[parts.length - 1]] = value;
+        return copy;
+      };
+      var dropAtPath = function (root, path) {
+        var parts = String(path).split('.');
+        var copy = cloneJson(root || {});
+        var cur = copy;
+        for (var i = 0; i < parts.length - 1; i += 1) {
+          if (cur === null || typeof cur !== 'object' || !cur[parts[i]]) return copy;
+          cur = cur[parts[i]];
+        }
+        if (cur && typeof cur === 'object') delete cur[parts[parts.length - 1]];
+        return copy;
+      };
+      var shipped = (form && form.defaults) || null;
+      var isOverridden = function (path) {
+        if (!shipped) return false;
+        if (String(path).indexOf('apiKeyEnv') >= 0) return false;
+        var mine = valueAt(form, path);
+        var base = valueAt(shipped, path);
+        return !sameValue(mine, base);
+      };
+      var resetFieldTo = function (path, value) {
+        patchForm(setAtPath(form, path, value));
+      };
+      var overrideTag = function (path, reset) {
+        if (!isOverridden(path)) return null;
+        return h('div', { key: 'override-' + path, style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: styles.muted }, L('已覆盖')),
+          h('button', {
+            type: 'button', style: styles.btn, onClick: reset,
+          }, L('还原')),
+        );
+      };
+
       // 与普通输入行相同：字段之间留 10，标签与输入框之间留 4。
       // 字段错误就近落在输入框下面；触发词的 triggers.0 也归到同一个编辑器。
       var fieldShell = function (label, key, control, hint, hintStyle) {
         var message = errorFor(key);
+        var resetTo = valueAt(shipped, key);
+        var canReset = shipped !== null && key.indexOf('apiKeyEnv') < 0 && resetTo !== undefined;
         return h('label', { key: key, style: { display: 'block', marginTop: 10 } },
           h('div', { style: styles.muted }, label),
           control,
           message ? h('div', { style: Object.assign({}, styles.error, { overflowWrap: 'anywhere' }) }, message) : null,
           hint ? h('div', { style: hintStyle || styles.muted }, hint) : null,
+          canReset ? overrideTag(key, function () { resetFieldTo(key, resetTo); }) : null,
         );
       };
 
@@ -7044,6 +7109,21 @@ window.__ModuleLoader__.load({
                 textareaField(L('前置提示词'), 'routes.' + role + '.prompt', route.prompt,
                   function (value) { patchRoute(role, { prompt: value }); },
                   L('任务开始前先发给这个角色；留空就是不加。')),
+                (function () {
+                  var base = shipped && shipped.routes ? shipped.routes[role] : undefined;
+                  if (!shipped || sameValue(route, base)) return null;
+                  return h('div', { key: 'override-route-' + role, style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 } },
+                    h('span', { style: styles.muted }, L('已覆盖')),
+                    h('button', {
+                      type: 'button', style: styles.btn,
+                      onClick: function () {
+                        patchForm(base
+                          ? setAtPath(form, 'routes.' + role, cloneJson(base))
+                          : dropAtPath(form, 'routes.' + role));
+                      },
+                    }, L('还原')),
+                  );
+                })(),
               ),
               h('div', { style: styles.deviceActs },
                 h('button', {
@@ -7095,6 +7175,21 @@ window.__ModuleLoader__.load({
                     roleOptions.map(function (role) { return h('option', { key: role, value: role }, role); }),
                   ),
                 ),
+                (function () {
+                  var base = shipped && shipped.categories ? shipped.categories[name] : undefined;
+                  if (!shipped || sameValue(category, base)) return null;
+                  return h('div', { key: 'override-category-' + name, style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 } },
+                    h('span', { style: styles.muted }, L('已覆盖')),
+                    h('button', {
+                      type: 'button', style: styles.btn,
+                      onClick: function () {
+                        patchForm(base
+                          ? setAtPath(form, 'categories.' + name, cloneJson(base))
+                          : dropAtPath(form, 'categories.' + name));
+                      },
+                    }, L('还原')),
+                  );
+                })(),
               ),
               h('div', { style: styles.deviceActs },
                 h('button', {
