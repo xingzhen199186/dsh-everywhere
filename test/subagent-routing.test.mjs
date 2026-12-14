@@ -15,6 +15,7 @@ import {
   applySubagentRouting,
   createSubagentRouting,
   SUBAGENT_ROUTING_DEFAULTS,
+  fromLegacyConfig,
 } from '../lib/subagent-routing/index.js'
 import { roleTextFor, verdictTextFor, registerPromptSections, ROLE_DUTY } from '../lib/subagent-routing/prompt-sections.js'
 import { readSettings, applyPatch, toEngineConfig, collectAvailableModels } from '../lib/subagent-routing/settings-view.js'
@@ -556,4 +557,45 @@ test('白名单：空数组 / 拿不到 / 脏数据 三种情况分开报，界�
   ])
   assert.equal(dirty.availableModelsSource, 'ok')
   assert.equal(dirty.availableModels.length, 1)
+})
+
+test('从原插件导入：角色前置提示词、模型、类别指向、日志与分类器都搬过来', () => {
+  const legacy = {
+    mode: 'auto',
+    activeProfile: 'careful',
+    triggers: ['/route'],
+    routes: {
+      junior: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', prompt: '只做机械改动，不要顺手重构。' },
+      reviewer: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', prompt: '只审不改。' },
+    },
+    routeFor: { mechanical: 'junior', review: 'reviewer' },
+    logDir: 'D:/logs',
+    logTurnText: true,
+    endpoint: 'https://openrouter.ai/api/v1',
+    apiPath: '/systemone',
+    model: 'jev-1.13',
+    timeoutMs: 4000,
+    stateChars: 1200,
+  }
+  const imported = fromLegacyConfig(legacy)
+  assert.equal(imported.mode, 'auto')
+  assert.equal(imported.enabled, true)
+  assert.equal(imported.level, 'careful')
+  assert.deepEqual(imported.triggers, ['/route'])
+  // **这就是用户问的“前置提示词”**：它在原插件的 routes.<角色>.prompt 里，必须搬过来。
+  assert.equal(imported.routes.junior.prompt, '只做机械改动，不要顺手重构。')
+  assert.equal(imported.routes.junior.model, 'deepseek-v4.1-flash')
+  assert.equal(imported.routes.reviewer.prompt, '只审不改。')
+  assert.equal(imported.categories.mechanical.role, 'junior')
+  assert.equal(imported.logging.dir, 'D:/logs')
+  assert.equal(imported.logging.includeConversationText, true)
+  assert.equal(imported.classifier.model, 'jev-1.13')
+})
+
+test('从原插件导入：mode 为 off 时开关也是关的；没写的键不硬塞', () => {
+  const imported = fromLegacyConfig({ mode: 'off' })
+  assert.equal(imported.enabled, false)
+  assert.equal(imported.mode, 'off')
+  assert.equal(imported.routes, undefined)
+  assert.equal(imported.classifier, undefined)
 })
