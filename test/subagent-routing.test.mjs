@@ -17,6 +17,7 @@ import {
   SUBAGENT_ROUTING_DEFAULTS,
 } from '../lib/subagent-routing/index.js'
 import { roleTextFor, verdictTextFor, registerPromptSections, ROLE_DUTY } from '../lib/subagent-routing/prompt-sections.js'
+import { readSettings, applyPatch, toEngineConfig } from '../lib/subagent-routing/settings-view.js'
 
 /** 收集日志，用来验证「改之前 → 改之后」确实被写出来。 */
 function makeLog() {
@@ -341,4 +342,187 @@ test('判型：mode 为 off 时同样不写判定', async () => {
   })
   await engine.classifyTurn({ agent: { session: { id: 's1', header: {} } }, messages: [] })
   assert.equal(engine.decisions.size, 0)
+})
+
+// ---------------- 设置数据层（读 / 部分写 / 字段级校验 / 不变量） ----------------
+
+/** 一份"出厂"的存储值：和 DEFAULTS 一致，包含密钥。 */
+const storedBase = () => ({
+  enabled: false,
+  mode: 'auto',
+  provider: 'openrouter',
+  endpoint: 'https://openrouter.ai/api/v1',
+  apiPath: '/systemone',
+  apiKeyEnv: 'OPENROUTER_API_KEY',
+  model: 'jev-1.13',
+  timeoutMs: 4000,
+  stateChars: 1200,
+})
+
+test('读：结构完整（档位 / 触发词 / 路由表 / 类别表 / 日志 / 分类器）', () => {
+  const view = readSettings(storedBase())
+
+  assert.equal(view.mode, 'auto')
+  assert.equal(view.level, 'auto')
+  assert.deepEqual(view.triggers, ['/route', '/jev'])
+
+  assert.deepEqual(Object.keys(view.routes).sort(), ['implementer', 'junior', 'researcher', 'reviewer', 'writer'])
+  assert.equal(view.routes.junior.provider, 'openrouter')
+  assert.equal(view.routes.junior.model, 'qwen3.8-flash')
+  assert.ok(view.routes.junior.description.length > 0, '角色要有一句话说明')
+  assert.equal(typeof view.routes.junior.prompt, 'string', '前置提示词字段要在（可为空）')
+
+  assert.equal(Object.keys(view.categories).length, 8)
+  assert.equal(view.categories.mechanical.label, '机械性改动')
+  assert.equal(view.categories.mechanical.role, 'junior')
+  assert.ok(view.categories.mechanical.labelEn.startsWith('Rename'), '英文说明要在')
+
+  assert.deepEqual(view.logging, { includeConversationText: false, dir: '' })
+  assert.equal(view.classifier.model, 'jev-1.13')
+  assert.equal(view.classifier.timeoutMs, 4000)
+  assert.equal(view.classifier.stateChars, 1200)
+})
+
+test('读：密钥永不回显——只给"变量名"和"配了没配"', () => {
+  const env = readSettings({ ...storedBase(), apiKeyEnv: 'OPENROUTER_API_KEY' })
+  assert.equal(env.classifier.apiKeyEnvName, 'OPENROUTER_API_KEY')
+  assert.equal(env.classifier.keyConfigured, true)
+  assert.equal('apiKeyEnv' in env.classifier, false, '原始字段不许出现在返回里')
+
+  const literal = readSettings({ ...storedBase(), apiKeyEnv: 'sk-or-v1-abcdef0123456789' })
+  assert.equal(literal.classifier.apiKeyEnvName, '')
+  assert.equal(literal.classifier.keyConfigured, true)
+  assert.equal(JSON.stringify(literal).includes('sk-or-v1-abcdef0123456789'), false, '明文密钥不许出现在任何字段里')
+})
+
+test('写：部分更新只动传进来的那几项', () => {
+  const before = storedBase()
+  const out = applyPatch(before, { mode: 'once', level: 'careful' })
+
+  assert.equal(out.ok, true)
+  assert.equal(out.next.mode, 'once')
+  assert.equal(out.next.level, 'careful')
+  assert.equal(out.next.activeProfile, 'careful', '档位要摊给判型模块')
+  assert.equal(out.next.apiKeyEnv, 'OPENROUTER_API_KEY', '没传的密钥保持不变')
+  assert.equal(out.next.endpoint, before.endpoint, '没传的端点保持不变')
+})
+
+test('写：非法值给字段级错误，不是笼统 400', () => {
+  const cases = [
+    [{ mode: 'sometimes' }, 'mode', /off \/ once \/ auto/],
+    [{ level: 'strict' }, 'level', /auto \/ careful/],
+    [{ triggers: [] }, 'triggers', /至少留一个/],
+    [{ triggers: ['route'] }, 'triggers.0', /必须以 \/ 开头/],
+    [{ routes: { junior: { provider: 'openrouter', model: '' } } }, 'routes.junior.model', /缺模型名/],
+    [{ routes: { junior: { provider: '', model: 'x' } } }, 'routes.junior.provider', /缺 provider/],
+    [{ classifier: { timeoutMs: 10 } }, 'classifier.timeoutMs', /不得小于 50/],
+    [{ classifier: { stateChars: 5 } }, 'classifier.stateChars', /不得小于 100/],
+    [{ classifier: { endpoint: 'ftp://x' } }, 'classifier.endpoint', /http\(s\)/],
+  ]
+  for (const [patch, field, pattern] of cases) {
+    const out = applyPatch(storedBase(), patch)
+    assert.equal(out.ok, false, `${JSON.stringify(patch)} 应当被拒`)
+    assert.equal(out.errors[0].field, field, `错误应指向 ${field}`)
+    assert.match(out.errors[0].message, pattern)
+  }
+})
+
+test('写：类别指向不存在的角色 → 明确报错', () => {
+  const out = applyPatch(storedBase(), {
+    categories: { mechanical: { label: '机械性改动', labelEn: 'x', role: 'ghost' } },
+  })
+  assert.equal(out.ok, false)
+  assert.equal(out.errors[0].field, 'categories.mechanical.role')
+  assert.match(out.errors[0].message, /角色「ghost」不存在/)
+})
+
+test('写：删角色时若还有类别指着它 → 拒绝并说清是哪几个（不自动回落）', () => {
+  const seeded = applyPatch(storedBase(), {})
+  assert.equal(seeded.ok, true)
+  const routes = { ...seeded.next.routes }
+  delete routes.junior
+
+  const out = applyPatch(seeded.next, { routes })
+  assert.equal(out.ok, false)
+  assert.equal(out.errors[0].field, 'routes.junior')
+  assert.match(out.errors[0].message, /还有 1 个类别指着它（mechanical）/)
+
+  const moved = applyPatch(seeded.next, {
+    categories: { ...seeded.next.categories, mechanical: { ...seeded.next.categories.mechanical, role: 'implementer' } },
+  })
+  assert.equal(moved.ok, true)
+  const deleted = applyPatch(moved.next, { routes })
+  assert.equal(deleted.ok, true)
+  assert.equal('junior' in deleted.next.routes, false)
+})
+
+test('不变量：新类别同时进两个档位的允许清单，删掉时两边都去掉', () => {
+  const seeded = applyPatch(storedBase(), {})
+  const added = applyPatch(seeded.next, {
+    categories: {
+      ...seeded.next.categories,
+      data_entry: { label: '录数据', labelEn: 'Fill in a spreadsheet', role: 'junior' },
+    },
+  })
+  assert.equal(added.ok, true)
+  assert.ok(added.next.profiles.auto.delegate.taskClass.includes('data_entry'), 'auto 要含新类别')
+  assert.ok(added.next.profiles.careful.delegate.taskClass.includes('data_entry'), 'careful 也要含新类别')
+  assert.deepEqual(added.next.profiles.careful.delegate.taskClass.filter((x) => x !== 'data_entry'), ['mechanical'],
+    '既有归属不许被放宽')
+  assert.equal(added.next.routeFor.data_entry, 'junior', '类别要摊成 routeFor')
+
+  const categories = { ...added.next.categories }
+  delete categories.data_entry
+  const removed = applyPatch(added.next, { categories })
+  assert.equal(removed.ok, true)
+  assert.equal(removed.next.profiles.auto.delegate.taskClass.includes('data_entry'), false)
+  assert.equal(removed.next.profiles.careful.delegate.taskClass.includes('data_entry'), false)
+})
+
+test('写：触发词与日志字段真的落到判型配置上', () => {
+  const out = applyPatch(storedBase(), {
+    triggers: ['/jev', '/delegate'],
+    logging: { includeConversationText: true, dir: 'I:/tmp/jev-log' },
+  })
+  assert.equal(out.ok, true)
+  const cfg = toEngineConfig(readSettings(out.next))
+  assert.deepEqual(cfg.triggers, ['/jev', '/delegate'])
+  assert.equal(cfg.logTurnText, true)
+  assert.equal(cfg.logDir, 'I:/tmp/jev-log')
+})
+
+test('写：开了记录却没设目录 → 照存，但带一条提醒', () => {
+  const out = applyPatch(storedBase(), { logging: { includeConversationText: true, dir: '' } })
+  assert.equal(out.ok, true)
+  assert.equal(out.next.__warnings.length, 1)
+  assert.match(out.next.__warnings[0], /不会记录任何东西/)
+})
+
+test('兼容：老界面那套扁平字段既能读也能写', () => {
+  const view = readSettings(storedBase())
+  assert.equal(view.provider, 'openrouter', '扁平别名要在')
+  assert.equal(view.timeoutMs, 4000)
+
+  const out = applyPatch(storedBase(), { model: 'jev-1.14', timeoutMs: 6000 })
+  assert.equal(out.ok, true)
+  assert.equal(out.next.classifier.model, 'jev-1.14')
+  assert.equal(out.next.classifier.timeoutMs, 6000)
+})
+
+test('兼容：密钥留空 = 沿用已保存的那一枚', () => {
+  const out = applyPatch({ ...storedBase(), apiKeyEnv: 'sk-saved-key-123' }, { classifier: { model: 'jev-1.14', apiKeyEnv: '' } })
+  assert.equal(out.ok, true)
+  assert.equal(out.next.classifier.apiKeyEnv, 'sk-saved-key-123')
+})
+
+test('口径一致：数据层摊出来的配置，判型模块自己那一关也认', async () => {
+  const { resolveConfig } = await import('../lib/subagent-routing/config.mjs')
+  const view = readSettings(storedBase())
+  const cfg = resolveConfig(toEngineConfig(view))
+
+  assert.equal(cfg.mode, 'auto')
+  assert.equal(cfg.activeProfile, 'auto')
+  assert.deepEqual(Object.keys(cfg.routes).sort(), ['implementer', 'junior', 'researcher', 'reviewer', 'writer'])
+  assert.equal(cfg.routeFor.mechanical, 'junior')
+  assert.ok(Array.isArray(cfg.triggers) && cfg.triggers.includes('/route'))
 })
