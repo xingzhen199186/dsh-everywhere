@@ -816,3 +816,48 @@ test('判型：明文密钥会真的作为 Bearer 送出去（回调不带参数
     globalThis.fetch = origFetch
   }
 })
+
+test('宽松档：七个有角色的类别都能派，普通置信度与中等爆炸半径不再被拦', async () => {
+  const { decide } = await import('../lib/subagent-routing/verdict.mjs')
+  const { resolveConfig } = await import('../lib/subagent-routing/config.mjs')
+  const config = resolveConfig({ activeProfile: 'auto' })
+  const build = (cls, conf, blast) => ({
+    answers: {
+      task_class: { value: cls, confidence: conf },
+      effort: { value: 0.4 },
+      blast_radius: { value: blast },
+      needs_repo_context: { value: 0.1 },
+      user_explicit: { value: 0.05 },
+      risky: { value: 0 },
+    },
+    model: 'jev', usage: null, latencyMs: 1,
+  })
+  const pairs = [
+    ['mechanical', 'junior'], ['bugfix', 'implementer'], ['feature_work', 'implementer'],
+    ['refactor', 'implementer'], ['research', 'researcher'], ['review', 'reviewer'], ['documentation', 'writer'],
+  ]
+  for (const [cls, role] of pairs) {
+    const d = decide(build(cls, 0.53, 1.6), config)
+    assert.equal(d.action, 'delegate', cls + ' 应当派')
+    assert.equal(d.role, role, cls + ' 应当派给 ' + role)
+  }
+  // meta_chat 没有角色，不该派
+  assert.equal(decide(build('meta_chat', 0.9, 0.1), config).action, 'skip')
+})
+
+test('严格档不变：只派机械活，普通置信度仍被 0.85 门槛拦下', async () => {
+  const { decide } = await import('../lib/subagent-routing/verdict.mjs')
+  const { resolveConfig } = await import('../lib/subagent-routing/config.mjs')
+  const config = resolveConfig({ activeProfile: 'careful' })
+  const build = (cls, conf) => ({
+    answers: {
+      task_class: { value: cls, confidence: conf },
+      effort: { value: 0.2 }, blast_radius: { value: 0.2 },
+      needs_repo_context: { value: 0 }, user_explicit: { value: 0 }, risky: { value: 0 },
+    },
+    model: 'jev', usage: null, latencyMs: 1,
+  })
+  assert.equal(decide(build('documentation', 0.99), config).action, 'skip')
+  assert.equal(decide(build('mechanical', 0.7), config).action, 'skip')
+  assert.equal(decide(build('mechanical', 0.9), config).action, 'delegate')
+})
