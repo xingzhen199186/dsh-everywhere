@@ -837,7 +837,7 @@ test('宽松档：七个有角色的类别都能派，普通置信度与中等�
     ['refactor', 'implementer'], ['research', 'researcher'], ['review', 'reviewer'], ['documentation', 'writer'],
   ]
   for (const [cls, role] of pairs) {
-    const d = decide(build(cls, 0.53, 1.6), config)
+    const d = decide(build(cls, 0.9, 1.6), config)
     assert.equal(d.action, 'delegate', cls + ' 应当派')
     assert.equal(d.role, role, cls + ' 应当派给 ' + role)
   }
@@ -860,4 +860,159 @@ test('严格档不变：只派机械活，普通置信度仍被 0.85 门槛拦�
   assert.equal(decide(build('documentation', 0.99), config).action, 'skip')
   assert.equal(decide(build('mechanical', 0.7), config).action, 'skip')
   assert.equal(decide(build('mechanical', 0.9), config).action, 'delegate')
+})
+
+test('置信度：标量低但类别分布分明 → 派；分布接近 → 不派', async () => {
+  const { decide } = await import('../lib/subagent-routing/verdict.mjs')
+  const { resolveConfig } = await import('../lib/subagent-routing/config.mjs')
+  const config = resolveConfig({ activeProfile: 'auto' })
+  const build = (value, confidence, probabilities) => ({
+    answers: {
+      task_class: { value, confidence, probabilities },
+      effort: { value: 0.3 }, blast_radius: { value: 0.3 },
+      needs_repo_context: { value: 0.1 }, user_explicit: { value: 0.1 }, risky: { value: 0.05 },
+    },
+    model: 'jev', usage: null, latencyMs: 1,
+  })
+  // 实测夹着闲聊的那句：confidence 0.53–0.61，但 documentation 0.59–0.66 对 meta_chat 0.30–0.36
+  const clear = decide(build('documentation', 0.55, { documentation: 0.62, meta_chat: 0.34, research: 0.04 }), config)
+  assert.equal(clear.action, 'delegate')
+  assert.equal(clear.role, 'writer')
+  // 两项几乎并列（0.42 对 0.40，差 0.02）→ 仍然犹豫，跳过
+  const unsure = decide(build('documentation', 0.55, { documentation: 0.42, meta_chat: 0.40, research: 0.18 }), config)
+  assert.equal(unsure.action, 'skip')
+  // 所选类别概率不到一半（0.48）→ 不算分明，跳过
+  assert.equal(decide(build('documentation', 0.55, { documentation: 0.48, meta_chat: 0.20, research: 0.32 }), config).action, 'skip')
+  // 所选类别不是概率最高的那个 → 跳过
+  assert.equal(decide(build('documentation', 0.55, { documentation: 0.2, meta_chat: 0.7, research: 0.1 }), config).action, 'skip')
+})
+
+test('置信度：严格档没有分布放行这条，仍只看标量 0.85', async () => {
+  const { decide } = await import('../lib/subagent-routing/verdict.mjs')
+  const { resolveConfig } = await import('../lib/subagent-routing/config.mjs')
+  const config = resolveConfig({ activeProfile: 'careful' })
+  const v = {
+    answers: {
+      task_class: { value: 'mechanical', confidence: 0.6, probabilities: { mechanical: 0.99, bugfix: 0.01 } },
+      effort: { value: 0.2 }, blast_radius: { value: 0.2 },
+      needs_repo_context: { value: 0 }, user_explicit: { value: 0 }, risky: { value: 0 },
+    },
+    model: 'jev', usage: null, latencyMs: 1,
+  }
+  assert.equal(config.profiles.careful.confidenceMarginMin, undefined)
+  assert.equal(decide(v, config).action, 'skip')
+})
+
+test('决策档位真的透传给引擎：旧出厂 auto 升到新出厂，手工改过的阈值保留', async () => {
+  const { resolveConfig } = await import('../lib/subagent-routing/config.mjs')
+  const legacy = {
+    enabled: true,
+    classifier: { provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone', model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200, apiKeyEnv: 'sk-or-v1-test-1234567890' },
+    profiles: {
+      auto: {
+        confidenceMin: 0.7,
+        delegate: {
+          taskClass: ['mechanical', 'bugfix', 'research', 'review', 'documentation'],
+          effortMax: 1.5, blastRadiusMax: 1.5,
+          maxNoul: { needs_repo_context: 0.5, user_explicit: 0.3, risky: 0.2 }, probabilityMax: {},
+        },
+      },
+      careful: {
+        confidenceMin: 0.85,
+        delegate: {
+          taskClass: ['mechanical'], effortMax: 0.5, blastRadiusMax: 0.5,
+          maxNoul: { needs_repo_context: 0.2, user_explicit: 0.1, risky: 0.05 },
+        },
+      },
+    },
+  }
+  const upgraded = resolveConfig(toEngineConfig(readSettings(legacy), legacy))
+  assert.equal(upgraded.profiles.auto.confidenceMin, 0.7)
+  assert.equal(upgraded.profiles.auto.confidenceMarginMin, 0.15)
+  assert.equal(upgraded.profiles.auto.delegate.effortMax, 2)
+  assert.equal(upgraded.profiles.auto.delegate.blastRadiusMax, 2)
+  assert.ok(upgraded.profiles.auto.delegate.taskClass.includes('feature_work'))
+  assert.ok(upgraded.profiles.auto.delegate.taskClass.includes('refactor'))
+  // 用户手工改过的存储值不被“升级”覆盖，而且确实进了引擎配置
+  const custom = structuredClone(legacy)
+  custom.profiles.auto.confidenceMin = 0.66
+  const customCfg = resolveConfig(toEngineConfig(readSettings(custom), custom))
+  assert.equal(customCfg.profiles.auto.confidenceMin, 0.66)
+})
+
+test('保存设置：角色为空的类别移出允许清单，有角色的类别进入宽松档允许清单', () => {
+  const raw = {
+    enabled: true, mode: 'auto', level: 'auto',
+    classifier: { provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone', model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200, apiKeyEnv: 'sk-or-v1-test-1234567890' },
+    profiles: {
+      auto: { confidenceMin: 0.7, delegate: { taskClass: ['mechanical', 'bugfix', 'research', 'review', 'documentation'], effortMax: 1.5, blastRadiusMax: 1.5 } },
+      careful: { confidenceMin: 0.85, delegate: { taskClass: ['mechanical'], effortMax: 0.5, blastRadiusMax: 0.5 } },
+    },
+  }
+  const view = readSettings(raw)
+  const nextCategories = structuredClone(view.categories)
+  nextCategories.documentation.role = ''
+  const { selection: _omitSelection, ...draft } = view
+  const result = applyPatch(raw, { ...draft, categories: nextCategories })
+  assert.equal(result.ok, true, result.error)
+  assert.equal(result.next.profiles.auto.delegate.taskClass.includes('documentation'), false, '不派发的类别不能留在宽松档允许清单里')
+  assert.equal(result.next.profiles.auto.delegate.taskClass.includes('feature_work'), true, '有角色的类别要进宽松档允许清单')
+  assert.equal(result.next.profiles.careful.delegate.taskClass.includes('feature_work'), false, '严格档不被放宽')
+})
+
+test('判定日志写到 logDir/verdicts.ndjson，可被离线回放读取', async () => {
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const origFetch = globalThis.fetch
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-ev-verdict-'))
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      model: 'jev-1.13',
+      usage: { input_tokens: 10, output_tokens: 5 },
+      answers: {
+        task_class: {
+          choice: 'documentation', confidence: 0.9,
+          probabilities: { mechanical: 0.01, bugfix: 0.01, feature_work: 0.01, refactor: 0, research: 0.02, review: 0.05, documentation: 0.8, meta_chat: 0.1 },
+        },
+        effort: { score: 0.3, confidence: 0.9, probabilities: [0.7, 0.3, 0, 0] },
+        blast_radius: { score: 0.3, confidence: 0.9, probabilities: [0.7, 0.3, 0, 0, 0] },
+        needs_repo_context: { noul: 0.1 },
+        user_explicit: { noul: 0.1 },
+        risky: { noul: 0.05 },
+      },
+    }),
+  })
+  try {
+    const engine = createSubagentRouting({
+      routing: {
+        ...SUBAGENT_ROUTING_DEFAULTS, enabled: true, mode: 'auto',
+        classifier: { provider: 'openrouter', endpoint: 'https://openrouter.ai/api/v1', apiPath: '/systemone', model: 'jev-1.13', timeoutMs: 4000, stateChars: 1200, apiKeyEnv: 'sk-or-v1-test-1234567890' },
+        logDir: dir, logTurnText: false,
+      },
+      log: makeLog(),
+    })
+    await engine.classifyTurn({
+      agent: { session: { id: 's-log', header: {} } },
+      messages: [{ role: 'user', content: '把这篇说明文档改得更清楚' }],
+    })
+    const text = await readFile(join(dir, 'verdicts.ndjson'), 'utf8')
+    const lines = text.trim().split('\n').map((line) => JSON.parse(line))
+    assert.equal(lines.length, 1)
+    assert.equal(lines[0].action, 'delegate')
+    assert.equal(lines[0].role, 'writer')
+    assert.equal(lines[0].session, 's-log')
+    assert.equal(lines[0].turn, undefined, '没开 logTurnText 不该记录用户原话')
+    assert.equal(lines[0].answers.task_class.value, 'documentation')
+    assert.equal(typeof lines[0].confidence, 'number')
+    const { replayRecord } = await import('../lib/subagent-routing/replay.mjs')
+    const { resolveConfig } = await import('../lib/subagent-routing/config.mjs')
+    const replayed = replayRecord(lines[0], resolveConfig({}))
+    assert.equal(replayed.taskClass, 'documentation')
+    assert.equal(replayed.changed, false)
+  } finally {
+    globalThis.fetch = origFetch
+    await rm(dir, { recursive: true, force: true })
+  }
 })
