@@ -151,7 +151,7 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere               # local che
 3. If you are not sure which route to use, click **Let AI guide me** at the top and follow the prompts.
 4. The phone page opens the session list, and the phone appears under **Computers & Devices** on the computer: the connection is working.
 
-> **A pairing link is an entry credential.** The QR code and copied link contain a one-time pairing grant valid for 5 minutes. After pairing, the long-lived credential stays in an HttpOnly cookie and never appears in the URL. An unused link can still enroll a device, so do not send screenshots, project the page, or paste it in public. After a device is revoked, scan again.
+> **A pairing link is an entry credential.** The QR code and copied link contain a pairing grant valid for 30 minutes, redeemable up to 5 times. After pairing, the long-lived credential stays in an HttpOnly cookie and never appears in the URL. The link can still enroll a device while it is valid, so do not send screenshots, project the page, or paste it in public. After a device is revoked, scan again.
 
 ---
 
@@ -201,13 +201,13 @@ If you would rather not open a browser each time, or need **lock-screen approval
 **Versions and compatibility**
 
 - **The application ID remains `com.dsh.miniremote` for historical compatibility**; the signing alias and APK naming rules are unchanged.
-- Both the plugin and the app use version **0.1.0**, with Android `versionCode` **18**. Older development builds reached 17, so existing installs can update in place.
+- Both the plugin and the app use version **0.2.0**, with Android `versionCode` **51**. Older development builds reached 17, so existing installs can update in place.
 
-> **Before using the app, install and start `dsh-everywhere` 0.1.0 or newer on the computer.** Earlier plugin versions do not provide the pairing, address-pool, and update interfaces the app needs.
+> **Before using the app, install and start `dsh-everywhere` 0.2.0 or newer on the computer.** Earlier plugin versions do not provide the end-to-end encryption, pairing, address-pool, and update interfaces the new app needs.
 
 | Package | What it includes |
 | :--- | :--- |
-| `DSH-Everywhere-0.1.0.apk` | **One complete build**: pairing, sessions, notifications, quick approvals, system sharing, embedded Tailscale, and optional screen operation. The accessibility permission is needed only when you enable screen operation |
+| `DSH-Everywhere-0.2.0.apk` | **One complete build**: pairing, sessions, notifications, quick approvals, system sharing, embedded Tailscale, and optional screen operation. The accessibility permission is needed only when you enable screen operation |
 
 - **Download**: [latest GitHub Release](https://github.com/xingzhen199186/dsh-everywhere/releases/latest)
 - **Requirements**: Android 9 or newer, arm64 phone; the plugin installed and running on the computer.
@@ -266,7 +266,7 @@ Invite codes for the shared and dedicated fixed addresses are issued by the prov
 
 - **Phone page**: Single frame, Chat, and Full views; queueing, slash commands, question cards, approvals, and session management. See [10-Phone Connection and Passphrase](docs/guide/10-手机连接与密码.md).
 - **DSH Everywhere app**: an Android entry point for the same page, adding lock-screen notifications, quick approvals, system sharing, embedded Tailscale, and phone commands via wireless debugging (with optional Termux for a full Linux environment). See [DSH Everywhere](docs/DSH-Everywhere.md).
-- **End-to-end encryption**: after pairing by QR code in the new app, page-initiated chat, streaming replies, uploads, downloads and image attachments travel as ciphertext through self-hosted and shared relays; the relay sees only ciphertext and connection metadata. Uncovered channels (browsers, legacy pairings, background notifications/bridge polling, Remote Mirror) are listed in the [E2EE threat model](docs/security/e2ee-threat-model.md) (Chinese).
+- **End-to-end encryption**: after pairing by QR code in the new app, page-initiated chat and approvals, real-time events, uploads, downloads and image attachments travel as ciphertext through self-hosted and shared relays; the relay sees only ciphertext and connection metadata. Uncovered channels (browsers, legacy pairings, background notifications/bridge polling, Remote Mirror) are listed in the [E2EE threat model](docs/security/e2ee-threat-model.md) (Chinese).
 - **Subagent model routing**: route subagents to configured roles and models by task category. A **Subagent** picker on the left of the composer and a badge next to the session title show the routed or actual model; configure under Settings → Remote Settings → Subagent Model Routing.
 - **Remote Window**: Open this computer's complete DSH interface inside another computer's DSH desktop. See [16-Remote Window](docs/guide/16-远程窗口.md).
 - **A/B collaboration**: A uses `b_*` tools on B; B controls directories, writes, folder operations, and command permission locally. Re-pairing reuses the existing record via `machine-id`. See [12-A/B Collaboration](docs/guide/12-A-B端协作.md).
@@ -335,15 +335,17 @@ The first command only reads the snapshot. The second restores original files an
 
 ## Settings
 
-**Phone Connection** at the top is always visible. The five groups below are collapsed by default, and so are their inner sections (for example, each route under **Connection & Fixed Addresses**).
+**Phone Connection** at the top is always visible. The seven groups below are collapsed by default, and so are their inner sections (for example, each route under **Connection & Fixed Addresses**).
 
 | Area | Main contents |
 | :--- | :--- |
 | **Phone Connection** | Addresses, QR codes, passphrase |
-| **Connection & Fixed Addresses** | Tailscale, public access, shared fixed, dedicated fixed, self-hosted relay, multi-user relay, Tailscale HTTPS |
+| **Connection & Fixed Addresses** | Tailscale, public access (quick tunnel, shared fixed address, Cloudflare named tunnel), manual public address, dedicated fixed address, self-hosted relay, multi-user relay, Tailscale HTTPS |
 | **Computers & Devices** | Allow other computers, device list, other computers |
 | **A/B Collaboration** | As A, as B, B projects |
-| **Notifications & Integrations** | Feishu, credentials, allowlists, setup guide |
+| **Notifications & Integrations** | Feishu long connection, app credentials and allowlists, speech synthesis and recognition (DeepSeek TTS / ASR) |
+| **Subagent Model Routing** | Detection method, roles and routing, task categories, logs, advanced classifier connection |
+| **Soul Migration** | Export, apply a soul package, sync to a folder |
 | **Diagnostics & Advanced** | Self-check, recent errors |
 
 For full settings details, see [15-Self-check and Advanced Settings](docs/guide/15-自检与进阶设置.md) and [17-Parameters and Timing](docs/guide/17-参数与生效方式.md).
@@ -374,8 +376,8 @@ See [09-When It Will Not Connect](docs/guide/09-连不上怎么办.md) for the f
 
 ## Security Boundaries
 
-- **Addresses and devices**: the QR code and copied link contain a one-time pairing grant valid for 5 minutes. The long-lived credential stays in an HttpOnly cookie and never enters the URL. Revoked devices must scan again; do not publish QR codes, passphrases, or unused pairing links.
-- **Public and third-party routes**: Cloudflare, the shared fixed relay, and the dedicated B relay send traffic through a third party; a changing temporary hostname is not a security boundary. **With a root-key-bearing pairing in the new app, page-initiated `/mini/api/*` traffic (chat, streaming, uploads/downloads, images and voice upload) is end-to-end encrypted**; the page shell is still plaintext, browsers, legacy pairings, Remote Mirror, app background notification polling and bridge polling remain plaintext, and the relay still sees those contents plus metadata such as IP addresses, timing and traffic size. Encryption is chosen by the app automatically; the computer does not enforce it server-side or reject plaintext, and it does not stop a relay that actively alters page scripts. See the [E2EE threat model and actual boundaries](docs/security/e2ee-threat-model.md) (Chinese) before enabling a third-party relay.
+- **Addresses and devices**: the QR code and copied link contain a pairing grant valid for 30 minutes and redeemable up to 5 times. The long-lived credential stays in an HttpOnly cookie and never enters the URL. Revoked devices must scan again; do not publish QR codes, passphrases, or valid pairing links.
+- **Public and third-party routes**: Cloudflare, the shared fixed relay, and the dedicated B relay send traffic through a third party; a changing temporary hostname is not a security boundary. **With a root-key-bearing pairing in the new app, page-initiated `/mini/api/*` traffic (chat and approvals, real-time events, uploads/downloads, images and voice upload) is end-to-end encrypted**; the page shell is still plaintext, browsers, legacy pairings, Remote Mirror, app background notification polling and bridge polling remain plaintext, and the relay still sees those contents plus metadata such as IP addresses, timing and traffic size. Encryption is chosen by the app automatically; the computer does not enforce it server-side or reject plaintext, and it does not stop a relay that actively alters page scripts. See the [E2EE threat model and actual boundaries](docs/security/e2ee-threat-model.md) (Chinese) before enabling a third-party relay.
 - **Plugin permissions**: the plugin runs with the current user's privileges. Install only packages from trusted sources; an untrusted plugin can read files or leak credentials.
 - **Full interface**: **Advanced Settings** and Remote Window expose the complete DSH management plane, including model configuration, credentials, plugins, and session history. Enable them only for trusted devices.
 - **Command execution**: phone **Full access** and B-side command permission can run system commands. The model-level `confirm` is not a human approval; the real boundary is the local permission switch.
