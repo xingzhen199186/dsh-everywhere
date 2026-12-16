@@ -5,6 +5,6 @@
 - 来源：<https://github.com/mozilla/pdf.js>，npm 包 `pdfjs-dist@3.11.174` 的 **legacy build**
   （选 legacy 是因为老 WebView 认不了新版 的模块语法）。
 - 本目录只有两个运行时文件：`pdf.min.js`、`pdf.worker.min.js`，由 `/mini/vendor/pdfjs/` 这条路由发出。
-- 许可：Apache License 2.0，全文见仓库根目录的 `android/licenses/APACHE-2.0.txt`。
+- 许可：Apache License 2.0，全文见同目录的 `LICENSE`，版权声明见同目录的 `NOTICE`。
 - 升级方式：换掉这两个文件即可，不用改代码；文件名不带版本号，所以路由上给了长缓存，
   **换文件后必须重启**才会生效。

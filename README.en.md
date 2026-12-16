@@ -10,7 +10,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/xingzhen199186/dsh-everywhere)](https://github.com/xingzhen199186/dsh-everywhere/releases/latest)
 [![Node.js](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-brightgreen)](https://nodejs.org/)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.1.5--rc.2%20%3C0.3.0-blue)](https://github.com/deepseek-ai/DeepSeek-Harness)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.1.5--rc.2%20%3C0.4.0-blue)](https://github.com/deepseek-ai/DeepSeek-Harness)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [English](README.en.md) · [简体中文](README.md)
@@ -35,8 +35,7 @@
 ## What It Is
 
 > [!IMPORTANT]
-> **Background:** this project was formerly named `dsh-mini-remote`. npm's release scan flagged the old 0.3.0 package as malicious by mistake on 2026-11-18, and the account was suspended.
-> This is the rebuilt package. See the [CHANGELOG appendix](CHANGELOG.md) and this repository's commit history.
+> **Background:** this project was formerly named `dsh-mini-remote`. The old package's 0.3.0 release was stopped by the npm publish scan and never went live; the project was then rebuilt under the new name `dsh-everywhere`, with the npm dual-use declarations (`contentPolicy` and [DISCLOSURE](DISCLOSURE)). The old `dsh-mini-remote` package is no longer updated. See the [CHANGELOG appendix](CHANGELOG.md) and this repository's commit history.
 
 DSH Everywhere is a plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/DeepSeek-Harness). It lets you use the DSH on this computer from your phone or another computer. The phone app and the plugin share the same name.
 
@@ -52,10 +51,10 @@ DSH Everywhere is a plugin for [DeepSeek Harness (DSH)](https://github.com/deeps
 ### Requirements
 
 - **Node.js**: `^22.19.0 || >=24.0.0`
-- **DSH**: `>=0.1.5-rc.2 <0.3.0`
+- **DSH**: `>=0.1.5-rc.2 <0.4.0`
 - **Operating system**: Windows, macOS, or Linux
 
-This version has been re-checked against DSH `0.2.2-rc.3`. See [CHANGELOG.md](CHANGELOG.md) for release history.
+This version has been re-checked against DSH `0.3.0-rc.2`. See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ### Installation
 
@@ -73,10 +72,10 @@ dsh plugin --profile web add dsh-everywhere
 
 #### Release tarball
 
-Download `dsh-everywhere-0.1.0.tgz` from [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest), select it in **Add plugin**, or run:
+Download `dsh-everywhere-0.2.0.tgz` from [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest), select it in **Add plugin**, or run:
 
 ```powershell
-dsh plugin --profile web add C:\path\to\dsh-everywhere-0.1.0.tgz
+dsh plugin --profile web add C:\path\to\dsh-everywhere-0.2.0.tgz
 ```
 
 #### GitHub repository or local directory
