@@ -1,27 +1,31 @@
-dsh-everywhere — DISCLOSURE (dual-use content)
-================================================================
+dsh-everywhere - DISCLOSURE (dual-use content)
+================================================
 
 This file declares the security-relevant ("dual-use") capabilities of this
 package, as required by the npm Dual-Use Content Policy
 (https://docs.npmjs.com/policies/dual-use). It describes what the software can
-do and what it is legitimately for.
+do, what it is legitimately for, and which network or local data flows exist.
 
 
 WHAT THIS PACKAGE IS
 ----------------------------------------------------------------
 dsh-everywhere is a host plugin for DeepSeek Harness (DSH), a desktop AI
 harness. A user installs it on a computer they own and operate, and then uses
-their own phone to reach that same computer.
+their own phone or another computer they control to reach that same computer.
 
-It is not a service. There is no backend operated by the maintainer, no
-telemetry, no analytics, and no code that executes on any machine other than
-the one that installed the plugin and the device the owner paired to it.
+The package is self-hosted software: there is no maintainer-operated analytics
+or telemetry service, and no maintainer backend is required for its core use.
+The plugin also references optional hosted relay services (for example the
+shared fixed-address relay and the dedicated fixed-address relay), which are
+used only if the owner turns those features on. No code in this package is
+designed to execute on a machine other than the computer that installed it and
+the devices the owner has paired to it.
 
 
 CLASSIFICATION
 ----------------------------------------------------------------
-This package is a tool "designed and documented explicitly", in the sense of the
-Acceptable Content section of the npm Open Source Terms:
+This package is a tool "designed and documented explicitly", in the sense of
+the Acceptable Content section of the npm Open Source Terms:
 
   "Content containing malicious computer code ... Tools designed and documented
    explicitly to assist in security research are acceptable, but exploits and
@@ -30,19 +34,20 @@ Acceptable Content section of the npm Open Source Terms:
 To be explicit about which side of that line this package sits on:
 
 - It is not malicious code. It does not self-propagate, does not hide its
-  behaviour, does not hook or modify other processes, and does not persist
-  beyond the plugin's own installation directory.
-- It is not a deployment or delivery vector. The package ships no executable
-  files. The two external tunnel programs described below are downloaded only
-  after the owner enables the corresponding feature; frpc is checked against a
-  pinned SHA-256 hash before use. The Android application referenced by the
-  project is installed by the owner from a release the project publishes, not
-  delivered through the registry.
+  behaviour, does not hook or modify other processes, and keeps its own state
+  only in the documented DSH plugin data directory.
+- It is not a deployment or delivery vector. The package ships no native
+  executable binaries. External tunnel programs described below are downloaded
+  only after the owner enables the corresponding feature. The Android
+  application referred to by the project is installed by the owner from a
+  release the project publishes, not from this npm package.
 - Every capability that could be mistaken for malicious behaviour is listed
   below by name, with its switch, its default, and how it is authorised.
-- All security-relevant features are off by default. A fresh install listens on
-  the loopback interface only and accepts no remote device until the machine's
-  owner turns remote access on and pairs a device with a one-time code.
+- Optional remote-access features, tunnels, relays and integrations are off by
+  default. A fresh install binds its local server (port 3090 by default) to the
+  loopback, LAN and Tailscale addresses chosen by `bindAddress: auto`; it does
+  not open a public tunnel, and requests from other devices require the host
+  passphrase/token or a device credential issued through pairing.
 
 
 CAPABILITIES THAT AUTOMATED SCANNING MAY FLAG
@@ -50,93 +55,143 @@ CAPABILITIES THAT AUTOMATED SCANNING MAY FLAG
 1. Remote command execution.
    Once a phone is paired, the owner can send shell commands to the host
    computer and read their output. Used to run build, test, and git commands
-   from the phone.
+   from the phone. The companion Android app can likewise execute shell
+   commands on the phone through ADB or Termux when the owner enables that
+   feature. A computer acting as a B-side agent runs only the command and file
+   operations its owner has authorised for that pair.
 
-2. File read and write on the host.
-   Restricted to folders the owner explicitly lists in the host settings. Paths
-   outside that list are rejected by the host, not by the client.
+2. File read and write.
+   The host reads attachments, uploads, and session data the owner sends from
+   the phone, and writes uploads into DSH's attachment storage. The B-side agent
+   is restricted to folders the owner explicitly lists in its settings. The
+   optional "Soul migration" feature exports and imports the owner's own DSH
+   configuration, skills, presets, plugin list, sessions and attachments
+   between computers; credential transfer is optional and encrypted with a
+   password supplied by the owner, which is not written to disk. Its offline
+   rollback helper script restores files from snapshots recorded during an
+   import.
 
-3. Screen capture and input on a paired Android device.
+3. Screen capture and input on a paired Android device, and Remote Mirror.
    The companion Android application can show the phone screen and inject taps
    and text. This requires the device owner to grant the Android accessibility
-   service; without that grant the capability is unavailable.
+   service; without that grant the capability is unavailable. Separately, the
+   optional Remote Mirror feature relays the computer's full DSH web interface
+   to the phone or another paired computer over a local WebSocket while enabled.
+   Remote Mirror is not covered by the app's optional end-to-end encryption.
 
 4. Tunnelling.
-   - This package ships **no executable files of any kind**. At runtime it can
-     use three external programs: Cloudflare's cloudflared, FRP's client frpc,
-     and a Tailscale-compatible node.
+   - This package ships no executable binaries of any kind. At runtime it can
+     use external programs the owner installed: Cloudflare's cloudflared, FRP's
+     client frpc, and the Tailscale CLI or a Tailscale-compatible node.
    - How those programs arrive is stated plainly, because it matters:
        * cloudflared: if neither a configured path, nor PATH, nor a copy already
          downloaded by the dsh-pocket plugin is available, the plugin downloads
          it once from Cloudflare's official GitHub releases (with mirror
-         fallbacks) into its own data directory. About 50 MB, one time, and only
-         after the owner turns on a tunnel.
+         fallbacks at ghproxy.net, gh.ddlc.top and gh-proxy.com) into its own
+         data directory. About 50 MB, one time, and only after the owner turns
+         on a tunnel.
        * frpc: downloaded on demand, with the same pattern as cloudflared, from
-         this project's own GitHub releases. Its SHA-256 is pinned in the source
-         and checked after download; a mismatch is discarded. About 16 MB, one
+         this project's own GitHub releases (with mirror fallbacks at
+         ghproxy.net and gh.ddlc.top). Its SHA-256 is pinned in the source and
+         checked after download; a mismatch is discarded. About 16 MB, one
          time, only when the owner switches on a relay they host themselves.
-       * Tailscale: whatever the owner installed; the plugin only reads its
-         local socket or CLI.
+       * Tailscale: whatever the owner installed; the plugin reads its local
+         socket or CLI. If the owner supplies a Tailscale API token, the plugin
+         calls api.tailscale.com to manage the node's HTTPS serve address.
    - No program is started without an explicit action by the owner switching
      that feature on.
-   - The FRP client is Apache-2.0 licensed; its licence text and provenance
-     notes now live in the repository under tools/, beside the binary, rather
-     than inside the published package.
-   - Earlier versions (0.2.x through 0.3.1) bundled frpc.exe for convenience.
-     Since 0.3.1 that binary and the relay deployment script moved out of the
-     published package to the project's repository and releases, so the
-     registry copy contains only JavaScript, stylesheets, images and text.
+   - Earlier versions of the predecessor project (dsh-mini-remote) bundled a
+     frpc.exe binary. Those packages are deprecated. dsh-everywhere does not
+     ship frpc.exe or the relay deployment scripts; they live in the project's
+     repository and GitHub releases instead, and the frp client's Apache-2.0
+     licence text is kept in the repository under tools/frpc-LICENSE.
    - Deploying the optional relay server is described in the repository
-     (relay-server/), not shipped here.
+     (relay-server/ and relay-multi/), not shipped in this npm package.
 
-5. A local HTTP server and a WebSocket stream.
-   Bound to the host, serving the phone page and the live session stream. Access
-   requires either a password, a device credential issued at pairing time, or,
-   from the loopback interface only, no credential at all.
+5. A local HTTP server, SSE stream, and optional WebSocket.
+   Bound to the host, serving the phone page and the live session stream, plus
+   the Remote Mirror WebSocket when the owner enables that setting. Access
+   requires the host passphrase/token or a device credential issued at pairing;
+   the host passphrase, device registration and the loopback-only terminal
+   pairing command are created locally on the computer.
 
-6. Optional integrations.
-   Feishu (Lark) notifications, and execution of scheduled tasks. Both are off
-   unless the owner configures them.
+6. Optional external services and data flows (all off by default).
+   When the owner configures and enables them, the plugin sends the data those
+   features need to the configured service:
+     - Feishu (Lark) bot: a long connection to open.feishu.cn for configured
+       chats, when the Feishu channel is enabled.
+     - Notifications: Bark, ntfy (default ntfy.sh), or Telegram, when enabled.
+     - Speech: DeepSeek text-to-speech and speech-to-text requests carrying the
+       text/audio being spoken or recognised, using the owner's API key.
+     - Subagent routing: a classification request carrying a redacted,
+       length-limited excerpt of the current turn plus the working-directory
+       path, to the configured Jev endpoint (OpenRouter, TypeSafe or B.AI),
+       only when the routing feature is enabled.
+     - Connection routes: Cloudflare tunnels, the optional hosted fixed-address
+       relays referenced by the plugin, or a user-configured self-hosted/
+       multi-user relay. Traffic then passes through that provider as described
+       in the README and the E2EE threat model.
+   There is no analytics or telemetry reporting. Credentials and API keys that
+   the owner enters are stored only on the local computer (in DSH's plugin data
+   directory), not sent to the maintainer.
+
+7. Optional scheduled tasks and DSH plugin install/update helpers.
+   Scheduled tasks run only prompts the owner configured. Soul migration and
+   the B-side helpers can install plugin packages on the destination computer
+   where the owner has explicitly requested a migration.
 
 
 THIRD-PARTY CODE INSIDE THE TARBALL
 ----------------------------------------------------------------
-About 1.7 MB of the package is unmodified, minified builds of two upstream
-front-end libraries, shipped so the phone page can render documents and maths
-without fetching anything from a CDN at runtime:
+About 5.7 MiB of the roughly 9.6 MiB unpacked package consists of unmodified,
+minified upstream builds of three front-end libraries, shipped so the phone
+page can render diagrams, documents and math without fetching anything from a
+CDN at runtime:
 
-  - PDF.js (Mozilla, Apache-2.0): pdf.min.js and pdf.worker.min.js, used to show
-    PDF attachments inline.
-  - KaTeX (MIT): katex.min.js, katex.min.css and its font files, used to render
-    mathematical notation.
+  - Mermaid 11.17.2 (MIT): lib/vendor/mermaid.min.js, used to render Mermaid
+    diagrams on demand. Licence: lib/vendor/mermaid.LICENSE.
+  - PDF.js (Mozilla Foundation, Apache-2.0): pdf.min.js and pdf.worker.min.js,
+    from pdfjs-dist 3.11.174 legacy build, used to show PDF attachments inline.
+    Licence and notice: lib/vendor/pdfjs/LICENSE and lib/vendor/pdfjs/NOTICE.
+  - KaTeX 0.16.11 (MIT): katex.min.js, katex.min.css and its font files, used
+    to render mathematical notation. Licence: lib/vendor/katex/LICENSE.
 
 They are minified because that is how upstream publishes them; they are not
-obfuscated, and they are upstream artefacts: pdfjs-dist 3.11.174 (legacy build)
-and katex 0.16.11, each with a README in lib/vendor/ naming its source. Nothing here is first-party code, and neither
-library performs network, process or filesystem operations beyond rendering.
+obfuscated, and they are upstream artefacts (the vendored Mermaid file matches
+the upstream `mermaid@11.17.2` dist file byte for byte). Each library has a
+README naming its source, and its upstream licence text ships beside it. Nothing here is first-party code, and these libraries do not
+perform network, process or filesystem operations beyond rendering.
 
-The plugin's own code is plain, unminified JavaScript under lib/ and client/.
+The plugin's own code is plain, unminified JavaScript under lib/ and client/;
+it contains no eval or new Function calls. package.json also declares
+third-party identifiers in `foo/bar` form; those are standard Cordis service
+names, not URLs or commands.
 
-package.json also declares third-party identifiers (`foo/bar` form); those are
-standard Cordis service names, not URLs or commands.
 
 HOW ACCESS IS AUTHORISED
 ----------------------------------------------------------------
-- The host is closed to other devices until the owner turns on remote access.
-- Pairing requires a one-time six-digit code that is displayed on the host.
+- Optional tunnels, relays, remote-window access and agent modes are off by
+  default. The owner must explicitly turn on remote access and pair a device.
+- Pairing uses a one-time pairing grant embedded in a QR code/link generated
+  locally on the host, or the host passphrase; the grant has a limited lifetime
+  and can be rate-limited.
 - The owner chooses, per paired computer and per permission, whether the other
   side may write files, run commands, or manage folders.
-- Every capability can be revoked from the host settings page at any time.
-- Nothing is enabled by default: a fresh install answers only on loopback and
-  accepts no remote device.
+- Every paired device and capability can be revoked from the host settings page
+  at any time.
+- Nothing before the first explicit setup is enabled: a fresh install exposes
+  only its local/LAN/Tailscale-bound phone page on port 3090, accepts no remote
+  device without the passphrase or a pairing-issued credential, and opens no
+  public entry point.
 
 
 INTENDED LEGITIMATE USE
 ----------------------------------------------------------------
-Using one's own phone to operate one's own development computer: reading the
-session, replying to the agent, running commands, reviewing files, and getting
-notified when a long task finishes. The same plugin also lets the owner drive a
-second computer they own, and lets a paired phone be operated from the desktop.
+Using one's own phone or another computer one controls to operate one's own
+development computer: reading the session, replying to the agent, running
+commands, reviewing files, and getting notified when a long task finishes. The
+same plugin also lets the owner drive a second computer they own, and lets a
+paired phone be operated from the desktop when the owner grants it.
 
 The typical user is a developer working on a personal machine, often away from
 the desk, who wants the same session on the phone without exposing the machine
@@ -145,17 +200,15 @@ to the public internet.
 
 OUT OF SCOPE / NOT SUPPORTED
 ----------------------------------------------------------------
-The package contains no persistence mechanism, no privilege escalation, no
-credential harvesting, no obfuscated payload, no executable binaries, and no
-mechanism for a third party to obtain access without the owner generating a
-pairing code on the host. It
-does not ship a keylogger, does not read files outside the authorised folders,
-and does not communicate with any server operated by the maintainer.
-
-It is also not a general-purpose tunnelling product sold as a service, and it
-does not ship exploits. If a future version ever gains a capability that could
-be read as an exploit or as a delivery mechanism for someone else's code, it
-will be documented here before it ships.
+The package contains no privilege escalation, no credential harvesting from
+unrelated software, no obfuscated payload, and no native executable binaries.
+It does not ship a keylogger, does not read files outside the data and folders
+the owner configured for a feature, and does not communicate with any server
+operated by the maintainer except the optional relay services the owner
+explicitly enables. It is not a general-purpose tunnelling product sold as a
+service, and it does not ship exploits. If a future version gains a capability
+that could be read as an exploit or as a delivery mechanism for someone else's
+code, it will be documented here before it ships.
 
 
 CONTACT

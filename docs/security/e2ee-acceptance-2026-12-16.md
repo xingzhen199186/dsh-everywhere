@@ -10,8 +10,8 @@
   已登记根密钥的 E2EE 设备记录（只读本机数据，不打印任何密钥），对每个入口各自新建一次加密会话：
   一次性挑战 → HMAC 持钥证明 → 建会话 → 加密 RPC → 加密 SSE → 加密上传 → 加密下载。
 - 入口：
-  - 自建中继：`remote.tzxwdscb.icu`（nginx → frps `127.0.0.1:8080`，frpc 控制隧道在 `7000`）；
-  - 共享多用户中继：租户 `4nlhd...` 的公网域名（nginx → 租户 frps `127.0.0.1:8109`，隧道在 `7109`）。
+  - 自建中继：测试环境里的自建公网域名（nginx → frps `127.0.0.1:8080`，frpc 控制隧道在 `7000`）；
+  - 共享多用户中继：测试租户的公网域名（nginx → 租户 frps `127.0.0.1:8109`，隧道在 `7109`）。
 - 抓包点：中继服务器本机回环口（`tcpdump -i lo`），过滤上述四个端口。
   回环口上 nginx 到 frps 的请求已经是 nginx 终止 TLS 之后的明文 HTTP，正是中继运营方能看到的内容；
   也包含 nginx 到 frps 的 WebSocket 隧道流量。
@@ -80,7 +80,7 @@
 
 ## nginx 配置核对（只读检查，未改动）
 
-- 自建公网入口 `zz-remote.tzxwdscb.icu.conf`：`proxy_http_version 1.1`、`proxy_buffering off`、
+- 自建公网入口 nginx 配置：`proxy_http_version 1.1`、`proxy_buffering off`、
   `proxy_request_buffering off`、升级头按 `$http_upgrade` 透传、读写超时 3600 s。
 - 共享租户入口 `zz-relay-<租户>-data.conf`：同样 `proxy_http_version 1.1`、`proxy_buffering off`、
   `proxy_request_buffering off`、升级头透传、读写超时 3600 s。

@@ -81,10 +81,10 @@
   ],
   "license": "MIT",
   "disclosure": {
-    "transport": "手机与电脑之间走 http 还是 https，取决于你选哪条路：内网是明文 http；Tailscale 默认也是明文 http，可以另开一个加密的 https 地址；Cloudflare 公网隧道是 https。访问口令随 URL 传递，所以公网隧道那条路请不要在不可信网络里用。",
-    "storage": "不保存对话内容之外的任何凭据。cloudflared 与 frpc 二进制按需下载到 DSH 数据目录，不上传。",
-    "telemetry": "不收集、不上传任何数据。",
-    "network": "启用公网隧道时，流量经 Cloudflare 中转；内网和 Tailscale 两条路不经过任何第三方。"
+    "transport": "取决于所选线路：内网与 Tailscale 默认是明文 HTTP；Cloudflare 公网隧道、自建中继与共享/专属中继使用 HTTPS/WSS。新版 App 扫码配对后，App 前台页面发起的 /mini/api/* 业务走端到端加密，中继只看到密文信封；浏览器页面、旧配对、远程镜像、App 后台通知与手机桥轮询仍为明文。",
+    "storage": "插件在本机 DSH 数据目录保存设置、配对名册（含设备凭据的哈希与 E2EE 根密钥）、自动生成的口令、会话与标题缓存等；你填入的 API 密钥等保存在本机 settings.json，不上传。cloudflared 与 frpc 二进制按需下载到 DSH 数据目录，不上传。",
+    "telemetry": "插件自身不收集、不上传统计或遥测数据，也不需要维护者服务器即可使用。用户主动启用的功能会把必要数据发给对应服务：子代理判型把脱敏、限长的当轮用户文本与工作目录发给配置的 Jev 端点；飞书/通知渠道、DeepSeek 语音、所选中继或公网隧道同理。详见 DISCLOSURE。",
+    "network": "默认只监听本机、内网与 Tailscale 地址，不开启公网入口。启用后：Cloudflare 隧道经 Cloudflare；共享固定地址与专属固定地址经对应服务方中继；自建/多用户中继经你配置的服务器；内网与 Tailscale 直连不经过维护者服务器。"
   },
   "dsh": {
     "bundle": {

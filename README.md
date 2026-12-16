@@ -10,7 +10,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/xingzhen199186/dsh-everywhere)](https://github.com/xingzhen199186/dsh-everywhere/releases/latest)
 [![Node.js](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-brightgreen)](https://nodejs.org/)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.1.5--rc.2%20%3C0.3.0-blue)](https://github.com/deepseek-ai/DeepSeek-Harness)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.1.5--rc.2%20%3C0.4.0-blue)](https://github.com/deepseek-ai/DeepSeek-Harness)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [English](README.en.md) · [简体中文](README.md)
@@ -35,8 +35,7 @@
 ## 这是什么
 
 > [!IMPORTANT]
-> **前身说明**：本项目原名 `dsh-mini-remote`。旧包 0.3.0 于 2026-11-18 被 npm 发布扫描误判为恶意包，账号被暂停。
-> 本包是重建版本：详情见 [CHANGELOG 附录](CHANGELOG.md) 与本仓库提交历史。
+> **前身说明**：本项目原名 `dsh-mini-remote`。旧包 0.3.0 的 npm 发布被发布扫描拦截、未能上线；项目随后以新包名 `dsh-everywhere` 重建，并按 npm 双用途内容政策补充了 `contentPolicy` 声明与 [DISCLOSURE](DISCLOSURE)。旧的 `dsh-mini-remote` 包已停止更新，详情见 [CHANGELOG 附录](CHANGELOG.md) 与本仓库提交历史。
 
 DSH Everywhere 是一个运行在 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/DeepSeek-Harness) 里的插件，让你用手机或另一台电脑使用本机的 DSH。手机 App 与电脑插件使用同一个名字。
 
@@ -52,10 +51,10 @@ DSH Everywhere 是一个运行在 [DeepSeek Harness（DSH）](https://github.com
 ### 环境
 
 - **Node.js**：`^22.19.0 || >=24.0.0`
-- **DSH**：`>=0.1.5-rc.2 <0.3.0`
+- **DSH**：`>=0.1.5-rc.2 <0.4.0`
 - **系统**：Windows、macOS 或 Linux
 
-当前版本在 DSH `0.2.2-rc.3` 上完成兼容复核。各版本改了什么，见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本在 DSH `0.3.0-rc.2` 上完成兼容复核。各版本改了什么，见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### 安装
 
@@ -75,10 +74,10 @@ dsh plugin --profile web add dsh-everywhere
 
 #### 途径三：Release 里的 tgz
 
-从 [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest) 下载 `dsh-everywhere-0.1.0.tgz`，在「添加插件」里选这个文件，或执行：
+从 [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest) 下载 `dsh-everywhere-0.2.0.tgz`，在「添加插件」里选这个文件，或执行：
 
 ```powershell
-dsh plugin --profile web add C:\path\to\dsh-everywhere-0.1.0.tgz
+dsh plugin --profile web add C:\path\to\dsh-everywhere-0.2.0.tgz
 ```
 
 #### 途径四：GitHub 仓库 / 本地目录
