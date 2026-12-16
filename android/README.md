@@ -12,7 +12,7 @@
 
 2026-11-27 起 App 与插件统一叫 DSH Everywhere，但 `namespace` / `applicationId` 仍沿用 `com.dsh.miniremote`，签名别名仍沿用 `dsh-mini-remote`。这是历史兼容要求：改了它们，老用户就无法覆盖更新。
 
-方案见 [`../docs/RFC-安卓客户端与设备桥-V3.1.md`](../docs/RFC-安卓客户端与设备桥-V3.1.md)。同一个工程、同一份代码，源码保留两个构建变体；**对外只发布一个完全版**（`bridge` 的完整能力），安装包统一命名为 `DSH-Everywhere-0.1.0.apk`，不再让用户选择版本。
+方案见 [`../docs/RFC-安卓客户端与设备桥-V3.1.md`](../docs/RFC-安卓客户端与设备桥-V3.1.md)。同一个工程、同一份代码，源码保留两个构建变体；**对外只发布一个完全版**（`bridge` 的完整能力），安装包统一命名为 `DSH-Everywhere-0.2.0.apk`，不再让用户选择版本。
 
 | 源码变体 | 说明 | 是否对外发布 |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ android/
 
 ## 现在的状态
 
-**2026-11-16 起随插件 0.3.0 在 GitHub Releases 提供正式签名安装包。** 用户下载与安装说明见
+**安装包随插件在 GitHub Releases 提供正式签名版本，当前插件与 App 版本均为 0.2.0。** 用户下载与安装说明见
 [`../docs/DSH-Everywhere.md`](../docs/DSH-Everywhere.md)；下面保留的是 2026-11-05 首次构建时的历史记录。
 
 **2026-11-05 已能构建**：本机用命令行工具链（JDK 21 + Android SDK 34 + Gradle 8.9，没装 Android Studio）
@@ -130,13 +130,13 @@ keyPassword=……
 
   证书 SHA-256 应该是 `79:19:DB:26:…`（正式密钥），出现 `CN=Android Debug` 就是没生效。
 
-打包开发版时版本号怎么给（新项目从 0.1.0 / 1 起算）：
+打包开发版时可以显式指定版本号（下面是当前版本的写法）：
 
 ```bat
-gradlew.bat assembleBridgeDebug -PappVersionName=0.1.0 -PappVersionCode=1
+gradlew.bat assembleBridgeDebug -PappVersionName=0.2.0 -PappVersionCode=51
 ```
 
-2026-11-27 起 `versionCode` 从 **18** 起算（不是 1）。原因：11-16 那版对外包的 `versionCode` 已经是 10，新包若写 1，系统会判定为降级而拒装。对外显示的版本名仍是 0.1.0；**已装旧包的用户可以直接覆盖安装**。
+2026-11-27 起 `versionCode` 从 **18** 起算（不是 1）。原因：11-16 那版对外包的 `versionCode` 已经是 10，新包若写 1，系统会判定为降级而拒装。当前默认版本名是 0.2.0、versionCode 是 51；**已装旧包的用户可以直接覆盖安装**。
 
 ## 明文 HTTP 的边界
 

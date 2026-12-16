@@ -172,9 +172,9 @@ HOW ACCESS IS AUTHORISED
 ----------------------------------------------------------------
 - Optional tunnels, relays, remote-window access and agent modes are off by
   default. The owner must explicitly turn on remote access and pair a device.
-- Pairing uses a one-time pairing grant embedded in a QR code/link generated
-  locally on the host, or the host passphrase; the grant has a limited lifetime
-  and can be rate-limited.
+- Pairing uses a pairing grant embedded in a QR code/link generated locally on
+  the host, or the host passphrase; the grant has a limited lifetime, allows a
+  limited number of redemptions and is rate-limited.
 - The owner chooses, per paired computer and per permission, whether the other
   side may write files, run commands, or manage folders.
 - Every paired device and capability can be revoked from the host settings page
