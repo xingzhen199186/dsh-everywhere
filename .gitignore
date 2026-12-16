@@ -100,6 +100,8 @@ docs/验收记录-*.md
 docs/character.md
 docs/发版清单.md
 docs/art-refs/
+# 内部资料目录（2026-12-16 用户裁决）：只留本机，不进公开仓库、不进 npm 包。
+docs/competitive/
 
 # 未使用或已过时的配图：保留本机文件，不再作为公开文档资源。
 docs/approval-card-*.png
