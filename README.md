@@ -54,7 +54,7 @@ DSH Everywhere 是一个运行在 [DeepSeek Harness（DSH）](https://github.com
 - **DSH**：`>=0.1.5-rc.2 <0.4.0`
 - **系统**：Windows、macOS 或 Linux
 
-当前版本在 DSH `0.3.0-rc.2` 上完成兼容复核。各版本改了什么，见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本在 DSH `0.4.0-rc.2` 上完成兼容复核。各版本改了什么，见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### 安装
 
@@ -74,10 +74,10 @@ dsh plugin --profile web add dsh-everywhere
 
 #### 途径三：Release 里的 tgz
 
-从 [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest) 下载 `dsh-everywhere-0.2.0.tgz`，在「添加插件」里选这个文件，或执行：
+从 [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest) 下载 `dsh-everywhere-0.2.1.tgz`，在「添加插件」里选这个文件，或执行：
 
 ```powershell
-dsh plugin --profile web add C:\path\to\dsh-everywhere-0.2.0.tgz
+dsh plugin --profile web add C:\path\to\dsh-everywhere-0.2.1.tgz
 ```
 
 #### 途径四：GitHub 仓库 / 本地目录
@@ -203,7 +203,7 @@ dsh plugin --profile web add C:\path\to\dsh-everywhere   # 开发者调试
 **版本与兼容性**
 
 - **应用标识沿用 `com.dsh.miniremote`，这是历史原因**；签名别名和 APK 命名规则也不变。
-- 插件与 App 的版本名均为 **0.2.0**，Android `versionCode` 为 **51**。旧开发包已到 17，因此现有安装可以覆盖更新。
+- 插件版本名为 **0.2.1**，App 版本名仍为 **0.2.0**，两者分开编号；Android `versionCode` 为 **51**。旧开发包已到 17，因此现有安装可以覆盖更新。
 
 > **使用 App 前，请先在电脑上安装并启动 `dsh-everywhere` 插件 0.2.0 或以上版本。** 更早的插件没有新版 App 需要的端到端加密、配对、地址池和更新接口。
 

@@ -16,8 +16,12 @@ function harness() {
     },
   }
   const subagents = {
-    list: () => ['spawn'],
-    getProvider: () => ({ capabilities: { agentPreset: true } }),
+    // 新版 DSH 的 subagents 服务只提供 getProvider，没有 list()。
+    getProvider: (name) => name === 'spawn' ? {
+      name: 'spawn',
+      capabilities: { agentPreset: true },
+      inheritsParentContext: false,
+    } : undefined,
     startActivation: async (spec) => { calls.push({ op: 'subagent', spec }); return { childId: 'child-1' } },
   }
   ctx.get = (name) => (name === 'subagents' ? subagents : undefined)

@@ -31,7 +31,7 @@ DSH Everywhere 里显示的仍然是同一套手机页面；原生层只做网�
 
 - **最新版**：[github.com/xingzhen199186/dsh-everywhere/releases/latest](https://github.com/xingzhen199186/dsh-everywhere/releases/latest)
 
-当前应用版本为 **0.2.0**，与插件版本分开编号。当前插件版本同为 **0.2.0**，安装包随 GitHub Release 提供。
+当前应用版本为 **0.2.0**，与插件版本分开编号。当前插件版本为 **0.2.1**，安装包随 GitHub Release 提供。
 
 > **使用 App 前，请先在电脑上安装并启动 `dsh-everywhere` 插件 0.2.0 或以上版本。** 更早的插件没有新版 App 需要的端到端加密、配对、地址池和更新接口。
 
@@ -288,6 +288,6 @@ App 设置里有「App 更新 → 检查」。
 ## 版本与许可
 
 - **应用版本**：`0.2.0`，与插件版本分开编号；协议兼容性以 `bridgeProtocol` 为准，不比较版本号字符串。
-- **插件版本**：与 App 同为 `0.2.0`，安装包随 GitHub Release 提供。
+- **插件版本**：`0.2.1`，与 App 分开编号，安装包随 GitHub Release 提供。
 - **许可**：与项目相同，[MIT](../LICENSE)。
 - **问题反馈**：[GitHub Issues](https://github.com/xingzhen199186/dsh-everywhere/issues)。

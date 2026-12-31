@@ -112,6 +112,24 @@ test('工作区标题为空时退到目录名，而不是显示 UUID', async () 
   assert.equal(out[0].title, '极简遥控器')
 })
 
+test('新版工作区没有 path：从默认环境的主目录读路径和标题', async () => {
+  const dir = join(PLATFORM_ROOT, '写作算法', '素材')
+  const registry = {
+    list: () => [{
+      id: 'w1', title: '', sessionIds: ['s1'], defaultEnvironmentId: 'env-1',
+    }],
+    environments: {
+      mainDirectory: (id) => {
+        if (id !== 'env-1') throw new Error('没有这个环境')
+        return dir
+      },
+    },
+  }
+  const out = await listWorkspaces({ registry, query: queryOf([rec('s1', 1)]) })
+  assert.equal(out[0].path, dir)
+  assert.equal(out[0].title, '素材')
+})
+
 test('工作区列表先用元数据缓存，不等待完整会话扫描', async () => {
   const registry = registryOf(ws('w1', 'I:\\a', '甲', ['s1']))
   let release
@@ -371,6 +389,17 @@ test('工作区没标题时退到目录名，而不是留空', async () => {
   assert.equal(out.workspaceTitle, '素材')
 })
 
+test('新版工作区没有 path：建会话时也从默认环境取标题', async () => {
+  const dir = join(PLATFORM_ROOT, '写作算法', '素材')
+  const registry = {
+    list: () => [{ id: 'w1', title: '', sessionIds: [], defaultEnvironmentId: 'env-1' }],
+    environments: { mainDirectory: (id) => (id === 'env-1' ? dir : '') },
+  }
+  const controller = controllerOf(async () => ({ sessionId: 's9' }))
+  const out = await createSessionIn({ controller, registry, workspaceId: 'w1' })
+  assert.equal(out.workspaceTitle, '素材')
+})
+
 test('没有会话服务时如实说没这个能力，不是笼统报错', async () => {
   // headless 组合里就是这样：sessionController 根本不来。
   const registry = registryOf(ws('w1', 'I:\\a', '甲', []))
@@ -499,6 +528,22 @@ test('工作区标题为空时退到目录名', async () => {
   const registry = registryFor({ created: { id: 'w9', path: dir, title: '' } })
   const out = await createWorkspaceAt({ registry, path: dir })
   assert.equal(out.workspace.title, '素材')
+})
+
+test('新版工作区创建后，从默认环境的主目录读路径和标题', async () => {
+  const dir = join(PLATFORM_ROOT, '写作算法', '素材')
+  const registry = {
+    resolved: [],
+    made: [],
+    async resolveByPath(path) { this.resolved.push(path); return undefined },
+    async create(path) {
+      this.made.push(path)
+      return { id: 'w9', title: '', sessionIds: [], defaultEnvironmentId: 'env-9' }
+    },
+    environments: { mainDirectory: (id) => (id === 'env-9' ? dir : '') },
+  }
+  const out = await createWorkspaceAt({ registry, path: dir })
+  assert.deepEqual(out.workspace, { id: 'w9', path: dir, title: '素材' })
 })
 
 test('只把手机要的三项交出去，不把整个实体丢过去', async () => {

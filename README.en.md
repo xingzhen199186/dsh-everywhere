@@ -54,7 +54,7 @@ DSH Everywhere is a plugin for [DeepSeek Harness (DSH)](https://github.com/deeps
 - **DSH**: `>=0.1.5-rc.2 <0.4.0`
 - **Operating system**: Windows, macOS, or Linux
 
-This version has been re-checked against DSH `0.3.0-rc.2`. See [CHANGELOG.md](CHANGELOG.md) for release history.
+This version has been re-checked against DSH `0.4.0-rc.2`. See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ### Installation
 
@@ -72,10 +72,10 @@ dsh plugin --profile web add dsh-everywhere
 
 #### Release tarball
 
-Download `dsh-everywhere-0.2.0.tgz` from [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest), select it in **Add plugin**, or run:
+Download `dsh-everywhere-0.2.1.tgz` from [GitHub Releases](https://github.com/xingzhen199186/dsh-everywhere/releases/latest), select it in **Add plugin**, or run:
 
 ```powershell
-dsh plugin --profile web add C:\path\to\dsh-everywhere-0.2.0.tgz
+dsh plugin --profile web add C:\path\to\dsh-everywhere-0.2.1.tgz
 ```
 
 #### GitHub repository or local directory
@@ -201,7 +201,7 @@ If you would rather not open a browser each time, or need **lock-screen approval
 **Versions and compatibility**
 
 - **The application ID remains `com.dsh.miniremote` for historical compatibility**; the signing alias and APK naming rules are unchanged.
-- Both the plugin and the app use version **0.2.0**, with Android `versionCode` **51**. Older development builds reached 17, so existing installs can update in place.
+- The plugin uses version **0.2.1**, while the app remains on version **0.2.0**; the two are numbered separately. Android `versionCode` is **51**. Older development builds reached 17, so existing installs can update in place.
 
 > **Before using the app, install and start `dsh-everywhere` 0.2.0 or newer on the computer.** Earlier plugin versions do not provide the end-to-end encryption, pairing, address-pool, and update interfaces the new app needs.
 

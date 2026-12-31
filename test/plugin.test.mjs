@@ -1406,7 +1406,7 @@ test('挂到宿主 webServer 上的每条路由都显式声明 auth: "anonymous"
   }
 })
 
-test('新版宿主准入：同时注入 connection 与 connection.authentication 两个名字', async (t) => {
+test('新版宿主准入：同时注入 connection 与新旧两种子服务键名', async (t) => {
   // `admit` 内部要读子服务 `connection.authentication`，这次读取要过 cordis 的注入
   // 检查。只注入 `connection` 的话真机会抛 `cannot get property
   // "connection.authentication" without inject`——旧写法把那个异常 catch 成 403，
@@ -1414,7 +1414,8 @@ test('新版宿主准入：同时注入 connection 与 connection.authentication
   const p = await bootPlugin({ connection: { admit: () => ({ rejection: 401 }) } })
   t.after(p.stop)
   assert.ok(p.injectedNames.includes('connection'), '要注入 connection')
-  assert.ok(p.injectedNames.includes('connection.authentication'), '还要注入它的子服务')
+  assert.ok(p.injectedNames.includes('connection:authentication'), '0.4 起子服务键名用冒号')
+  assert.ok(p.injectedNames.includes('connection.authentication'), '旧版仍用点号，保留回退')
 })
 
 test('A1+A2 组合：没有 DSH 登录态、但有我们自己的凭据 → 放行；没有凭据 → 被**我们的**闸门拒', async (t) => {
@@ -3146,7 +3147,7 @@ test('子智能体：耗时和用量从投影里取，四个桶互不重叠地�
     },
     sessions: { get: (id) => (id === 'session-a' ? { id } : undefined) },
     sessionProjections: {
-      snapshot: (session, keys) => {
+      getProjections: (session, keys) => {
         asked.push([session.id, keys])
         return {
           values: {
@@ -3265,7 +3266,31 @@ test('子智能体：一次性的没有可停的轮次——这句人话由插�
   assert.deepEqual(calls, [], '一次性的根本不该递下去')
 })
 
-test('子智能体：停可续接的那一道，三个凭据原样递给 DSH', async (t) => {
+test('子智能体：停可续接的那一道，按目标会话 id 调新版 interruptByUser', async (t) => {
+  const calls = []
+  const p = await bootPlugin({
+    agents: { s1: {} },
+    subagents: {
+      listDescendants: async () => [
+        { id: 'session-a', parentId: 's1', depth: 1, mode: 'continuable', activity: 'running' },
+      ],
+      interruptByUser: async (...args) => { calls.push(args); return { accepted: true } },
+    },
+  })
+  t.after(p.stop)
+  await bindSession(p, 's1')
+
+  const [status, body] = await apiCall(p, '/mini/api/subagent/stop', {
+    method: 'POST', body: { id: 'session-a', mode: 'continuable' },
+  })
+  assert.equal(status, 200)
+  assert.equal(body.ok, true)
+  assert.deepEqual(calls, [['session-a']], '新版接口只认目标子会话，不再带父会话和 mode')
+  // 递进去不等于停稳——「等它的状态翻过来」由页面负责，插件不假装已经完成。
+  assert.equal(body.stopped, undefined)
+})
+
+test('子智能体：旧版 DSH 只有 interruptByParent 时退回旧调用', async (t) => {
   const calls = []
   const p = await bootPlugin({
     agents: { s1: {} },
@@ -3285,8 +3310,6 @@ test('子智能体：停可续接的那一道，三个凭据原样递给 DSH', a
   assert.equal(status, 200)
   assert.equal(body.ok, true)
   assert.deepEqual(calls, [['session-a', 's1', 'continuable']])
-  // 递进去不等于停稳——「等它的状态翻过来」由页面负责，插件不假装已经完成。
-  assert.equal(body.stopped, undefined)
 })
 
 test('子智能体：读记录先确认它挂在当前会话名下——地址不能当权限', async (t) => {
@@ -3367,13 +3390,14 @@ test('子智能体：记录已被回收时如实说「没有记录」，不冒�
 
 test('子智能体：继续说一句，请求原样递给 DSH', async (t) => {
   const seen = []
+  let seenSignal = null
   const p = await bootPlugin({
     agents: { s1: {} },
     subagents: {
       listDescendants: async () => [
         { id: 'session-a', parentId: 's1', depth: 1, mode: 'continuable', activity: 'idle' },
       ],
-      prompt: async (request) => { seen.push(request); return { messageId: 'm-9' } },
+      prompt: async (request, signal) => { seen.push(request); seenSignal = signal; return { messageId: 'm-9' } },
     },
   })
   t.after(p.stop)
@@ -3385,14 +3409,15 @@ test('子智能体：继续说一句，请求原样递给 DSH', async (t) => {
   assert.equal(status, 200)
   assert.equal(body.messageId, 'm-9')
   assert.equal(seen.length, 1)
-  assert.equal(seen[0].parentSessionId, 's1')
   assert.equal(seen[0].childSessionId, 'session-a')
-  assert.equal(seen[0].mode, 'continuable')
+  assert.equal('parentSessionId' in seen[0], false, '新版请求不再带父会话')
+  assert.equal('mode' in seen[0], false, '新版请求不再带 mode')
   // 排队而不是插队：和手机对主会话的做法一致——正在跑的时候不打断。
   assert.equal(seen[0].delivery, 'queue')
   assert.deepEqual(seen[0].content, [{ type: 'text', text: '顺手把测试也补上' }])
   // requestId 是这条消息的身份，**每次都得是新铸的**：复用会被判成重复投递。
   assert.ok(typeof seen[0].requestId === 'string' && seen[0].requestId.length > 0)
+  assert.equal(typeof seenSignal?.throwIfAborted, 'function', '新接口的第二个参数要传中止信号')
 })
 
 test('子智能体：一次性的接不了话，人话由插件说', async (t) => {
@@ -3992,6 +4017,39 @@ test('分叉会话：走 Host 的 fork，再照 PC 补一次标题递增', async
     ['fork', { sessionId: 'sess-src' }],
     ['rename', { sessionId: 'sess-child', title: '甲 (1)' }],
   ], '先 fork、再给**子会话**改名；顺序反了就是把源标题改掉')
+})
+
+test('分叉会话：新版 Host 走 forkSession(sessionId, plan)，优先于旧的 fork', async (t) => {
+  const calls = []
+  const p = await bootPlugin({
+    sessionController: {
+      list: async () => ({
+        items: [{
+          sessionId: 'sess-src',
+          projections: { kind: 'cached', asOfSeq: 9, values: { title: '甲' } },
+        }],
+      }),
+      fork: async () => { calls.push(['fork']); return { sessionId: 'from-old' } },
+      forkSession: async (sessionId, plan) => {
+        calls.push(['forkSession', sessionId])
+        calls.push(['plan', await plan({})])
+        return { sessionId: 'sess-child' }
+      },
+      rename: async (req) => { calls.push(['rename', req.sessionId]); return { title: req.title, seq: 1 } },
+    },
+  })
+  t.after(p.stop)
+
+  const [status, body] = await apiCall(p, '/mini/api/session/fork', {
+    method: 'POST', body: { sessionId: 'sess-src' },
+  })
+  assert.equal(status, 200, JSON.stringify(body))
+  assert.equal(body.sessionId, 'sess-child')
+  assert.deepEqual(calls, [
+    ['forkSession', 'sess-src'],
+    ['plan', { cut: { kind: 'latest-completed-turn' } }],
+    ['rename', 'sess-child'],
+  ], '新版 Host 只走 forkSession；plan 选最近一个已完成轮次，和旧 fork 默认截点一致')
 })
 
 test('分叉会话：标题递增照官方规则（半角/全角括号都认），没有源标题就不硬编一个', async (t) => {
